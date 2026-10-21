@@ -1,0 +1,231 @@
+import "server-only";
+import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
+
+import { ObjectId } from "mongodb";
+import type { AppUser } from "@/lib/auth/session";
+import { getDatabase } from "@/lib/db/mongodb";
+import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument } from "@/lib/db/models";
+import { institutionDayBoundary } from "@/lib/domain/reports";
+import type { AttendanceStatus } from "@/lib/domain/types";
+
+export function initialsFor(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "CB";
+}
+
+export async function getUserContext(user: AppUser) {
+  const database = await getDatabase();
+  const data = collections(database);
+  const userId = new ObjectId(user.id);
+  const institutionId = user.activeInstitutionId ? new ObjectId(user.activeInstitutionId) : null;
+  const institution = institutionId ? await data.institutions.findOne({ _id: institutionId }) : null;
+
+  if (user.role === "student") {
+    const membership = institutionId ? await data.memberships.findOne({ institutionId, userId, role: "student", status: "APPROVED" }) : null;
+    const profile = membership?.studentProfile;
+    const [program, term] = await Promise.all([
+      profile?.programId && institutionId ? data.programs.findOne({ _id: profile.programId, institutionId }) : null,
+      profile?.termId && institutionId ? data.academicTerms.findOne({ _id: profile.termId, institutionId }) : null,
+    ]);
+    const domain = profile ? program?.domains.find((candidate) => candidate._id.equals(profile.domainId)) : null;
+    const classOption = profile ? domain?.classes.find((candidate) => candidate._id.equals(profile.classId)) : null;
+    return {
+      institutionName: institution?.name ?? "College not assigned",
+      detail: classOption?.name ?? "Student",
+      context: [term?.name, domain?.name, classOption?.name].filter(Boolean).join(" · ") || "Student attendance",
+      profile: profile ? {
+        fullName: String(profile.fullName ?? user.name),
+        rollNumber: String(profile.rollNumber ?? ""),
+        college: String(institution?.name ?? ""),
+        program: String(program?.name ?? ""),
+        domain: String(domain?.name ?? ""),
+        className: String(classOption?.name ?? ""),
+        semester: String(term?.name ?? ""),
+      } : null,
+    };
+  }
+
+  const staffMembership = institutionId ? await data.memberships.findOne({ institutionId, userId, role: user.role, status: "APPROVED" }) : null;
+  const staffProfile = staffMembership?.staffProfile;
+  return {
+    institutionName: institution?.name ?? "Institution not assigned",
+    detail: staffProfile?.designation ?? (user.role === "admin" ? "College administrator" : institution?.name ?? "Teacher"),
+    context: institution?.name ?? (user.role === "admin" ? "College administration" : "Teaching catalog"),
+    profile: staffProfile ? {
+      fullName: staffProfile.fullName,
+      designation: staffProfile.designation,
+      employeeId: staffProfile.employeeId,
+      phoneNumber: staffProfile.phoneNumber,
+    } : null,
+  };
+}
+
+export function shellUser(user: AppUser, detail: string) {
+  return { name: user.name, detail, initials: initialsFor(user.name) };
+}
+
+export type LiveAttendanceRow = {
+  id: string;
+  date: string;
+  programName: string;
+  termName: string;
+  className: string;
+  classCode: string;
+  status: AttendanceStatus;
+  time: string;
+  verificationReason: string | null;
+};
+
+export async function getStudentAttendance(user: AppUser, page = 1) {
+  if (user.activeInstitutionId) await finalizeExpiredSessions({ institutionId: new ObjectId(user.activeInstitutionId) });
+  const database = await getDatabase();
+  if (!user.activeInstitutionId) return { rows: [], total: 0, present: 0, absent: 0, unverified: 0, overall: null, classes: [] };
+  const userId = new ObjectId(user.id);
+  const institutionId = new ObjectId(user.activeInstitutionId);
+  const data = collections(database);
+  const institution = await data.institutions.findOne({ _id: institutionId });
+  const timezone = institution?.timezone ?? "Asia/Kolkata";
+  const sums = {
+    total: { $sum: 1 },
+    present: { $sum: { $cond: [{ $in: ["$status", ["PRESENT_VERIFIED", "PRESENT_MANUAL"]] }, 1, 0] } },
+    absent: { $sum: { $cond: [{ $eq: ["$status", "ABSENT"] }, 1, 0] } },
+    unverified: { $sum: { $cond: [{ $eq: ["$status", "PRESENT_UNVERIFIED"] }, 1, 0] } },
+  };
+  type Counts = { total: number; present: number; absent: number; unverified: number };
+  type ClassGroup = Counts & { _id: { termId: ObjectId; classId: ObjectId; batchId: ObjectId }; code: string; name: string; programName: string; termName: string };
+  type JoinedRecord = AttendanceRecordDocument & { _id: ObjectId; session?: AttendanceSessionDocument };
+  const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; rows: JoinedRecord[] }>([
+    { $match: { institutionId, studentId: userId } },
+    { $lookup: { from: "attendanceSessions", let: { sessionId: "$sessionId" }, pipeline: [{ $match: { institutionId, $expr: { $eq: ["$_id", "$$sessionId"] } } }], as: "session" } },
+    { $unwind: { path: "$session", preserveNullAndEmptyArrays: true } },
+    { $facet: {
+      summary: [{ $group: { _id: null, ...sums } }],
+      classes: [{ $match: { "session.classId": { $exists: true } } }, { $group: { _id: { termId: "$session.termId", classId: "$session.classId", batchId: "$session.batchId" }, ...sums, code: { $first: "$session.classCode" }, name: { $first: "$session.className" }, programName: { $first: "$session.programName" }, termName: { $first: "$session.termName" } } }],
+      rows: [{ $sort: { "session.openedAt": -1, _id: -1 } }, { $skip: (Math.max(1, page) - 1) * 50 }, { $limit: 50 }],
+    } },
+  ], { allowDiskUse: true, maxTimeMS: 30_000 }).toArray();
+  const result = results[0];
+  const records = result?.rows ?? [];
+
+  const rows: LiveAttendanceRow[] = records.map((record) => {
+    const session = record.session;
+    const timestamp = session?.openedAt ?? record.createdAt;
+    return {
+      id: record._id.toString(),
+      date: timestamp.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: timezone }),
+      programName: String(session?.programName ?? "Program"),
+      termName: String(session?.termName ?? "Semester"),
+      className: String(session?.className ?? "Class"),
+      classCode: String(session?.classCode ?? ""),
+      status: record.status as AttendanceStatus,
+      time: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone }) : "—",
+      verificationReason: typeof record.reason === "string" ? record.reason : null,
+    };
+  });
+
+  const { total, present, unverified, absent } = result?.summary[0] ?? { total: 0, present: 0, unverified: 0, absent: 0 };
+  const resolved = present + absent;
+  const overall = resolved === 0 ? null : (present / resolved) * 100;
+
+  const classes = (result?.classes ?? []).map((group) => ({ id: [group._id.termId, group._id.classId, group._id.batchId].join(":"), code: group.code, name: group.name, detail: [group.programName, group.termName].join(" · "), present: group.present, absent: group.absent, unverified: group.unverified }));
+  return { rows, total, present, absent, unverified, overall, classes };
+}
+
+export async function getTeacherSessions(user: AppUser, page = 1) {
+  if (user.activeInstitutionId) await finalizeExpiredSessions({ institutionId: new ObjectId(user.activeInstitutionId), teacherId: new ObjectId(user.id) });
+  const database = await getDatabase();
+  if (!user.activeInstitutionId) return [];
+  return collections(database).attendanceSessions
+    .find({ institutionId: new ObjectId(user.activeInstitutionId), teacherId: new ObjectId(user.id) })
+    .sort({ openedAt: -1 })
+    .skip((Math.max(1, page) - 1) * 50)
+    .limit(50)
+    .toArray();
+}
+
+export async function getTeacherSessionCounts(user: AppUser) {
+  const empty = { total: 0, open: 0, closed: 0, review: 0 };
+  if (!user.activeInstitutionId) return empty;
+  const institutionId = new ObjectId(user.activeInstitutionId);
+  const teacherId = new ObjectId(user.id);
+  await finalizeExpiredSessions({ institutionId, teacherId });
+  const results = await collections(await getDatabase()).attendanceSessions.aggregate<typeof empty>([
+    { $match: { institutionId, teacherId } },
+    { $lookup: { from: "attendanceRecords", let: { sessionId: "$_id" }, pipeline: [{ $match: { institutionId, status: "PRESENT_UNVERIFIED", $expr: { $eq: ["$sessionId", "$$sessionId"] } } }, { $count: "total" }], as: "review" } },
+    { $group: { _id: null, total: { $sum: 1 }, open: { $sum: { $cond: [{ $eq: ["$state", "OPEN"] }, 1, 0] } }, closed: { $sum: { $cond: [{ $eq: ["$state", "CLOSED"] }, 1, 0] } }, review: { $sum: { $ifNull: [{ $arrayElemAt: ["$review.total", 0] }, 0] } } } },
+  ], { maxTimeMS: 30_000 }).toArray();
+  return results[0] ?? empty;
+}
+
+export type TeacherClassOption = {
+  programId: string;
+  programName: string;
+  batchId: string;
+  batchLabel: string;
+  termId: string;
+  termName: string;
+  domainId: string;
+  domainName: string;
+  classId: string;
+  className: string;
+  classCode: string;
+};
+
+export async function getTeacherClassOptions(user: AppUser): Promise<TeacherClassOption[]> {
+  const database = await getDatabase();
+  if (!user.activeInstitutionId) return [];
+  const institutionId = new ObjectId(user.activeInstitutionId);
+  const data = collections(database);
+  const [programs, batches] = await Promise.all([
+    data.programs.find({ institutionId, status: "ACTIVE" }).sort({ name: 1 }).toArray(),
+    data.batches.find({ institutionId, status: "ACTIVE" }).sort({ startYear: -1 }).toArray(),
+  ]);
+  const programMap = new Map(programs.map((program) => [program._id.toString(), program]));
+  const termIds = batches.map((batch) => batch.activeTermId);
+  const terms = termIds.length
+    ? await data.academicTerms.find({ _id: { $in: termIds }, institutionId, status: "ACTIVE" }).toArray()
+    : [];
+  const termMap = new Map(terms.map((term) => [term._id.toString(), term]));
+  return batches.flatMap((batch) => {
+    const program = programMap.get(batch.programId.toString());
+    const term = termMap.get(batch.activeTermId.toString());
+    if (!program || !term || !term.programId.equals(program._id)) return [];
+    return program.domains.flatMap((domain) => domain.classes.map((classOption) => ({
+      programId: program._id.toString(),
+      programName: program.name,
+      batchId: batch._id.toString(),
+      batchLabel: batch.label,
+      termId: term._id.toString(),
+      termName: term.name,
+      domainId: domain._id.toString(),
+      domainName: domain.name,
+      classId: classOption._id.toString(),
+      className: classOption.name,
+      classCode: classOption.code,
+    })));
+  });
+}
+
+export async function getAdminCounts(user: AppUser) {
+  if (!user.activeInstitutionId) return { students: 0, teachers: 0, subjects: 0, sessionsToday: 0 };
+  await finalizeExpiredSessions({ institutionId: new ObjectId(user.activeInstitutionId) });
+  const database = await getDatabase();
+  const data = collections(database);
+  const institutionId = new ObjectId(user.activeInstitutionId);
+  const institution = await data.institutions.findOne({ _id: institutionId });
+  const timezone = institution?.timezone ?? "Asia/Kolkata";
+  const dateParts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const calendar = Object.fromEntries(dateParts.map((part) => [part.type, part.value]));
+  const start = institutionDayBoundary(`${calendar.year}-${calendar.month}-${calendar.day}`, timezone);
+  const [students, teachers, subjects, sessionsToday] = await Promise.all([
+    data.memberships.countDocuments({ institutionId, role: "student", status: "APPROVED" }),
+    data.memberships.countDocuments({ institutionId, role: "teacher", status: "APPROVED" }),
+    data.subjects.countDocuments({ institutionId, status: "ACTIVE" }),
+    data.attendanceSessions.countDocuments({ institutionId, openedAt: { $gte: start } }),
+  ]);
+  return { students, teachers, subjects, sessionsToday };
+}

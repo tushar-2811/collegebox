@@ -1,0 +1,354 @@
+import type { Collection, Db, Document, ObjectId } from "mongodb";
+import type { AttendanceStatus, UserRole } from "@/lib/domain/types";
+
+export type RecordStatus = "ACTIVE" | "INACTIVE";
+export type MembershipStatus = "INVITED" | "PENDING" | "APPROVED" | "REJECTED" | "DEACTIVATED";
+export type Gender = "male" | "female" | "non-binary" | "self-described" | "prefer-not";
+
+export type StudentProfile = {
+  fullName: string;
+  dateOfBirth: Date;
+  gender: Gender | null;
+  rollNumber: string;
+  normalizedRollNumber: string;
+  programId: ObjectId;
+  batchId: ObjectId;
+  domainId: ObjectId;
+  classId: ObjectId;
+  termId: ObjectId;
+};
+
+export type StaffProfile = {
+  fullName: string;
+  designation: string;
+  employeeId: string | null;
+  phoneNumber: string | null;
+};
+
+export type ProgramClass = {
+  _id: ObjectId;
+  name: string;
+  normalizedName: string;
+  code: string;
+};
+
+export type ProgramDomain = {
+  _id: ObjectId;
+  name: string;
+  normalizedName: string;
+  code: string;
+  classes: ProgramClass[];
+};
+
+export type UserDocument = {
+  firebaseUid: string;
+  email: string;
+  normalizedEmail: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  activeInstitutionId?: ObjectId | null;
+  status: "ACTIVE" | "DEACTIVATED";
+  createdAt: Date;
+  updatedAt: Date;
+  lastLoginAt: Date;
+};
+
+export type InstitutionDocument = {
+  name: string;
+  slug: string;
+  timezone: string;
+  registrationStatus: "PENDING" | "APPROVED" | "REJECTED";
+  status: RecordStatus;
+  createdByUserId?: ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type MembershipDocument = {
+  institutionId: ObjectId;
+  userId: ObjectId;
+  role: UserRole;
+  status: MembershipStatus;
+  studentProfile?: StudentProfile;
+  staffProfile?: StaffProfile;
+  studentInviteId?: ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type StaffInviteDocument = {
+  institutionId: ObjectId;
+  normalizedEmail: string | null;
+  tokenHash: string;
+  role: UserRole;
+  studentPlacement?: StudentPlacement;
+  deliveryVersion?: number;
+  status: "ACTIVE" | "ACCEPTED" | "REVOKED";
+  createdByUserId?: ObjectId;
+  expiresAt: Date;
+  acceptedAt?: Date;
+  acceptedByUserId?: ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type StudentPlacement = {
+  fullName: string;
+  rollNumber: string;
+  normalizedRollNumber: string;
+  programId: ObjectId;
+  batchId: ObjectId;
+  termId: ObjectId;
+  domainId: ObjectId;
+  classId: ObjectId;
+};
+
+export type EmailOutboxDocument = {
+  institutionId: ObjectId;
+  recipient: string;
+  kind: "INVITATION" | "MEMBERSHIP_UPDATE" | "APPLICATION_UPDATE";
+  status: "QUEUED" | "PROCESSING" | "SENT" | "DELIVERED" | "BOUNCED" | "FAILED" | "CANCELLED";
+  attempts: number;
+  encryptedPayload?: EncryptedLocation;
+  payloadExpiresAt: Date;
+  nextAttemptAt: Date;
+  leaseUntil?: Date;
+  inviteId?: ObjectId;
+  inviteVersion?: number;
+  providerMessageId?: string;
+  lastError?: string | null;
+  deliveryEventAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+  expiresAt: Date;
+};
+
+export type InstitutionApplicationDocument = {
+  institutionId: ObjectId;
+  applicantUserId: ObjectId;
+  applicantEmail: string;
+  collegeName: string;
+  website: string;
+  contactName: string;
+  contactPhone: string;
+  address: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  reviewReason?: string;
+  reviewedBy?: ObjectId;
+  reviewedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type PlatformOperatorDocument = {
+  userId: ObjectId;
+  status: "ACTIVE" | "DEACTIVATED";
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type ProgramDocument = {
+  institutionId: ObjectId;
+  name: string;
+  normalizedName: string;
+  code?: string | null;
+  durationYears: number;
+  domains: ProgramDomain[];
+  status: RecordStatus;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type AcademicTermDocument = {
+  institutionId: ObjectId;
+  programId: ObjectId;
+  sequenceNumber: number;
+  name: string;
+  normalizedName: string;
+  status: RecordStatus;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type BatchDocument = {
+  institutionId: ObjectId;
+  programId: ObjectId;
+  label: string;
+  startYear: number;
+  endYear: number;
+  activeTermId: ObjectId;
+  status: RecordStatus;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type SubjectDocument = {
+  institutionId: ObjectId;
+  programId: ObjectId;
+  code: string;
+  name: string;
+  status: RecordStatus;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type StudentEnrollmentDocument = {
+  institutionId: ObjectId;
+  programId: ObjectId;
+  termId: ObjectId;
+  batchId: ObjectId;
+  domainId: ObjectId;
+  classId: ObjectId;
+  userId: ObjectId;
+  status: MembershipStatus;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type AttendanceSessionDocument = {
+  institutionId: ObjectId;
+  programId: ObjectId;
+  programName: string;
+  batchId: ObjectId;
+  batchLabel: string;
+  termId: ObjectId;
+  termName: string;
+  domainId: ObjectId;
+  domainName: string;
+  classId: ObjectId;
+  className: string;
+  classCode: string;
+  teacherId: ObjectId;
+  teacherName: string;
+  teacherLocationEvidenceId: ObjectId | null;
+  locationMode?: "GPS" | "MANUAL";
+  manualReason?: string | null;
+  requestKey?: string;
+  openSlotKey?: string;
+  code: string;
+  state: "OPEN" | "CLOSED" | "CANCELLED";
+  durationMinutes: number;
+  openedAt: Date;
+  closesAt: Date;
+  closedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type AttendanceRecordDocument = {
+  institutionId: ObjectId;
+  sessionId: ObjectId;
+  studentId: ObjectId;
+  enrollmentId: ObjectId;
+  studentName?: string;
+  rollNumber?: string;
+  status: AttendanceStatus;
+  reason?: string | null;
+  distanceMetres?: number | null;
+  checkedInAt?: Date;
+  reviewedBy?: ObjectId;
+  reviewedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type EncryptedLocation = {
+  algorithm: "AES-256-GCM";
+  keyVersion: number;
+  ciphertext: string;
+  iv: string;
+  tag: string;
+};
+
+export type LocationEvidenceDocument = {
+  institutionId: ObjectId;
+  sessionId: ObjectId;
+  attendanceRecordId?: ObjectId;
+  actorId: ObjectId;
+  evidenceType: "TEACHER_ANCHOR" | "STUDENT_CHECK_IN";
+  encryptedLocation: EncryptedLocation;
+  accuracyMetres: number;
+  createdAt: Date;
+  expiresAt: Date;
+};
+
+export type AuditEventDocument = {
+  institutionId: ObjectId;
+  actorId: ObjectId;
+  action: string;
+  resourceType: string;
+  resourceId: ObjectId;
+  before?: Document | null;
+  after?: Document | null;
+  createdAt: Date;
+};
+
+export type RateLimitBucketDocument = {
+  key: string;
+  hits: number;
+  expiresAt: Date;
+};
+
+export const collectionNames = [
+  "users",
+  "institutions",
+  "memberships",
+  "staffInvites",
+  "programs",
+  "academicTerms",
+  "batches",
+  "subjects",
+  "studentEnrollments",
+  "attendanceSessions",
+  "attendanceRecords",
+  "locationEvidence",
+  "auditEvents",
+  "rateLimitBuckets",
+  "emailOutbox",
+  "institutionApplications",
+  "platformOperators",
+] as const;
+
+export type CollectionName = (typeof collectionNames)[number];
+
+export type CollegeBoxCollections = {
+  users: Collection<UserDocument>;
+  institutions: Collection<InstitutionDocument>;
+  memberships: Collection<MembershipDocument>;
+  staffInvites: Collection<StaffInviteDocument>;
+  programs: Collection<ProgramDocument>;
+  academicTerms: Collection<AcademicTermDocument>;
+  batches: Collection<BatchDocument>;
+  subjects: Collection<SubjectDocument>;
+  studentEnrollments: Collection<StudentEnrollmentDocument>;
+  attendanceSessions: Collection<AttendanceSessionDocument>;
+  attendanceRecords: Collection<AttendanceRecordDocument>;
+  locationEvidence: Collection<LocationEvidenceDocument>;
+  auditEvents: Collection<AuditEventDocument>;
+  rateLimitBuckets: Collection<RateLimitBucketDocument>;
+  emailOutbox: Collection<EmailOutboxDocument>;
+  institutionApplications: Collection<InstitutionApplicationDocument>;
+  platformOperators: Collection<PlatformOperatorDocument>;
+};
+
+export function collections(database: Db): CollegeBoxCollections {
+  return {
+    users: database.collection<UserDocument>("users"),
+    institutions: database.collection<InstitutionDocument>("institutions"),
+    memberships: database.collection<MembershipDocument>("memberships"),
+    staffInvites: database.collection<StaffInviteDocument>("staffInvites"),
+    programs: database.collection<ProgramDocument>("programs"),
+    academicTerms: database.collection<AcademicTermDocument>("academicTerms"),
+    batches: database.collection<BatchDocument>("batches"),
+    subjects: database.collection<SubjectDocument>("subjects"),
+    studentEnrollments: database.collection<StudentEnrollmentDocument>("studentEnrollments"),
+    attendanceSessions: database.collection<AttendanceSessionDocument>("attendanceSessions"),
+    attendanceRecords: database.collection<AttendanceRecordDocument>("attendanceRecords"),
+    locationEvidence: database.collection<LocationEvidenceDocument>("locationEvidence"),
+    auditEvents: database.collection<AuditEventDocument>("auditEvents"),
+    rateLimitBuckets: database.collection<RateLimitBucketDocument>("rateLimitBuckets"),
+    emailOutbox: database.collection<EmailOutboxDocument>("emailOutbox"),
+    institutionApplications: database.collection<InstitutionApplicationDocument>("institutionApplications"),
+    platformOperators: database.collection<PlatformOperatorDocument>("platformOperators"),
+  };
+}

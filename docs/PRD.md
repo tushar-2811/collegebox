@@ -1,0 +1,415 @@
+# CollegeBox.com Product Requirements Document
+
+> Status (19 October 2026): this document describes the product as built. Requirements that are not yet built are marked **Planned**; the main ones are student correction requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
+
+| Field | Value |
+| --- | --- |
+| Document status | MVP implementation baseline |
+| Product | CollegeBox.com |
+| Release | MVP |
+| Market | India-first, multi-college |
+| Business model | Free product for MVP |
+| Related documents | [TRD](./TRD.md) · [Design consistency guide](./DESIGN.md) |
+| Last updated | 19 October 2026 |
+
+## 1. Executive summary
+
+CollegeBox is a mobile-first web application that replaces manual classroom roll calls and spreadsheet-based attendance reporting. An approved teacher selects an active program, batch, semester, and exact class in their college and opens a short attendance session. Approved students from that exact class check in from their phones using the session's six-digit classroom code (typed, or opened from the QR code with the phone camera) and their current location. CollegeBox evaluates their proximity to the teacher, records the result, and sends uncertain submissions to the teacher for review.
+
+Students receive transparent class- and semester-wise attendance dashboards. Teachers and college administrators receive controlled reporting and one-click CSV, Excel, and PDF exports. Individual attendance and location data are private and role-based; they are not publicly accessible.
+
+## 2. Problem statement
+
+In a one-hour college class, manual attendance can consume 10–15 minutes. Teachers then repeat more manual work at the end of each month or semester to calculate totals and prepare reports. The current process:
+
+- Reduces teaching time.
+- Creates avoidable calculation and transcription errors.
+- Makes it difficult for students to know their current attendance.
+- Produces inconsistent reporting between teachers and departments.
+- Provides little traceability when attendance is corrected.
+
+## 3. Product goals and success measures
+
+### 3.1 Goals
+
+- Reduce the time required to initiate and complete attendance.
+- Automatically maintain class-wise and semester-wise totals.
+- Give students timely access to their own attendance records.
+- Provide teachers and administrators with accurate, exportable reports.
+- Make every manual decision or correction traceable.
+- Support multiple colleges without exposing one institution's data to another.
+
+### 3.2 MVP success measures
+
+| Measure | Target |
+| --- | --- |
+| Median teacher session setup time | Under 30 seconds |
+| Students completing check-in | At least 90% within two minutes |
+| Median student check-in time | Under 20 seconds after opening the session |
+| Reduction in attendance administration time | At least 80% |
+| Typical report generation time | Under 30 seconds |
+| Unverified-location rate after calibration | Under 10% |
+| Cross-college data exposure | Zero incidents |
+| Audited overrides and corrections | 100% |
+
+## 4. Scope
+
+### 4.1 Included in the MVP
+
+- Google-only authentication.
+- Multi-college account and permission model.
+- College registration applications, platform-operator approval, and college administrator provisioning.
+- Student self-enrolment against a registered catalog, held as pending until a college administrator approves it.
+- Administrator roster import (CSV) that issues exact-email student invitations for a fixed program, batch, domain, and class.
+- One-time administrator and exact-email staff invitations with direct catalog-based class attendance.
+- Academic terms, programs, duration-based batches, embedded domains/classes, and subjects, imported as a catalog, plus semester advancement.
+- Time-limited attendance sessions.
+- One fixed six-digit classroom code per session, also shown as a QR code that opens the check-in page. Rotating codes and an in-app QR scanner are Planned.
+- Teacher and student location capture.
+- 30-metre proximity evaluation with an unverified fallback.
+- Manual attendance and exception review.
+- Student, teacher, and administrator dashboards.
+- CSV, Excel, and PDF exports.
+- Audited teacher and administrator review changes. Student correction requests are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+- Optional transactional email (Resend) for invitations and college-application updates, with a copyable-link fallback.
+- Automated 30-day deletion of precise location evidence.
+- A responsive CollegeBox design system shared by all roles and workflows.
+
+### 4.2 Excluded from the MVP
+
+- Native iOS and Android applications.
+- Subscription billing and payment collection.
+- Public attendance reports or anonymous sharing links.
+- Facial recognition, biometrics, Bluetooth, or device attestation.
+- College ERP, LMS, timetable, payroll, or examination integrations.
+- Automated guardian-consent workflows.
+- Offline student self-check-in.
+- SMS, push notifications, attendance-session alerts, and email beyond invitations and college-application updates.
+- A guarantee that browser-based GPS spoofing can always be detected.
+
+## 5. Users and permissions
+
+### 5.1 Student
+
+A student can:
+
+- Sign in with Google and complete registered-catalog enrolment.
+- Check in to an eligible, active attendance session.
+- View only their own attendance history.
+- Request a correction within the permitted window (Planned — see [Corrections plan](CORRECTIONS_PLAN.md)).
+- Export only their own records (the history page links CSV; the API also allows Excel and PDF).
+
+### 5.2 Teacher
+
+A teacher can:
+
+- Start attendance for any active program, batch, active semester, and class in their college.
+- Start and close attendance sessions.
+- View a live session roster.
+- Review unverified check-ins.
+- Record manual attendance with a reason.
+- Change a record to manually present or absent, with a reason, until seven days after the session closes.
+- View and export only sessions they conducted.
+
+### 5.3 College administrator
+
+A college administrator can:
+
+- Configure the institution's academic structure.
+- Invite and deactivate teachers and configure the academic catalog.
+- Approve, reject, deactivate, and reactivate student memberships, and import a student roster that issues invitations.
+- Advance a batch to its next semester.
+- View all institution attendance reports.
+- Change attendance results after the teacher review window; administrator actions require a sign-in within the last 30 minutes.
+- Access the institution's audit history (Planned; audit events are recorded but there is no admin view yet).
+- Export institution-level records.
+
+### 5.4 CollegeBox administrator
+
+A CollegeBox administrator (a *platform operator*, provisioned with `npm run db:create-platform-operator` after they have signed in once) can:
+
+- Approve or reject institution applications at `/platform`, optionally emailing the applicant.
+- Appoint the first college administrator: approval issues an email-bound first-admin invitation, and `/internal/add-new-college` creates a college, its catalog, and a first-admin link directly.
+- Suspend an institution or compromised account (Planned; no product UI yet).
+- Access operational metadata required for support and security.
+
+CollegeBox administrators do not use student attendance data for ordinary product operation. Teachers and college administrators receive application permissions, never direct database access.
+
+## 6. Academic and identity model
+
+### 6.1 Academic hierarchy
+
+CollegeBox uses the following hierarchy:
+
+`Institution -> Program -> Domains -> Classes`, with program-owned semesters, duration-based batches, and subjects.
+
+Each program defines its duration in years, complete semester sequence, domain list, the classes available under each domain, and its subject catalog. A subject has a name and code—for example, `Operating Systems (OS-2212)`—and belongs to the program rather than a domain, but subjects are not part of the MVP class-attendance session. A batch derives its end year as `startYear + program.durationYears` and points to exactly one current semester.
+
+### 6.2 Account and membership rules
+
+- One Google identity creates one CollegeBox user account.
+- Roles and memberships are institution-specific.
+- A person holds exactly one membership, and therefore one role, in each college. They may belong to several colleges and switch the active college.
+- CollegeBox creates the first administrator through a high-entropy one-time link that may optionally be bound to an exact Google email.
+- College administrators invite later teachers and administrators through one-time links bound to an exact Google email.
+- Students select only institutions that CollegeBox has approved, or join through an administrator's roster invitation.
+- Deactivated or rejected students cannot re-enrol themselves in the same college.
+- A college roll/enrolment number must be unique within an institution.
+- Deactivated memberships cannot start sessions, check in, or access new reports.
+
+### 6.3 Student onboarding information
+
+Students provide:
+
+- Full name, with the Google profile name prefilled.
+- Google email address, which cannot be edited in CollegeBox.
+- Date of birth.
+- Gender, with self-description and "Prefer not to say" options.
+- College roll or enrolment number.
+- College.
+- Course/program.
+- Domain or specialization.
+- Batch.
+- Current academic term/semester, displayed from the selected batch and not editable by the student.
+- Class.
+
+Gender is optional. All other listed fields are required for the MVP. The onboarding screen must explain why profile and location data are collected.
+
+College and academic fields are catalog selections, not free text. A single searchable **Registered college** combobox displays only CollegeBox-approved institutions; there is no second college selector. The student then selects a program offered by that institution, a domain under that program, an active duration-valid batch, and a class under that domain. The selected batch determines the active semester automatically. Changing a parent selection clears every dependent selection. Student onboarding never creates or edits institution or academic catalog records.
+
+### 6.4 Student enrolment state
+
+- **Draft:** The student has not submitted all required information.
+- **Pending:** A valid self-onboarding submission waits for a college administrator in `/admin/people`.
+- **Approved:** An administrator approved the submission, or the student accepted a roster invitation and added date of birth and gender. Only approved students can participate in exact-class sessions.
+- **Rejected:** An administrator rejected the submission.
+- **Deactivated:** Historical records remain subject to the college's retention policy, but new participation is blocked.
+
+Roster invitations come from an administrator CSV import (up to 100 students, 25 KB) for an exact program, batch, domain, and class. A dry run flags each row (ready, roll-number conflict, access conflict, already registered, placement conflict, already invited, invitation conflict) before invitations are issued by email or as copyable links. Approval does not weaken server-side catalog validation, roll-number uniqueness, exact-class checks, or tenant isolation.
+
+## 7. Core product flows
+
+### 7.1 Institution setup
+
+1. A representative signs in with Google and submits an institution application at `/college/register` (college name, website, contact name and phone, address). CollegeBox records a pending, inactive institution.
+2. A platform operator verifies the institution outside the product or through supporting information and reviews it at `/platform`.
+3. Approval activates the institution and issues an email-bound one-time link for its first administrator (emailed when email is configured, otherwise copied). Operators can instead create a college directly at `/internal/add-new-college`.
+4. The administrator configures programs with duration, embedded domains/classes, semesters, batches, and subjects.
+5. The administrator invites teachers; approved teachers use the active catalog directly.
+6. Students can now select the institution during onboarding.
+
+The institution provides its academic catalog as a nested setup payload containing programs, imported by an administrator at `/admin/setup`, by an operator, or with the `db:import-catalog` CLI. Each program contains its duration, semester sequence, domains with classes, and batches with a start year and active semester number. CollegeBox derives each batch end year from program duration. Programs embed bounded domain/class catalogs with stable IDs; semesters and batches remain separate collections so attendance and historical records remain referentially safe.
+
+### 7.2 Teacher starts attendance
+
+1. The teacher signs in on a phone or computer.
+2. CollegeBox shows active programs from the teacher's college.
+3. Today's date and the institution timezone are selected automatically.
+4. The teacher selects a program, active batch, the batch's active semester, and an exact class; the class's domain is derived automatically.
+5. The teacher chooses an attendance window between one and 15 minutes; the default is five minutes.
+6. CollegeBox requests the teacher's current location and displays its accuracy.
+7. The teacher starts the session. A retried start returns the same session, and a teacher cannot have two open sessions for the same class.
+8. CollegeBox snapshots the currently approved class roster.
+9. CollegeBox displays the session's fixed six-digit code and a QR code that opens the check-in page with the code filled in. Rotating codes are Planned.
+10. The live roster updates as students submit check-ins.
+11. The teacher closes the session early or it closes automatically when the window ends.
+
+If the teacher's location is unavailable, the teacher may start a manual (degraded) session by giving a reason. The interface identifies the session as manual; student submissions continue with the classroom code but are recorded as unverified and require teacher review.
+
+### 7.3 Student marks attendance
+
+1. An approved student opens an eligible active session.
+2. The student selects **Mark attendance**.
+3. The student scans the QR code with the phone camera app or enters the six-digit code. An in-app scanner is Planned.
+4. CollegeBox requests the student's current location.
+5. The student submits the check-in.
+6. CollegeBox validates the account, enrolment, session, code, submission time, and duplicate status.
+7. CollegeBox calculates the distance from the teacher and evaluates location quality.
+8. The student immediately sees **Present — Verified** or **Present — Unverified**.
+
+A valid classroom code with denied or unavailable student location creates an unverified submission; the student is offered **Submit for teacher review**. An invalid or expired code does not create an attendance record.
+
+### 7.4 Session closing
+
+- A teacher may close an open session at any time.
+- CollegeBox automatically closes the session at the end of its configured window, through a once-per-minute scheduled job and whenever an authorized user next reads the session.
+- Students who did not submit are recorded as absent when the session closes.
+- Unverified submissions remain pending and are not converted to absences automatically.
+- A closed session cannot accept new self-check-ins or be reopened.
+- Accidental duplicate sessions must be prevented for the same class, semester, teacher, and overlapping time window.
+
+### 7.5 Unverified review
+
+The teacher's review queue displays:
+
+- Student identity and roll number.
+- Submission time.
+- Calculated distance, when available.
+- Teacher and student location accuracy, when available.
+- The reason the submission requires review.
+
+The teacher can mark the submission manually present or absent. Both require a reason. The product shows distance and accuracy rather than exposing raw coordinates in the ordinary teacher experience.
+
+### 7.6 Manual fallback
+
+A teacher can manually record attendance when a legitimate student cannot complete digital check-in because of device, connectivity, accessibility, or location failure. The teacher must select or enter a reason. The result is **Present — Manually Verified** and generates an audit event.
+
+### 7.7 Correction flow
+
+> Planned — see [Corrections plan](CORRECTIONS_PLAN.md). Today a session-owning teacher (until seven days after close) or a college administrator can change a record to manually present or absent with a reason; that change is audited. Students cannot yet request a correction.
+
+1. A student opens a session record and requests a correction within seven calendar days after the session closes.
+2. The student supplies a reason and optional supporting note.
+3. The teacher who conducted the session approves or rejects the request during the same seven-day window.
+4. After seven days, only a college administrator may change the attendance result.
+5. Every decision records the actor, timestamp, previous value, new value, and reason.
+
+## 8. Attendance rules
+
+### 8.1 Attendance results
+
+| Result | Meaning | Reporting treatment |
+| --- | --- | --- |
+| Not marked | Session is still open and no result exists | Not final |
+| Present — Verified | Within 30 metres and both locations meet accuracy requirements | Present |
+| Present — Unverified | Proximity or location quality could not be confirmed | Excluded until resolved |
+| Present — Manually Verified | Authorized teacher or administrator confirmed presence | Present |
+| Absent | No submission at close, or an unverified claim was rejected | Absent |
+| Pending correction (Planned) | A correction request is open over an existing result | Underlying result remains visible with a pending label |
+
+### 8.2 Percentage calculation
+
+`Attendance percentage = counted present sessions / resolved sessions x 100`
+
+- Resolved sessions are present or absent records.
+- Unverified records are excluded from both numerator and denominator until resolved.
+- The dashboard must show the number of excluded unverified records beside the percentage.
+- Reports must preserve the session roster captured when attendance began. Later class enrolments do not create retroactive absences.
+
+### 8.3 Idempotency and conflicts
+
+- One student can have only one attendance record per session.
+- Repeated taps and network retries cannot create duplicate attendance.
+- The first accepted self-check-in is retained; later student submissions are rejected.
+- Teacher or administrator changes occur through the review action and are written to the audit log.
+- Server time, not the device clock, determines whether a session and code are valid.
+
+## 9. Dashboards and reporting
+
+### 9.1 Student dashboard
+
+- Semester selector.
+- Overall and class-wise attendance percentages.
+- Present, absent, and unverified counts.
+- Attendance trend over time (Planned beyond the current metric card).
+- Session-level history with status and timestamp.
+- Correction request status (Planned).
+- Personal CSV export from the history page (Excel and PDF are available from the export API).
+
+### 9.2 Teacher dashboard
+
+- Active college programs, batches, semesters, and classes.
+- Start-attendance action.
+- Active session and live roster.
+- Unverified submission queue.
+- Correction request queue (Planned).
+- Per-session summary download.
+- Historical sessions and attendance summaries.
+- Filters for program, batch, term, class, date range, status, and student.
+- CSV, Excel, and PDF exports for sessions conducted by the teacher.
+
+### 9.3 College administrator dashboard
+
+- Institution and academic configuration.
+- Teacher invitations, roles, and academic-catalog configuration.
+- Attendance summaries by term, program, batch, domain, class, teacher, and student.
+- Pending student approvals, roster import, and semester advancement.
+- Unresolved exception counts; correction counts are Planned.
+- Audit-log access (Planned).
+- Institution-level CSV, Excel, and PDF exports.
+
+### 9.4 Export rules
+
+- Students export only their own records.
+- Teachers export only sessions they conducted.
+- College administrators export only their institution's records.
+- Precise coordinates are never included.
+- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Summary files give per-student sessions, present, absent, unresolved, and attendance percentage. Correction status is Planned.
+- PDF output provides a printable summary; CSV and Excel provide row-level data.
+- Export files are generated only after authorization and downloaded directly; CollegeBox does not create public sharing links.
+
+## 10. In-app workflow updates and email
+
+The MVP communicates workflow state inside the web application for:
+
+- Teacher, administrator, and student invitations through a one-time link created by a college administrator or platform operator.
+- Student enrolment approval and rejection.
+- Correction request submission and resolution (Planned).
+- Institution or membership suspension.
+
+When email is configured, CollegeBox also sends transactional email through Resend for staff, administrator, and student invitations (including resends) and for college application received, approved, and rejected updates. If email is not configured or a message cannot be sent, every flow falls back to a copyable one-time link. CollegeBox does not send SMS, push notifications, or attendance-session alerts.
+
+## 11. Privacy, security, and trust requirements
+
+- Individual attendance data is private and role-based.
+- College data is isolated from every other college.
+- Location is requested only during an attendance action, never continuously in the background.
+- Precise coordinates are encrypted and retained for no more than 30 days.
+- After 30 days, CollegeBox retains only the derived distance, accuracy values, result, and audit history.
+- Raw coordinates are excluded from dashboards and ordinary exports.
+- Users receive clear notices before profile and location collection.
+- Manual decisions and status changes are immutable audit events.
+- CollegeBox provides account-data access and deletion-request workflows, subject to institutional attendance-retention requirements (Planned).
+- An India privacy and legal review is a launch dependency, particularly for date-of-birth, precise-location, and under-18-user handling.
+
+## 12. Experience and reliability requirements
+
+- Responsive mobile-first experience for current Chrome and Safari releases.
+- All screens follow the shared [CollegeBox design consistency guide](./DESIGN.md).
+- The brand uses an original warm-paper, deep-ink, berry-accent visual system inspired by candid editorial design without copying reference-site assets.
+- Landing and success surfaces may be playful; live attendance, privacy, reporting, and destructive actions remain visually restrained.
+- Attendance states use the same approved label, icon, and color mapping across dashboards, rosters, reports, and exports.
+- HTTPS is mandatory because browser location access requires a secure context.
+- Target WCAG 2.1 AA accessibility.
+- Provide 44 × 44 px minimum touch targets, visible keyboard focus, and text equivalents for charts and status colors.
+- Clear states for location permission denied, location timeout, poor accuracy, invalid code, expired code, closed session, and lost connectivity.
+- Support at least 300 near-simultaneous check-ins for one session.
+- A check-in should complete within two seconds after a location reading is available.
+- The teacher's live roster should reflect accepted submissions within five seconds.
+- A typical semester export should become available within 30 seconds.
+- Recoverable failures must not create duplicate sessions, check-ins, or corrections.
+
+## 13. Acceptance criteria
+
+The MVP is ready for launch when all of the following are demonstrated:
+
+1. A student can mark attendance only after completing a valid registered-catalog profile for the exact class.
+2. A teacher can start only active offerings in their college and cannot inspect another teacher's sessions.
+3. A nearby submission with acceptable location accuracy becomes verified present.
+4. An out-of-range, low-accuracy, or unavailable-location submission with a valid code becomes unverified.
+5. An invalid or expired code creates no attendance result.
+6. A session roster is fixed at session start, and non-submitters become absent at close.
+7. Unverified records do not distort attendance percentages before review.
+8. Network retries and repeated taps create only one student result.
+9. Manual attendance and all later review changes create complete audit events (student correction requests are Planned).
+10. Teacher review permissions expire seven days after session close.
+11. CSV, Excel, and PDF exports enforce the same permissions as the dashboards.
+12. No report or export exposes raw coordinates.
+13. A user from one college cannot discover or access another college's data.
+14. Precise location evidence is automatically removed after 30 days.
+15. Core teacher and student workflows pass mobile accessibility and performance testing.
+16. Core screens match the approved design tokens and interaction patterns at 390, 768, and 1280 px widths.
+17. Attendance status is never communicated by color alone.
+18. Invitations and exports work without an email, SMS, or push-notification service; when email is not configured, invitations fall back to copyable links.
+
+## 14. Assumptions and launch dependencies
+
+- CollegeBox platform operators approve institutions; approved college administrators manage their own academic structure and users.
+- Students self-enrol and wait for college-administrator approval, or are invited from an administrator roster import; staff join only through invitations.
+- Attendance is tracked by program, batch, class, and academic term.
+- The proximity threshold is fixed at 30 metres for the MVP.
+- The attendance window is configurable from one to 15 minutes and defaults to five minutes.
+- The product is free; monetisation is not part of this release.
+- Date of birth is required and gender is optional.
+- The MVP does not gate accounts by age or implement guardian consent. Legal validation of this policy is required before enabling under-18 users.
+- Location verification reduces casual remote check-ins but does not eliminate GPS spoofing.

@@ -1,0 +1,822 @@
+# CollegeBox.com Technical Requirements Document
+
+> Status (19 October 2026): this document describes the code as built: 17 MongoDB collections with strict validators and 42 managed indexes, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, and cursor-streamed exports. Items not yet built are marked **Planned**, notably student correction requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
+
+| Field | Value |
+| --- | --- |
+| Document status | MVP implementation baseline |
+| Product | CollegeBox.com |
+| Release | MVP |
+| Revision | 0.5 — staff invitations and filtered exports |
+| Related documents | [Product Requirements Document](./PRD.md) · [Database architecture](./DATABASE.md) · [Design consistency guide](./DESIGN.md) |
+| Primary data region | AWS `ap-south-1` (Mumbai) |
+| Last updated | 19 October 2026 |
+
+## 1. Purpose
+
+This document defines the MVP implementation plan for CollegeBox. It covers the web architecture, Firebase Google authentication, MongoDB data model, APIs, attendance protocol, tenant isolation, shared design system, security controls, testing, and deployment.
+
+This revision intentionally removes Supabase, PostgreSQL, dedicated monitoring, realtime infrastructure, background export jobs, and temporary export storage. Email is limited to an optional Resend integration for invitations and college-application updates, delivered from an encrypted MongoDB outbox. The MVP uses a smaller architecture while preserving the product's attendance, privacy, and reporting rules.
+
+The most important technical outcomes are:
+
+- Institution data is isolated in every server-side database operation.
+- Firebase Authentication is used only for Google sign-in and session identity.
+- MongoDB is the source of truth for roles, academic data, attendance, and audit history.
+- Attendance decisions use server time and idempotent database operations.
+- Raw coordinates expire automatically after 30 days.
+- The live teacher roster uses five-second polling instead of realtime infrastructure.
+- CSV, XLSX, and PDF files are generated on demand and are not stored.
+
+## 2. MVP architecture
+
+### 2.1 Technology stack
+
+| Layer | Selection | Responsibility |
+| --- | --- | --- |
+| Web application | Next.js App Router with TypeScript | Responsive PWA, pages, server actions, and HTTP APIs |
+| UI | Tailwind CSS, semantic CollegeBox tokens, and accessible headless components | Mobile-first interface governed by [DESIGN.md](./DESIGN.md) |
+| Authentication | Firebase Authentication with Google provider only | Google identity and identity-token issuance |
+| Server authentication | Firebase Admin SDK session cookies | Secure server-side sessions and token verification |
+| Database | MongoDB Atlas on AWS `ap-south-1` | Tenant, academic, attendance, and audit data |
+| Data access | Official MongoDB Node.js driver | Collections, indexes, atomic updates, and transactions |
+| Validation | Zod request schemas and MongoDB collection validators | Runtime API and persistence validation |
+| Live roster | Five-second authenticated polling | Teacher roster refresh without a realtime service |
+| Exports | Server-generated CSV, XLSX, and PDF streams | Immediate authorized downloads without file storage |
+| Hosting | Vercel (`vercel.json` region `bom1`, Mumbai) | Web and API deployment |
+| Scheduler | Cloudflare Worker Cron Trigger | Calls `/api/v1/cron/finalize-sessions` and `/api/v1/cron/send-emails` every minute with `CRON_SECRET`; see [Deployment](DEPLOYMENT.md) |
+| Email (optional) | Resend | Invitation and college-application email from the `emailOutbox` collection; delivery status via a signed webhook |
+| CI/CD | GitHub Actions | Install, dependency audit, lint, tests, build, and type check (§13.1) |
+
+There is no SMS or push provider, Redis instance, object-storage bucket, realtime provider, Sentry project, or dedicated monitoring system in the MVP.
+
+### 2.2 Deployment environments
+
+- Development, staging, and production use separate Firebase projects and MongoDB databases.
+- The production Atlas cluster is deployed in Mumbai (`ap-south-1`).
+- Server-side Next.js compute is placed in Mumbai or the nearest supported India region.
+- Preview deployments never connect to production Firebase or MongoDB resources.
+- Secrets are stored in the hosting platform's secret manager and never committed.
+- The application server is the only component allowed to connect to MongoDB.
+
+### 2.3 System context
+
+```mermaid
+flowchart LR
+    Student[Student phone] -->|HTTPS| Web[Next.js PWA]
+    Teacher[Teacher phone] -->|HTTPS| Web
+    Admin[Admin browser] -->|HTTPS| Web
+    Web -->|Google sign-in| Firebase[Firebase Authentication]
+    Web -->|Secure session cookie| API[Next.js Node.js API]
+    API -->|Firebase Admin verification| Firebase
+    API -->|Scoped queries and transactions| Mongo[(MongoDB Atlas)]
+    API -->|Stream response| Export[CSV / XLSX / PDF download]
+```
+
+### 2.4 Trust boundaries
+
+- Browsers are untrusted. The server validates identity, roles, codes, coordinates, accuracy, session state, and every identifier.
+- Firebase proves the Google identity. It does not determine CollegeBox roles or college membership.
+- MongoDB is authoritative for institution membership, roles, enrolment, the academic catalog, attendance, and correction permissions.
+- The browser never receives the MongoDB connection string or Firebase Admin credentials.
+- Client device clocks are ignored for attendance-window and code decisions; the client `capturedAt` is only checked to be within two minutes of server time.
+- Browser location is supporting evidence, not tamper-proof proof of presence.
+
+### 2.5 MongoDB connection management
+
+- The server reuses one cached `MongoClient` promise per warm Node.js process rather than opening a connection per request.
+- Production connection settings use `minPoolSize: 0`, `maxPoolSize: 10`, 5-second selection/connect timeouts, and retryable reads and writes.
+- The exact maximum pool size is load-tested against the selected Atlas tier before launch; the initial value is 10 connections per server instance.
+- Attendance workflows require an Atlas deployment that supports replica-set transactions.
+- API routes that use the MongoDB driver run in the Node.js runtime, not an edge runtime.
+
+## 3. Repository and application structure
+
+The MVP remains a single Next.js codebase. Separate microservices are not required.
+
+```text
+app/
+  globals.css         Semantic design-token entry point
+  page.tsx            Landing page
+  sign-in/            Firebase Google sign-in and MongoDB user upsert
+  onboarding/         One-time student details
+  student/            Dashboard, check-in, history, corrections
+  teacher/            Session start, roster, review, reports
+  admin/              Academic setup, people/approvals, roster import, semester advancement
+  college/register/   Institution application form
+  platform/           Platform-operator application review
+  internal/           Platform-operator direct college creation
+  reports/            Filtered report preview and exports
+  api/v1/             Versioned Node.js route handlers
+components/
+  ui/                 Buttons, fields, dialogs, tables, status chips
+  product-shell.tsx   Shared role-aware desktop/mobile navigation
+lib/
+  firebase/           Firebase client and Admin initialization
+  db/                 Cached MongoDB client
+  domain/             Attendance types, distance, status rules, and unit tests
+  security/           AES-256-GCM location encryption and API guard
+  email/              Encrypted email outbox and Resend delivery
+scripts/
+  ensure-indexes.ts   Idempotent collection and index setup
+public/images/        Original approved CollegeBox hero asset
+```
+
+Business rules must live in server-side domain modules. React components may request actions and render results but may not independently decide permissions or attendance status.
+
+### 3.1 Design system implementation
+
+- [DESIGN.md](./DESIGN.md) is the visual and interaction source of truth.
+- Semantic CSS custom properties implement color, typography, spacing, radius, border, elevation, and motion tokens.
+- Tailwind theme values map to those custom properties; feature code does not introduce arbitrary colors for covered semantic roles.
+- Barlow Condensed, Inter, and IBM Plex Mono are loaded through the Next.js font loader and bundled at build time.
+- Attendance labels, icons, text colors, and backgrounds come from one typed `attendanceStatusPresentation` mapping.
+- Shared components cover buttons, fields, selectors, status chips, metric cards, navigation, dialogs, sheets, tables, empty states, and chart foundations.
+- Lucide is the functional icon source. Emoji and improvised CSS or inline-SVG drawings are not used as product icons or illustrations.
+- Logo, doodle, illustration, and photography files must be original approved assets with a documented source.
+- Role-aware navigation uses the same route and label definitions on mobile bottom navigation and desktop navigation.
+- Product screens remain functional without animation and honour `prefers-reduced-motion`.
+- Component states are reviewed in Storybook or an equivalent local component catalogue before they are reused across routes (Planned; no catalogue exists yet).
+
+## 4. Authentication and sessions
+
+### 4.1 Google-only sign-in
+
+Google is the only sign-in provider.
+
+1. The browser initializes Firebase Authentication with the environment's public Firebase configuration.
+2. The user signs in with `GoogleAuthProvider` using redirect on mobile and popup where reliably supported.
+3. Firebase returns a short-lived ID token.
+4. The browser sends the ID token (and an optional invitation token) to `POST /api/v1/auth/session`. The request is protected by the same-origin check in §8.1 rather than a CSRF token.
+5. The server verifies the token with Firebase Admin (including revocation) and requires:
+   - A valid signature and audience.
+   - A Google `auth_time` within the last five minutes.
+   - `email_verified = true`.
+   - `firebase.sign_in_provider = google.com`.
+6. The server creates a secure Firebase session cookie with a five-day expiry.
+7. The browser clears its temporary client authentication state after the server session is established.
+
+The session cookie must be `HttpOnly`, `Secure` in production, `SameSite=Lax`, restricted to the application domain, and validated on every protected server request.
+
+### 4.2 Sign-out and revocation
+
+- `DELETE /api/v1/auth/session` clears the cookie.
+- Deactivating a compromised or privileged account deactivates the MongoDB membership. Revoking Firebase refresh tokens at the same time is Planned.
+- Administrator and platform-operator mutations require a Google sign-in within the previous 30 minutes (`withApiGuard` `recentAdmin`).
+- The API checks the current MongoDB membership status even when the Firebase session remains valid.
+
+### 4.3 Account creation, invitations, and email
+
+- The first successful sign-in creates a `users` document keyed by the Firebase UID.
+- Students discover an approved institution and submit catalog onboarding, which creates a `PENDING` membership and enrollment for administrator approval (§4.4). Alternatively, an administrator imports a roster and the student accepts an exact-email invitation.
+- A college's first administrator link is issued when a platform operator approves its application, when an operator creates the college at `/internal/add-new-college`, or with the `db:create-admin-invite` CLI; the CLI link may optionally be bound to an exact Google email.
+- An approved college administrator adds a teacher or additional administrator's exact Google email to `staffInvites` and receives a copyable link, which is also emailed when email is configured.
+- Each link contains a 256-bit random token; MongoDB stores only its SHA-256 hash. Links are single-use and expire after seven days.
+- Email-bound invitations require the verified Google email to match before the invitation is atomically consumed.
+- After acceptance, teachers and administrators complete a bounded profile containing full name, designation, optional employee ID, and optional phone number.
+- College administrators can revoke unused invitations and deactivate or reactivate teacher memberships.
+- Email is optional. When `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_ENCRYPTION_KEY` (at least 32 characters), and `APP_BASE_URL` are set, staff, administrator, and student invitations, invitation resends, and college application received/approved/rejected updates are queued in `emailOutbox`. Recipient and content are AES-256-GCM encrypted; the protected `GET /api/v1/cron/send-emails` job sends them with backoff (up to 5 attempts; the payload expires after 6 hours and the row after 30 days). `POST /api/v1/email/webhook` records Resend delivery status and requires `RESEND_WEBHOOK_SECRET` (Svix signature).
+- If email is not configured or fails, every flow falls back to a copyable one-time link. No SMS, push, or attendance-session alerts are sent.
+- Users see all invitation and workflow states inside the web application.
+
+### 4.4 Registered academic catalog onboarding
+
+- Student onboarding lists only institutions with `registrationStatus = APPROVED` and `status = ACTIVE`.
+- College search is server-backed and returns a bounded list without allowing free-text submission.
+- The UI has one searchable registered-college combobox. Programs are queried by institution, domains by program, batches by institution and program, and classes from the selected embedded program domain.
+- Academic terms belong to a course. Each batch stores one `activeTermId`, which must reference an active term from the same institution and course.
+- The batch response includes the active-semester label. Students see it as read-only and do not submit a term ID.
+- Each dependent selector is cleared whenever its parent changes.
+- The onboarding mutation accepts only catalog ObjectIds and reloads every selected document with all parent IDs and `ACTIVE` status in its database predicate.
+- Student requests cannot insert or update institutions, programs, embedded domains/classes, batches, or academic terms.
+- A valid submission creates a `PENDING` membership and enrollment. A college administrator approves or rejects it in `/admin/people` (`PATCH /api/v1/staff-memberships/{id}` with `approve`, `reject`, `deactivate`, or `reactivate`). Deactivated or rejected users cannot self-re-enrol (`canSelfEnroll`).
+- Roster import: an administrator uploads a CSV (at most 25 KB and 100 students) for an exact program, batch, domain, and class to `POST /api/v1/student-invites`. A dry run classifies each row as `READY`, `ROLL_CONFLICT`, `ACCESS_CONFLICT`, `ALREADY_REGISTERED`, `PLACEMENT_CONFLICT`, `ALREADY_INVITED`, or `INVITATION_CONFLICT`; the commit issues exact-email student invitations (role `student` with a `studentPlacement`). After accepting, the student supplies only date of birth and gender at `/onboarding/invited-student` (`POST /api/v1/student-onboarding`) and becomes `APPROVED`.
+- A college may provide a nested registration payload for administration. Program domains and classes stay embedded because these arrays are bounded and read together; semesters and batches remain separate collections with stable identifiers.
+- The payload can be imported by a college administrator at `/admin/setup` (`POST /api/v1/academic-catalog`), by a platform operator at `/internal/add-new-college`, or with the `db:import-catalog` CLI; the CLI also approves the college, upserts each program's duration and embedded domain/class arrays, upserts its semesters, derives batch end years from duration, and sets each batch's active semester without deleting historical IDs.
+
+## 5. Authorization and tenant isolation
+
+MongoDB does not provide application-level Row Level Security. Therefore, every MongoDB operation is server-only and must pass through an institution-scoped repository function.
+
+### 5.1 Roles
+
+Current membership roles are `student`, `teacher`, and `admin`, where `admin` means institution administrator. A person has exactly one membership, and so one role, per institution (unique `institutionId` + `userId`); they may hold memberships in several institutions and switch the active one at `/get-started` (`POST /api/v1/auth/institution`). Platform administrators are not a membership role: they are listed in the global `platformOperators` collection, provisioned with `npm run db:create-platform-operator -- --email ...` after the person has signed in once.
+
+Roles are stored in MongoDB membership documents. Firebase custom claims are not an authorization source because role changes must take effect without waiting for claim refresh.
+
+### 5.2 Authorization helpers
+
+Protected pages use `requireUser`, `requireOnboardedUser`, and `requireRole`. Mutation handlers independently resolve the Firebase session, active approved membership, active institution, and resource-specific offering or enrollment before writing. More granular reusable policy helpers are a follow-up refactor as the endpoint set grows.
+
+### 5.3 Repository rules
+
+- The active `institutionId` is resolved from an authorized membership, not trusted from a request body.
+- Every tenant-owned query contains an `institutionId` predicate.
+- Update and delete filters include both the document ID and `institutionId`.
+- Joins performed with aggregation pipelines match `institutionId` on both sides.
+- Generic `findById` helpers are prohibited for tenant-owned collections.
+- The browser never queries Atlas directly through Data API, Realm, or exposed credentials.
+- Platform-admin cross-tenant access uses separate audited server endpoints.
+- Integration tests must attempt cross-institution reads and writes for every repository.
+
+## 6. MongoDB data model
+
+### 6.1 General conventions
+
+- Domain documents use MongoDB `ObjectId`; API responses expose their string form.
+- Firebase UID is stored as an opaque string only in the global `users` collection.
+- Every tenant-owned document includes `institutionId` even when it can be inferred.
+- Timestamps are UTC BSON dates generated by the server.
+- Institution-local dates use the institution's IANA timezone; default `Asia/Kolkata`.
+- Soft deactivation is used when a document is referenced by attendance history.
+- Sensitive coordinate fields are isolated in a dedicated TTL collection.
+- User role and onboarding state are derived from the active approved membership rather than duplicated in the global identity.
+
+### 6.2 Collections
+
+#### Identity and tenancy
+
+| Collection | Important fields and constraints |
+| --- | --- |
+| `users` | `_id`, Firebase UID, normalized email, display name, avatar URL, active institution, account status |
+| `institutions` | Name, slug, timezone, registration status, operational status; unique slug |
+| `memberships` | Institution, user, role, status, bounded student profile, or bounded staff profile; unique institution/user |
+| `staffInvites` | Institution, optional normalized email, one-way token hash, role (`admin`, `teacher`, or `student` with a `studentPlacement`), expiry, creator, and acceptance metadata; one active invite per email and per student roll number |
+| `institutionApplications` | Applicant user, created institution, college name, website, contact name and phone, address, status, review reason; one pending application per applicant |
+| `platformOperators` | Global list of CollegeBox operator user IDs |
+
+Membership states are `INVITED`, `PENDING`, `APPROVED`, `REJECTED`, and `DEACTIVATED`.
+
+#### Academic structure
+
+| Collection | Important fields and constraints |
+| --- | --- |
+| `academicTerms` | Institution, program, sequence number, name, status |
+| `programs` | Institution, code, name, duration in years, embedded domains with stable-ID class arrays, status |
+| `batches` | Institution, program, label, required start year, required end year, active term ID, status |
+| `subjects` | Institution, program, code, name, status; no domain reference |
+| `studentEnrollments` | Institution, program, term, batch, embedded domain/class IDs, approved student user, status |
+
+#### Attendance
+
+| Collection | Important fields and constraints |
+| --- | --- |
+| `attendanceSessions` | Institution, program/batch/term/domain/class IDs and name snapshots, teacher, six-digit code, state, open/close times, and teacher evidence reference |
+| `attendanceRecords` | Institution, session, student, enrolment, status, check-in time, distance, verification reason, and optional review fields |
+| `locationEvidence` | Institution, session, optional attendance record, actor, evidence type, encrypted coordinates, key version, accuracy, and `expiresAt` |
+| `auditEvents` | Institution, actor, action, resource type/ID, before/after values, reason, request ID, timestamp |
+
+Session states are `OPEN`, `CLOSED`, and `CANCELLED`.
+
+Attendance states are:
+
+- `NOT_MARKED`
+- `PRESENT_VERIFIED`
+- `PRESENT_UNVERIFIED`
+- `PRESENT_MANUAL`
+- `ABSENT`
+
+Correction requests and their `PENDING_CORRECTION` presentation are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+
+Verification reasons are:
+
+- `WITHIN_THRESHOLD`
+- `OUTSIDE_THRESHOLD`
+- `TEACHER_ACCURACY_LOW`
+- `STUDENT_ACCURACY_LOW`
+- `TEACHER_LOCATION_UNAVAILABLE`
+- `STUDENT_LOCATION_UNAVAILABLE`
+- `MANUAL_DEVICE_FAILURE`
+- `MANUAL_CONNECTIVITY_FAILURE`
+- `MANUAL_ACCESSIBILITY_NEED`
+- `MANUAL_OTHER`
+
+#### Operations
+
+| Collection | Important fields and constraints |
+| --- | --- |
+| `rateLimitBuckets` | SHA-256 key of route, caller, and minute window; hit count; TTL `expiresAt` |
+| `emailOutbox` | Institution, invite or application reference, encrypted payload, status, attempts, next attempt, lease, provider message ID, TTL `expiresAt` |
+
+The schema has 17 collections. It intentionally does not provision correction requests, idempotency receipts, `schemaMigrations`, notification jobs, export jobs, monitoring events, or application-log collections; these are introduced only with their owning flows.
+
+### 6.3 Indexes
+
+The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 42 managed indexes; the most important are:
+
+- Unique `users.firebaseUid`.
+- Unique normalized `users.email`.
+- Unique `institutions.slug`.
+- Compound `(registrationStatus, status, name)` on `institutions` for student search.
+- Unique `(institutionId, userId)` on `memberships`.
+- Partial unique `(institutionId, studentProfile.normalizedRollNumber)` on student memberships.
+- Unique `(institutionId, normalizedName)` on `programs`; unique `(institutionId, programId, code)` on `subjects` so codes may overlap between programs.
+- Unique `(institutionId, programId, sequenceNumber)` on `academicTerms`.
+- Unique `(institutionId, programId, startYear, endYear)` on `batches`.
+- Unique `(institutionId, termId, userId)` on `studentEnrollments`.
+- Partial unique `(code, state)` for documents whose state is `OPEN`.
+- Partial unique `openSlotKey` on `OPEN` sessions (one open session per teacher, program, batch, term, and class) and partial unique `(institutionId, teacherId, requestKey)` for start retries.
+- `closesAt` on `attendanceSessions` for the finalization job.
+- Partial unique active `staffInvites` per `(institutionId, normalizedEmail)` and per `(institutionId, studentPlacement.normalizedRollNumber)`; unique `tokenHash`.
+- Unique `platformOperators.userId`; partial unique pending `institutionApplications.applicantUserId`; unique `institutionApplications.institutionId`.
+- Unique `rateLimitBuckets.key` and unique `emailOutbox.providerMessageId` when present.
+- Unique `(institutionId, sessionId, studentId)` on `attendanceRecords`.
+- Compound `(institutionId, sessionId, status)` for roster reads.
+- Compound `(institutionId, programId, batchId, termId, classId, openedAt desc)` for exact-class session history.
+- Compound `(institutionId, resourceType, resourceId, createdAt desc)` on `auditEvents`.
+- TTL indexes with `expireAfterSeconds: 0` on `locationEvidence.expiresAt`, `rateLimitBuckets.expiresAt`, and `emailOutbox.expiresAt`.
+
+### 6.4 Collection validation
+
+All 17 active collections use strict MongoDB `$jsonSchema` validators with `validationAction = error`. They enforce declared fields, required identifiers, embedded domain/class shapes, known enum values, BSON date types, and the versioned AES-256-GCM location envelope. Validation failures are application errors and are never silently bypassed. Cross-collection parent relationships remain application-validated because MongoDB JSON Schema does not provide foreign keys.
+
+## 7. Attendance protocol
+
+### 7.1 Session start transaction
+
+The server performs the following inside a MongoDB transaction:
+
+1. Verify the Firebase session and active teacher membership, and require an `Idempotency-Key` header containing a UUID. A replay with the same key returns the already-created session.
+2. Lazily finalize any of the teacher's sessions that are past `closesAt`, then reload the selected program, batch, semester, and class inside the teacher's institution; require the semester to equal the batch's active semester.
+3. Validate a window from one to 15 minutes.
+4. Require valid teacher location evidence, or a `manualReason` when location is unavailable (`locationMode = MANUAL`, no teacher evidence).
+5. Generate a random six-digit code (`crypto.randomInt`) that is unique among open sessions.
+6. Insert encrypted teacher evidence (when present) and the `OPEN` session with its `openSlotKey`; the partial unique index rejects a second open session for the same teacher, program, batch, term, and class.
+7. Snapshot students whose approved membership and approved enrollment both exactly match the program, batch, semester, domain, and class into `attendanceRecords` with `NOT_MARKED`.
+8. Insert an append-only session-start audit event.
+
+The roster snapshot never changes when a student later joins, changes class, or is deactivated.
+
+### 7.2 Location capture
+
+The browser Geolocation API is called from HTTPS with:
+
+- `enableHighAccuracy: true`
+- `timeout: 10000`
+- `maximumAge: 0`
+
+The request includes latitude, longitude, reported accuracy in metres, and browser capture time. The server validates latitude/longitude ranges, accuracy up to 100 km, and a `capturedAt` within two minutes of server time, and assigns its own receipt time.
+
+The teacher may retry location capture before starting. If location remains unavailable, the teacher may start a manual session with a reason; every student check-in in that session becomes `PRESENT_UNVERIFIED` with `TEACHER_LOCATION_UNAVAILABLE`. Teacher accuracy greater than 30 metres is retained as evidence and causes student submissions to be classified as unverified. If the student's location fails, the check-in page offers **Submit for teacher review**, which submits a `null` location.
+
+### 7.3 Classroom code
+
+- A session owns one random six-digit code, fixed for the whole window (one to 15 minutes, default five).
+- A partial unique index prevents two open sessions from sharing a code.
+- The teacher page displays the code from the authorized session response and a QR code encoding `<origin>/student/check-in?code=XXXXXX`. Students scan it with the phone camera app; an in-app scanner is Planned.
+- A code is invalid at or after the session's `closesAt`, regardless of stored session state.
+- Rotating HMAC codes and per-student code-attempt rate limits are Planned (post-MVP hardening); code lookups are currently limited per caller by the route rate limits in §8.7.
+
+### 7.4 Proximity calculation
+
+The API calculates distance using the Haversine formula and an Earth radius of `6,371,000` metres. Rounding the stored distance to one decimal place is Planned; distance is currently stored unrounded.
+
+```text
+if teacher location exists
+and student location exists
+and teacher accuracy <= 30 m
+and student accuracy <= 30 m
+and distance <= 30 m
+then PRESENT_VERIFIED
+else PRESENT_UNVERIFIED
+```
+
+Exactly 30.0 metres passes the distance and accuracy boundaries. The result is presented as an estimate and not as proof that location spoofing did not occur.
+
+### 7.5 Student check-in
+
+The server:
+
+1. Verifies the Firebase session and approved student membership.
+2. Loads the open session by active institution and six-digit code.
+3. Rejects the request if server time is outside the session window.
+4. Confirms the approved membership and approved enrollment exactly match the session's program, batch, semester, domain, and class.
+5. Confirms the student was included in the roster snapshot and the record is still `NOT_MARKED`.
+6. Validates and classifies optional location evidence.
+7. Encrypts precise coordinates when present.
+8. Conditionally updates the tenant-scoped attendance record from `NOT_MARKED`.
+9. Inserts location evidence and an audit event in the same transaction.
+
+The unique roster index and conditional update from `NOT_MARKED` allow only one accepted result; check-ins do not use an `Idempotency-Key`. A valid code with unavailable student location creates `PRESENT_UNVERIFIED`. An invalid or expired code creates no attendance mutation.
+
+### 7.6 Session finalization
+
+- `finalizeSession` (`lib/data/session-lifecycle.ts`) changes an `OPEN` session to `CLOSED`, converts remaining `NOT_MARKED` records to `ABSENT` with reason `NO_CHECK_IN`, and writes an audit event in one idempotent transaction.
+- It runs when the teacher selects **Close attendance**; from the protected `GET /api/v1/cron/finalize-sessions` job (bearer `CRON_SECRET`, up to 100 due sessions per call, returns `hasMore`), called every minute by the scheduler; and lazily on authorized reads (session `GET`, exports, and session start).
+- Check-ins always compare server time directly with `closesAt`, so an expired session cannot accept attendance even if it has not yet been finalized.
+
+### 7.7 Review and corrections
+
+- `PATCH /api/v1/attendance-records/{id}` lets the session-owning teacher (until seven days after close) or an institution administrator change a record to `PRESENT_MANUAL` or `ABSENT` with a free-text reason of 2–200 characters.
+- The update is conditional on the record's `updatedAt` as read by the server (optimistic concurrency), so a concurrent change is not silently overwritten.
+- Administrator changes require a sign-in within the last 30 minutes.
+- The attendance update and audit event commit in one MongoDB transaction.
+- Student correction requests and `PENDING_CORRECTION` are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+
+## 8. HTTP API
+
+### 8.1 Conventions
+
+- Base path: `/api/v1` (plus unauthenticated `GET /api/health`).
+- Protected routes use the Firebase session cookie.
+- JSON bodies use camelCase and are validated with Zod.
+- Domain IDs are opaque strings.
+- Times use ISO 8601 in API payloads and BSON dates internally.
+- Every route is wrapped in `withApiGuard` (`lib/security/api-guard.ts`), which:
+  - Requires mutation `Origin` to equal the `APP_BASE_URL` origin (or the request origin when unset) and rejects `Sec-Fetch-Site: cross-site`; there is no CSRF token.
+  - Requires `application/json` for `POST`/`PATCH`/`PUT` and limits bodies to 32 KB.
+  - Applies per-route MongoDB fixed-window (one-minute) rate limits keyed by user ID, else the forwarded IP (`x-vercel-forwarded-for` on Vercel, `x-forwarded-for` only when `TRUST_PROXY=true`), else a shared `anonymous` bucket; excess requests get `429` with `Retry-After`.
+  - Optionally requires a recent (30-minute) sign-in for administrator and platform-operator actions.
+  - Sets `Cache-Control: private, no-store` and maps duplicate-key errors to `409` and unexpected errors to `503`.
+- Session start requires `Idempotency-Key`; other mutations do not.
+- Successful responses return route-specific JSON. Errors return `{ "error": "message" }`, sometimes with route-specific fields.
+
+Planned: a uniform envelope and cursor pagination (25 default, 100 maximum) as below.
+
+Planned success response:
+
+```json
+{
+  "data": {},
+  "meta": { "requestId": "uuid" }
+}
+```
+
+Planned error response:
+
+```json
+{
+  "error": {
+    "code": "SESSION_CLOSED",
+    "message": "This attendance session is closed.",
+    "requestId": "uuid",
+    "fieldErrors": {}
+  }
+}
+```
+
+### 8.2 Authentication endpoints
+
+- `POST /auth/session` — exchange a fresh Firebase ID token for a session cookie.
+- `DELETE /auth/session` — revoke local session cookie.
+- `GET /auth/me` — return the active user and approved memberships.
+- `POST /auth/institution` — switch the active institution.
+
+### 8.3 Institution and membership endpoints
+
+- `POST /api/v1/institution-applications` — signed-in user applies (`collegeName`, `website`, `contactName`, `contactPhone`, `address`).
+- `POST /api/v1/institution-applications/{id}/review` — platform operator; `decision` `approve` or `reject`, `reason`, `sendEmail`.
+- `POST /api/v1/internal/colleges` — platform operator creates a college, catalog, and first-admin link.
+- `POST /api/v1/staff-invites`
+- `DELETE /api/v1/staff-invites/{inviteId}`
+- `POST /api/v1/staff-invites/{inviteId}/resend`
+- `POST /api/v1/staff-invites/accept` and `POST /api/v1/staff-invites/{inviteId}/accept`
+- `POST /api/v1/staff-onboarding`
+- `PATCH /api/v1/staff-memberships/{membershipId}` — `approve`, `reject`, `deactivate`, or `reactivate`.
+- `GET /api/v1/onboarding/options` and `POST /api/v1/onboarding`
+- `POST /api/v1/student-invites` — roster CSV dry run and invitation issue.
+- `POST /api/v1/student-onboarding`
+- `GET /api/v1/cron/send-emails` (bearer `CRON_SECRET`) and `POST /api/v1/email/webhook` (Svix-signed).
+
+Creating an invite returns a copyable URL exactly once and, when email is configured, also queues an email. The raw token is never stored.
+
+### 8.4 Academic endpoints
+
+- `POST /api/v1/academic-catalog` — administrator bulk import of the nested catalog.
+- `POST /api/v1/batches/{id}/advance` — move a batch to the next semester only; rejected while the batch has an `OPEN` session; inserts new-term enrollments, updates current student profiles, and writes an audit event.
+- CRUD endpoints for terms, programs with embedded domains/classes, batches, and subjects are Planned.
+
+Delete operations will deactivate entities that already have attendance history.
+
+### 8.5 Attendance endpoints
+
+Current MVP endpoints:
+
+- `POST /sessions` — start a teacher session.
+- `GET /sessions/{sessionId}` — read the authorized session and roster.
+- `PATCH /sessions/{sessionId}` — close the session.
+- `GET /cron/finalize-sessions` — finalize due sessions (bearer `CRON_SECRET`).
+- `GET /check-ins?code=...` — preview an eligible open session.
+- `POST /check-ins` — submit a student check-in.
+- `PATCH /attendance-records/{recordId}` — manually review a record.
+
+Manual mode uses `POST /sessions` with `location: null` and a `manualReason`. Rotating-code, correction-request, and paginated roster endpoints are Planned.
+
+Session start request:
+
+```json
+{
+  "programId": "object-id",
+  "batchId": "object-id",
+  "termId": "object-id",
+  "classId": "object-id",
+  "durationMinutes": 5,
+  "location": {
+    "latitude": 28.6139,
+    "longitude": 77.209,
+    "accuracyMetres": 18.4,
+    "capturedAt": "2026-08-25T04:30:00.000Z"
+  }
+}
+```
+
+Student check-in request:
+
+```json
+{
+  "code": "482913",
+  "location": {
+    "latitude": 28.614,
+    "longitude": 77.2091,
+    "accuracyMetres": 12.2,
+    "capturedAt": "2026-08-25T04:31:07.000Z"
+  }
+}
+```
+
+`location` may be `null`, producing an unverified result after valid code verification. For session start, `location` may be `null` only when `manualReason` (2–200 characters) is supplied, and the request must carry an `Idempotency-Key: <uuid>` header.
+
+### 8.6 Dashboard and export endpoints
+
+- `GET /api/v1/exports/attendance?format=csv|xlsx|pdf&view=detail|summary&programId=&batchId=&termId=&classId=&sessionId=&from=&to=&status=&student=`
+
+Dashboards compute their figures in server components through `lib/data/live.ts`; separate `/student|teacher|admin/attendance-summary` endpoints are Planned.
+
+The export route validates every filter and authorizes student, teacher, or institution scope before applying it. CSV and XLSX stream from a MongoDB cursor with no row cap. PDF rejects more than 5,000 rows (`413`) and text in unsupported scripts (`422`); it bundles Noto fonts for Latin, Devanagari, and Simplified Chinese. CSV cells that start with formula characters are neutralized. Dates use the institution timezone. The `summary` view returns per-student Sessions, Present, Absent, Unresolved, and Attendance %. The teacher session page has **Download summary** for that session; the student history page links CSV only. The report preview and download links use the same filter object. No export file or public download link is stored.
+
+### 8.7 Rate limits
+
+Implemented limits are per caller per route per minute, stored in `rateLimitBuckets` with atomic `$inc`, TTL expiry, and SHA-256-hashed keys. Routes without an explicit limit default to 60.
+
+| Action | Limit |
+| --- | --- |
+| Check-in code preview (`GET /check-ins`) | 30 per minute |
+| Check-in submissions | 15 per minute |
+| Session starts | 15 per minute |
+| Sign-in (`POST /auth/session`) | 10 per minute |
+| Staff invite creation | 15 per minute |
+| Invite resend, roster import, catalog import, batch advance, institution application | 5 per minute |
+| Export downloads | 10 per minute |
+| Attendance record review | 120 per minute |
+| Rotating-code validation and correction creation | Planned with those features |
+
+## 9. Reporting and exports
+
+### 9.1 Attendance calculation
+
+```text
+present = count(PRESENT_VERIFIED, PRESENT_MANUAL)
+absent = count(ABSENT)
+unverified = count(PRESENT_UNVERIFIED)
+resolved = present + absent
+percentage = present / resolved * 100
+```
+
+- When `resolved = 0`, percentage is `null`, not zero.
+- Unverified records are excluded from numerator and denominator.
+- APIs return present, absent, unverified, resolved, and percentage.
+- The UI rounds percentage to one decimal place.
+- Exports include present and resolved counts so results can be reproduced.
+
+### 9.2 Aggregation pipelines
+
+- Student reports begin with the authenticated student's approved membership ID.
+- Teacher reports begin with sessions they conducted.
+- Institution administrator reports always begin with their authorized `institutionId`.
+- `$lookup` pipelines include matching institution predicates.
+- Implemented filters are program, batch, term, class, session, student name or roll number, date range, and attendance status.
+- Detail and summary exports read through a MongoDB cursor rather than loading all rows into memory.
+- Explain plans for high-volume report queries must use the documented compound indexes.
+
+### 9.3 Export privacy
+
+Exports never contain:
+
+- Encrypted or decrypted coordinates.
+- Firebase UID or authentication tokens.
+- Date of birth or gender.
+- Classroom codes or secrets.
+- Internal audit payloads.
+
+A teacher may export only sessions they personally conducted. Active teacher membership allows starting any active offering in the same institution, but does not grant access to another teacher's session history or roster.
+
+## 10. Privacy and security
+
+### 10.1 Location encryption and automatic deletion
+
+- Precise coordinates are encrypted server-side using AES-256-GCM before MongoDB insertion.
+- The encryption envelope contains a version, IV, authentication tag, ciphertext, and `keyVersion`.
+- Encryption keys exist only in the hosting platform's secret store.
+- The attendance record stores derived distance and accuracy, never plaintext coordinates.
+- `locationEvidence.expiresAt` is set exactly 30 days after server receipt.
+- A MongoDB TTL index automatically deletes the location-evidence document after expiry.
+- TTL deletion may occur after the exact expiry instant, but application reads must treat expired evidence as unavailable.
+- Ordinary dashboards, reviews, and exports cannot decrypt coordinates.
+- Exceptional coordinate access requires a recent platform-admin session, a case reference, and an audit event (Planned; no such access path exists).
+
+### 10.2 Audit integrity
+
+- Application code never updates or deletes `auditEvents`.
+- Attendance state updates and their audit events share a transaction.
+- Audit data excludes coordinates, Google/Firebase tokens, rotating secrets, and complete export contents.
+- Audit events include institution, actor, action, resource, before/after status, reason, server time, and request ID.
+- Institution administrators may read their own audit events but cannot modify them (an admin audit-log view is Planned).
+
+### 10.3 Application security
+
+- HTTPS and HSTS are required in production.
+- Firebase ID tokens and session cookies are verified with the Admin SDK.
+- MongoDB Atlas network access allows only production compute egress addresses or a secure supported connection path.
+- The Atlas database user uses least-privilege application credentials.
+- All request bodies are schema-validated, and MongoDB operators cannot be supplied through user-controlled filter objects.
+- Mutations enforce the same-origin, content-type, and body-size checks in §8.1; there is no separate CSRF token.
+- `next.config.ts` sets `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, a limited Content Security Policy (`base-uri`, `object-src`, `frame-ancestors`, `form-action`), and HSTS in production. A fuller script/style CSP is Planned.
+- Secrets, session cookies, codes, dates of birth, and exact locations are excluded from browser errors and server logs.
+- CI runs `npm audit` at high severity; secret and static security scans are Planned.
+- India privacy and legal review remains a launch dependency.
+
+### 10.4 Known anti-fraud limitations
+
+The MVP reduces casual remote check-ins through approved identities, a short session window, a per-session code, rate limits, and proximity comparison. Rotating codes are Planned. It does not guarantee detection of:
+
+- Operating-system GPS spoofing.
+- A student handing an authenticated phone to another person.
+- Live sharing of the classroom code.
+- A compromised Google account.
+
+These limitations must be explained to participating colleges.
+
+## 11. MVP performance and reliability
+
+### 11.1 Targets
+
+| Objective | MVP target |
+| --- | --- |
+| Check-in API p95, excluding browser GPS | Under 2 seconds |
+| Session start for a 300-student roster | Under 3 seconds |
+| Teacher roster freshness | Within 5 seconds |
+| Typical export generation | Under 30 seconds |
+| Single-session capacity | At least 300 students |
+| Attendance burst | 50 submissions within 5 seconds |
+
+### 11.2 Failure behavior
+
+- Location permission denial creates a clear unverified path after valid code entry.
+- An invalid or expired code creates no attendance update.
+- A closed or expired session always rejects check-in based on server time.
+- Session-start retries with the same `Idempotency-Key` return the prior session; duplicate check-ins are rejected by the conditional `NOT_MARKED` update.
+- MongoDB transactions prevent partial roster creation, partial close, or unaudited corrections.
+- Five-second polling continues after transient network failures with bounded exponential backoff.
+- Export failure returns a safe API error and creates no partial stored file.
+- If MongoDB is unavailable, the API fails closed; it never accepts attendance only in browser state.
+
+### 11.3 Backups
+
+- Production uses an Atlas tier with automated backups enabled.
+- Backup retention must support recovery from accidental deletion detected within seven days.
+- A restore is tested in staging before launch and at least once per release quarter.
+- Recovery validation includes memberships, tenant scoping, sessions, attendance records, audit events, indexes, and TTL rules.
+
+### 11.4 Minimal MVP diagnostics
+
+No dedicated monitoring or alerting product is included. The MVP uses only hosting, Firebase, and Atlas provider consoles, the `GET /api/health` endpoint, plus minimal structured server logs for debugging.
+
+Logs may contain request ID, route, response status, duration, internal user ID, institution ID, and safe domain outcome. Logs must never contain authentication tokens, session cookies, codes, coordinates, date of birth, or student report data.
+
+## 12. Testing strategy
+
+### 12.1 Unit tests
+
+- Haversine distance at zero, 29.9, 30.0, and greater than 30 metres.
+- Accuracy at 30.0 and greater than 30 metres.
+- Every verified and unverified location combination.
+- Six-digit code generation and uniqueness (rotating-code slot tests are Planned with rotating codes).
+- Server-time window enforcement.
+- Percentage calculation for normal, all-unverified, and no-resolved cases.
+- Seven-day teacher review boundary.
+- Attendance-state transition rejection.
+- Institution scope derivation.
+
+### 12.2 MongoDB integration tests
+
+- Index setup is idempotent and creates all required unique, partial, compound, and TTL indexes.
+- Repository methods always include institution scope.
+- Cross-institution IDs cannot read or change documents.
+- Session start creates the session and complete roster atomically.
+- Concurrent duplicate check-ins accept exactly one result.
+- Lazy finalization closes the session and marks remaining students absent once.
+- Review always creates an audit event (correction requests are Planned).
+- Invalid codes create no database mutation.
+- TTL configuration targets only raw location evidence.
+- MongoDB collection validators reject invalid enum and identity shapes.
+
+### 12.3 Authentication tests
+
+- Valid Google-authenticated Firebase ID token creates a server session.
+- Tokens from non-Google providers are rejected.
+- Unverified email identities are rejected.
+- Expired, revoked, malformed, or wrong-project tokens are rejected.
+- Email-bound staff invite acceptance requires exact normalized email match; the first-admin operator link may be intentionally email-unbound.
+- Deactivated membership blocks access despite a valid Firebase session.
+- Disallowed-origin, non-JSON, and stale (`auth_time` older than five minutes) session requests are rejected.
+
+### 12.4 End-to-end tests
+
+1. CollegeBox operator approves an institution and creates a one-time first-administrator link.
+2. Administrator accepts with Google, completes staff details, and creates an exact-email teacher invite.
+3. Teacher accepts with the invited Google account, completes staff details, and receives the correct role.
+4. Student completes valid registered-catalog onboarding, waits as pending, and is approved by the administrator; a roster-invited student accepts and is approved after adding date of birth and gender.
+5. Teacher starts a session and a nearby student becomes verified.
+6. Out-of-range and denied-location students become unverified.
+7. Invalid and expired codes create no records.
+8. Lazy finalization marks non-submitters absent.
+9. Teacher resolves an unverified record within seven days of close.
+10. Administrator changes an older record (student correction requests are Planned).
+11. Each authorized staff persona applies report filters and downloads matching CSV, XLSX, and PDF reports.
+12. Other roles and institutions cannot access those reports.
+
+### 12.5 Accessibility and browser tests
+
+- Current mobile Chrome and Safari.
+- Google redirect and popup sign-in paths.
+- Location allowed, denied, dismissed, timed out, and low accuracy.
+- Keyboard-only teacher and administrator workflows.
+- Screen-reader announcements for code expiry, check-in result, roster refresh, and errors.
+- WCAG 2.1 AA contrast, labels, focus, and reduced-motion behavior.
+- Automated accessibility checks for shared components and critical screens.
+- Visual regression captures at 390, 768, and 1280 px widths.
+- Status checks confirm that label, icon, and color remain consistent across dashboards, rosters, dialogs, and reports.
+- Zoom testing at 200% for sign-in, onboarding, student check-in, teacher session, and report flows.
+
+### 12.6 Load tests
+
+- Submit 300 check-ins over two minutes, including a 50-request burst.
+- Poll one live roster every five seconds while submissions occur.
+- Race duplicate check-ins and close requests.
+- Retry requests after artificial network timeouts.
+- Generate 10,000-row CSV and XLSX exports and a representative PDF summary.
+
+## 13. Delivery plan
+
+### 13.1 Continuous integration
+
+`.github/workflows/ci.yml` runs on Node 24:
+
+- `npm ci`.
+- `npm audit --omit=dev --audit-level=high`.
+- `npm run lint`.
+- `npm test` — 70 tests in 16 files, including 13 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm run build`.
+- `npm run typecheck`.
+
+Planned for CI: authentication tests with the Firebase Admin emulator or verified test tokens, shared-component accessibility and visual-regression checks, secret and static security scans, and critical end-to-end workflows.
+
+### 13.2 Database changes
+
+- Collection validators and indexes are versioned in code.
+- `ensure-indexes.ts` and validator setup are idempotent.
+- Schema changes are backward-compatible during deployment.
+- Destructive migrations require a backup, a tested migration script, and staging rehearsal.
+- Application releases run required migration scripts before enabling dependent functionality.
+- Migration scripts record their version in a `schemaMigrations` collection (Planned; scripts are currently run manually in the documented order).
+
+### 13.3 Release sequence
+
+1. **Internal alpha:** Synthetic institutions and users; validate Firebase sessions, authorization, attendance states, and exports.
+2. **Single-college pilot:** A small number of real classes; calibrate GPS accuracy and teacher review workload.
+3. **Multi-college beta:** Validate tenant isolation, admin setup, load targets, and support procedures.
+4. **MVP launch:** Open approved-institution onboarding after security, privacy, accessibility, backup, and legal gates pass.
+
+Feature flags controlling institution applications, session creation, and exports independently are Planned.
+
+## 14. Technical acceptance criteria
+
+Implementation is complete when:
+
+- Firebase accepts Google as the only authentication provider.
+- Server session cookies and every protected endpoint are verified through Firebase Admin.
+- MongoDB is never accessed directly from a browser.
+- Every tenant query and mutation is institution-scoped and covered by isolation tests.
+- Session start, check-in, close, and review are atomic and idempotent where required (correction requests are Planned).
+- The 30-metre distance and accuracy rules are implemented and tested.
+- Server time controls code and attendance-window validity.
+- Five-second polling keeps the teacher roster current without realtime infrastructure.
+- Raw coordinates are encrypted and automatically removed through a 30-day TTL index.
+- CSV, XLSX, and PDF exports stream directly without stored public files.
+- Email is limited to the optional Resend outbox for invitations and college-application updates, with a copyable-link fallback; no dedicated monitoring integration exists in the MVP.
+- Core screens use the approved design tokens, shared components, role navigation, and attendance-status mapping.
+- Visual-regression checks pass at 390, 768, and 1280 px widths without copied reference-site assets.
+- The 300-student load test meets the stated latency and duplicate-prevention requirements.
+- Production backup restoration and MongoDB index setup have been verified.
+- Privacy, security, accessibility, and India legal reviews are approved for launch.
+
+## 15. External technical references
+
+- [Firebase Google sign-in for web](https://firebase.google.com/docs/auth/web/google-signin)
+- [Firebase session cookies](https://firebase.google.com/docs/auth/admin/manage-cookies)
+- [Firebase Admin token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
+- [MongoDB Atlas AWS regions](https://www.mongodb.com/docs/atlas/reference/amazon-aws/)
+- [MongoDB transactions](https://www.mongodb.com/docs/manual/core/transactions/)
+- [MongoDB TTL indexes](https://www.mongodb.com/docs/manual/core/index-ttl/)
+- [MDN Geolocation API](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation_API)
+- [OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)

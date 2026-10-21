@@ -1,0 +1,185 @@
+# CollegeBox Database Architecture
+
+| Field | Decision |
+| --- | --- |
+| Database | MongoDB Atlas |
+| Tenancy model | Shared database, shared collections |
+| Tenant key | `institutionId` |
+| Active collections | 17 (42 managed indexes) |
+| Runtime validation | Zod at the API boundary and MongoDB `$jsonSchema` at persistence |
+| Referential model | `ObjectId` references with application-level parent validation |
+| Sensitive location retention | Encrypted and automatically deleted after 30 days |
+
+## 1. Multi-tenant decision
+
+CollegeBox is a multi-tenant system because one deployed application and one MongoDB cluster serve many independent colleges. For the MVP, every college does **not** receive a separate database. Instead, all colleges share the same collections and every tenant-owned document contains an `institutionId`.
+
+```mermaid
+flowchart LR
+    U[Authenticated user] --> M[Approved membership]
+    M --> T[Tenant context: institutionId]
+    T --> API[Server-only data access]
+    API --> Q[Every tenant query includes institutionId]
+    Q --> DB[(Shared MongoDB collections)]
+```
+
+This model is the right MVP balance because it keeps deployment, migrations, indexes, reporting, backups, and connection pooling simple. A database-per-college model is reserved for a future contractual or regulatory requirement because it multiplies operational work and makes cross-college administration harder.
+
+Tenant isolation is enforced in three layers:
+
+1. The Firebase session resolves a MongoDB user and approved membership.
+2. The active `institutionId` comes from that membership, never from a client-provided authorization claim.
+3. Every college-owned read and write includes the resolved `institutionId` and uses compound tenant-first indexes.
+
+`users`, `institutions` and `platformOperators` are global collections. `institutionApplications` references the institution it created and is read only by platform operators and the applicant. The operational `rateLimitBuckets` collection is shared and stores hashed caller/window keys, hit counts and TTL expiry rather than academic tenant data. `emailOutbox` rows carry the `institutionId` of the invitation or application they belong to. All remaining collections are tenant-owned.
+
+## 2. Lean model
+
+```mermaid
+erDiagram
+    USERS ||--o{ MEMBERSHIPS : joins
+    INSTITUTIONS ||--o{ MEMBERSHIPS : owns
+    INSTITUTIONS ||--o{ PROGRAMS : offers
+    PROGRAMS ||--|{ DOMAINS : embeds
+    DOMAINS ||--|{ CLASSES : embeds
+    PROGRAMS ||--o{ SUBJECTS : defines
+    PROGRAMS ||--o{ ACADEMIC_TERMS : contains
+    PROGRAMS ||--o{ BATCHES : admits
+    ACADEMIC_TERMS ||--o{ BATCHES : active_for
+    USERS ||--o{ STUDENT_ENROLLMENTS : enrolls
+    CLASSES ||--o{ STUDENT_ENROLLMENTS : contains
+    ACADEMIC_TERMS ||--o{ STUDENT_ENROLLMENTS : covers
+    PROGRAMS ||--o{ ATTENDANCE_SESSIONS : scopes
+    BATCHES ||--o{ ATTENDANCE_SESSIONS : scopes
+    ACADEMIC_TERMS ||--o{ ATTENDANCE_SESSIONS : scopes
+    CLASSES ||--o{ ATTENDANCE_SESSIONS : scopes
+    ATTENDANCE_SESSIONS ||--o{ ATTENDANCE_RECORDS : snapshots
+    USERS ||--o{ ATTENDANCE_RECORDS : receives
+    ATTENDANCE_SESSIONS ||--o{ LOCATION_EVIDENCE : supports
+    ATTENDANCE_SESSIONS ||--o{ AUDIT_EVENTS : audits
+```
+
+The previous standalone `studentProfiles` collection has been removed. Student-only fields now live in the student's college membership as the bounded `studentProfile` subdocument. This removes a one-to-one collection and a repeated lookup while keeping profile data correctly scoped to the college.
+
+The previous standalone `sections` collection has also been removed. A program embeds its bounded list of domains, and each domain embeds its bounded list of classes. Classes such as `CSE-1` are program-level catalog options shared by all batches of that program; a student's batch remains a separate reference. Embedded domains and classes retain stable `ObjectId` values so enrollments and sessions can reference them without storing duplicate class documents.
+
+`teacherAssignments` and `courseOfferings` are intentionally absent. Any approved teacher membership may select an active program, batch, the batch's active semester, and an exact embedded class in its own institution. The attendance session stores those catalog IDs, immutable display-name snapshots, and the teacher ID. Subjects remain a program-owned academic catalog but are not part of class-level MVP attendance.
+
+Global identity fields no longer duplicate `role` or `onboardingComplete`. Those values are derived from the active approved membership:
+
+- No approved membership: new student requiring onboarding.
+- Approved student membership with `studentProfile`: onboarded student.
+- Approved teacher or admin membership with `staffProfile`: onboarded staff member.
+
+Historical semester participation remains separate in `studentEnrollments`; it must not be embedded in the current profile because it grows over time.
+
+## 3. Active collections
+
+### Identity and tenancy
+
+| Collection | Purpose | Primary uniqueness |
+| --- | --- | --- |
+| `users` | Global Firebase-linked identity | Firebase UID; normalized email |
+| `institutions` | Registered college tenant | Slug |
+| `memberships` | User role and status inside one college; embeds bounded student or staff profile | Institution + user; institution + student roll number |
+| `staffInvites` | Hashed one-time provisioning links for first admins, teachers, additional admins, and roster-imported students (role `student` with a `studentPlacement`) | Unique token hash; one active invite per institution and email; one active student invite per institution and roll number |
+| `institutionApplications` | College registration request submitted from `/college/register` and reviewed by a platform operator | One `PENDING` application per applicant; one application per institution |
+| `platformOperators` | CollegeBox staff allowed to review applications and create colleges; provisioned with `npm run db:create-platform-operator` | User |
+
+### Academic catalog
+
+| Collection | Purpose | Primary uniqueness |
+| --- | --- | --- |
+| `programs` | Courses offered by a college, including duration and embedded domains/classes | Institution + normalized name |
+| `academicTerms` | Ordered semesters belonging to a course | Institution + program + sequence |
+| `batches` | Start/end-year cohort with one active semester | Institution + program + year range |
+| `subjects` | Program subject catalog, reusable across that program's domains/classes | Institution + program + code |
+| `studentEnrollments` | Semester-specific student enrollment | Institution + term + student |
+
+### Attendance and accountability
+
+| Collection | Purpose | Primary uniqueness or retention |
+| --- | --- | --- |
+| `attendanceSessions` | One teacher-led class attendance window with catalog and display snapshots | Open six-digit code; exact-class history index |
+| `attendanceRecords` | One student's result in one session | Institution + session + student |
+| `locationEvidence` | Encrypted teacher/student coordinates | TTL deletion at `expiresAt` |
+| `auditEvents` | Append-only record of material mutations | Resource timeline index |
+
+### Operations
+
+| Collection | Purpose | Primary uniqueness or retention |
+| --- | --- | --- |
+| `rateLimitBuckets` | Per-route, per-minute request counters keyed by a SHA-256 hash of route, caller, and window | Unique key; TTL deletion at `expiresAt` |
+| `emailOutbox` | Optional Resend email queue; recipient and content are AES-256-GCM encrypted, retried with backoff up to 5 attempts | Unique provider message ID when present; TTL deletion at `expiresAt` (30 days) |
+
+Collections for student correction requests (Planned — see [Corrections plan](CORRECTIONS_PLAN.md)), idempotency receipts, and schema-migration history are intentionally not provisioned until those flows exist. Session-start retries are deduplicated by a unique `requestKey` on `attendanceSessions` instead of a receipts collection.
+
+## 4. Active-semester model
+
+All semesters belong to a program, while each batch selects exactly one current semester through `batches.activeTermId`.
+
+```mermaid
+flowchart LR
+    P[Program] --> T1[Semester 1]
+    P --> T2[Semester 2]
+    P --> T3[Semester 3]
+    P --> B1[Batch 2024-2028]
+    P --> B2[Batch 2025-2029]
+    B1 -->|activeTermId| T3
+    B2 -->|activeTermId| T1
+```
+
+During onboarding, the student uses one searchable registered-college control, then selects a program, domain, batch, and class. The class must be embedded under the selected program domain. The batch end year is derived from the program duration, and the server obtains the semester from the selected batch. The selected IDs are stored in the membership's current student profile and in the historical `studentEnrollments` row. Students invited through an admin roster import do not choose catalog fields: the program, batch, domain, class, and roll number come from the invitation's `studentPlacement`.
+
+## 5. Write consistency
+
+New self-onboarded student memberships/enrollments start as `PENDING`; a college administrator verifies and approves them together. Students invited through an admin roster import are created `APPROVED` when they accept the invitation and complete date of birth and gender. Semester advancement updates the batch and current profiles and inserts new-term enrollments without changing old participation. New attendance records snapshot names/roll numbers; legacy records fall back to current membership labels. Sessions support nullable teacher evidence for justified manual mode, unique retry keys, and unique open-slot keys. Expiry and explicit closure share an idempotent transaction; check-ins lock the open session before accepting the result. Operations sharing one MongoDB transaction session execute sequentially.
+
+The workflows that create or change several documents use MongoDB transactions:
+
+- Staff invitation acceptance: user context, invite, and membership.
+- Staff profile completion: membership profile, global display name, and audit event.
+- Student onboarding: membership profile, semester enrollment, active institution, and audit event.
+- Institution application: pending institution, application, and audit event; approval activates the institution and issues a first-admin invite.
+- Semester advancement: batch active term, current student profiles, new-term enrollments, and audit event.
+- Attendance start: teacher evidence, session, roster snapshot, and audit event.
+- Student check-in: conditional attendance update, location evidence, and audit event.
+- Session close: session state, absent conversion, and audit event.
+- Manual review: attendance result and audit event.
+
+Unique indexes remain the final concurrency guard. In particular, only one attendance record can exist for a student in a session and only a `NOT_MARKED` record can accept the first check-in transition.
+
+## 6. Validation strategy
+
+`lib/db/models.ts` is the TypeScript source for document shapes used by the application. `lib/db/schema.ts` mirrors those shapes as MongoDB JSON Schema and owns the managed indexes.
+
+Every collection validator uses:
+
+```json
+{
+  "validationLevel": "strict",
+  "validationAction": "error"
+}
+```
+
+Validators enforce required fields, BSON types, enum values, encrypted-location envelope shape, and reject undeclared fields. Compound indexes enforce uniqueness and accelerate the actual tenant-scoped access patterns.
+
+Validators cannot enforce that an `ObjectId` points to a document in the same college. The application therefore reloads catalog parents with `institutionId` in the predicate before writing a relationship.
+
+## 7. Schema operations
+
+For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 17 collections and 42 indexes, including the `emailOutbox`, `institutionApplications`, and `platformOperators` collections and the rate-limit unique-key and TTL indexes; new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment.
+
+Run in this order when upgrading an existing environment:
+
+```bash
+npm run db:migrate-embedded-classes
+npm run db:remove-teacher-assignments
+npm run db:remove-course-offerings
+npm run db:schema
+npm run db:seed-test-catalog
+```
+
+For a database created by an earlier build, the first migration embeds stable domain/class IDs in programs, rewrites existing memberships and enrollments, and removes the legacy `sections` collection without deleting users. The next migrations remove obsolete teacher assignments, convert historical sessions to direct program/batch/semester/class snapshots, drop the obsolete `courseOfferings` collection, and safely revoke legacy email-only staff invitations while adding non-recoverable token hashes. The schema command creates missing collections, applies strict validators, removes explicitly obsolete indexes, and creates the managed indexes idempotently. The optional seed command idempotently adds the three development colleges and their program catalogs.
+
+Development, staging, and production must use separate databases. Schema commands must be run independently against each environment before its application deployment.

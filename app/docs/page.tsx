@@ -1,0 +1,7 @@
+import Link from "next/link";
+import { ArrowLeft, Database, MapPin, ShieldCheck } from "lucide-react";
+import { Wordmark } from "@/components/wordmark";
+
+export default function ProductDocsPage() {
+  return <main className="legal-page"><div className="legal-content"><Link className="back-link" href="/"><ArrowLeft size={16} /> Home</Link><Wordmark /><span className="eyebrow">Product and privacy</span><h1 className="display-type">Clear rules for clear records.</h1><section><ShieldCheck size={26} /><div><h2>Role-based access</h2><p>Students see only their own attendance. Teachers use their college&apos;s active offerings and see sessions they conducted. Administrators manage their college.</p></div></section><section><MapPin size={26} /><div><h2>One-time location use</h2><p>Location is requested only when a teacher opens a session or a student checks in. Low-quality or distant readings are reviewed rather than automatically rejected.</p></div></section><section><Database size={26} /><div><h2>Data retention</h2><p>Precise coordinates are encrypted and deleted after 30 days. Attendance outcomes, manual changes, timestamps, and audit history remain for the college record.</p></div></section><div className="info-panel"><h3>MVP status</h3><p>This build uses Google authentication and stores product records in MongoDB. New accounts begin with an empty attendance history.</p></div></div></main>;
+}

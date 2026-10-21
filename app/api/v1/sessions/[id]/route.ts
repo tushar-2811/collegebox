@@ -1,0 +1,62 @@
+import { NextResponse } from "next/server";
+import { ObjectId } from "mongodb";
+import { z } from "zod";
+import { getCurrentUser } from "@/lib/auth/session";
+import { getDatabase } from "@/lib/db/mongodb";
+import { collections } from "@/lib/db/models";
+import { finalizeSession } from "@/lib/data/session-lifecycle";
+import { withApiGuard } from "@/lib/security/api-guard";
+
+const actionSchema = z.object({ action: z.literal("close") });
+
+async function authorizedSession(id: string) {
+  const user = await getCurrentUser();
+  if (!user) return { response: NextResponse.json({ error: "Not authenticated" }, { status: 401 }) } as const;
+  if (!user.activeInstitutionId) return { response: NextResponse.json({ error: "No active college membership" }, { status: 403 }) } as const;
+  if (!ObjectId.isValid(id)) return { response: NextResponse.json({ error: "Invalid session" }, { status: 400 }) } as const;
+  const database = await getDatabase();
+  const institutionId = new ObjectId(user.activeInstitutionId);
+  let session = await collections(database).attendanceSessions.findOne({ _id: new ObjectId(id), institutionId });
+  if (!session) return { response: NextResponse.json({ error: "Session not found" }, { status: 404 }) } as const;
+  const ownsSession = user.role === "teacher" && session.teacherId?.toString() === user.id;
+  const administersSession = user.role === "admin";
+  if (!ownsSession && !administersSession) return { response: NextResponse.json({ error: "Not authorized" }, { status: 403 }) } as const;
+  if (session.state === "OPEN" && session.closesAt <= new Date()) {
+    await finalizeSession({ institutionId, sessionId: session._id, expiredOnly: true });
+    session = await collections(database).attendanceSessions.findOne({ _id: session._id, institutionId });
+    if (!session) return { response: NextResponse.json({ error: "Session not found" }, { status: 404 }) } as const;
+  }
+  return { user, database, session } as const;
+}
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const result = await authorizedSession(id);
+  if (result.response) return result.response;
+  const data = collections(result.database);
+  const records = await data.attendanceRecords.find({ institutionId: result.session.institutionId, sessionId: result.session._id }).sort({ createdAt: 1 }).toArray();
+  const studentIds = records.map((record) => record.studentId).filter((value): value is ObjectId => value instanceof ObjectId);
+  const [users, memberships] = await Promise.all([
+    studentIds.length ? data.users.find({ _id: { $in: studentIds } }).toArray() : [],
+    studentIds.length ? data.memberships.find({ institutionId: result.session.institutionId, userId: { $in: studentIds }, role: "student" }).toArray() : [],
+  ]);
+  const userMap = new Map(users.map((user) => [user._id.toString(), user]));
+  const membershipMap = new Map(memberships.map((membership) => [membership.userId.toString(), membership]));
+  return NextResponse.json({
+    session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, teacher: result.session.teacherName, code: result.session.code, state: result.session.state, openedAt: result.session.openedAt, closesAt: result.session.closesAt },
+    roster: records.map((record) => { const student = userMap.get(record.studentId.toString()); const profile = membershipMap.get(record.studentId.toString())?.studentProfile; const name = String(student?.displayName ?? profile?.fullName ?? "Student"); return { id: record._id.toString(), name, rollNumber: String(profile?.rollNumber ?? ""), avatar: name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase(), status: record.status, checkedInAt: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : undefined, distanceMetres: record.distanceMetres, reason: record.reason }; }),
+  });
+}
+
+async function closeAttendanceSession(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const result = await authorizedSession(id);
+  if (result.response) return result.response;
+  const parsed = actionSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Unsupported session action" }, { status: 400 });
+  if (result.session.state === "CANCELLED") return NextResponse.json({ error: "Session was cancelled." }, { status: 409 });
+  await finalizeSession({ institutionId: result.session.institutionId, sessionId: result.session._id, actorId: new ObjectId(result.user.id) });
+  return NextResponse.json({ ok: true });
+}
+
+export const PATCH = withApiGuard(closeAttendanceSession);

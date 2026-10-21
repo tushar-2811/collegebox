@@ -1,0 +1,286 @@
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { MongoMemoryReplSet } from "mongodb-memory-server-core";
+import { MongoClient, ObjectId, type Db } from "mongodb";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppUser } from "@/lib/auth/session";
+
+const state = vi.hoisted(() => ({ database: null as Db | null, client: null as MongoClient | null, user: null as AppUser | null }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/session", async (original) => ({ ...await original<typeof import("@/lib/auth/session")>(), getCurrentUser: vi.fn(async () => requestUsers.getStore() ?? state.user) }));
+vi.mock("@/lib/db/mongodb", () => ({
+  getDatabase: vi.fn(async () => state.database!),
+  withTransaction: vi.fn(async (work) => {
+    const session = state.client!.startSession();
+    try { return await session.withTransaction(() => work(state.database!, session)); }
+    finally { await session.endSession(); }
+  }),
+}));
+
+import { collections, collectionNames } from "@/lib/db/models";
+import { collectionValidators, managedIndexes } from "@/lib/db/schema";
+import { finalizeSession } from "@/lib/data/session-lifecycle";
+import { getAttendanceExportCount, iterateAttendanceExportRows } from "@/lib/data/exports";
+import { POST as startSession } from "@/app/api/v1/sessions/route";
+import { POST as checkIn } from "@/app/api/v1/check-ins/route";
+import { PATCH as updateMembership } from "@/app/api/v1/staff-memberships/[id]/route";
+import { POST as advanceBatch } from "@/app/api/v1/batches/[id]/advance/route";
+import { POST as submitOnboarding } from "@/app/api/v1/onboarding/route";
+import { GET as finalizeDue } from "@/app/api/v1/cron/finalize-sessions/route";
+import { upsertUserFromFirebase } from "@/lib/auth/session";
+import type { DecodedIdToken } from "firebase-admin/auth";
+import { POST as issueInvite } from "@/app/api/v1/staff-invites/route";
+import { POST as completeStudent } from "@/app/api/v1/student-onboarding/route";
+import { POST as createInternalCollege } from "@/app/api/v1/internal/colleges/route";
+
+const requestUsers = new AsyncLocalStorage<AppUser>();
+
+const institutionId = new ObjectId();
+const foreignInstitutionId = new ObjectId();
+const programId = new ObjectId();
+const batchId = new ObjectId();
+const domainId = new ObjectId();
+const classId = new ObjectId();
+const termId = new ObjectId();
+const nextTermId = new ObjectId();
+const teacherId = new ObjectId();
+const studentId = new ObjectId();
+const pendingId = new ObjectId();
+const adminId = new ObjectId();
+let replica: MongoMemoryReplSet;
+
+function actor(id: ObjectId, role: AppUser["role"], institution = institutionId): AppUser {
+  return { id: id.toString(), firebaseUid: id.toString(), email: `${id}@test.example`, name: "Test User", avatarUrl: null, role, onboardingComplete: true, activeInstitutionId: institution.toString(), membershipStatus: "APPROVED", authenticatedAt: Date.now() };
+}
+
+function request(path: string, method: string, body: unknown, key?: string) {
+  return new Request(`https://collegebox.test${path}`, { method, headers: { origin: "https://collegebox.test", "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify(body) });
+}
+
+async function createSession(key = crypto.randomUUID()) {
+  return startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable" }, key));
+}
+
+describe("isolated MongoDB workflows", () => {
+  beforeAll(async () => {
+    vi.stubEnv("APP_BASE_URL", "https://collegebox.test");
+    replica = await MongoMemoryReplSet.create({ binary: { version: "8.0.15", downloadDir: join(tmpdir(), "collegebox-mongodb-binaries") }, replSet: { count: 1 } });
+    state.client = await new MongoClient(replica.getUri(), { maxPoolSize: 10 }).connect();
+    state.database = state.client.db("collegebox_integration");
+    for (const name of collectionNames) await state.database.createCollection(name, { validator: { $jsonSchema: collectionValidators[name] }, validationLevel: "strict", validationAction: "error" });
+    for (const index of managedIndexes) await state.database.collection(index.collection).createIndex(index.key, index.options);
+  }, 120_000);
+
+  afterAll(async () => { await state.client?.close(); await replica?.stop(); vi.unstubAllEnvs(); });
+
+  beforeEach(async () => {
+    for (const name of collectionNames) await state.database!.collection(name).deleteMany({});
+    const data = collections(state.database!);
+    const now = new Date();
+    await data.institutions.insertMany([
+      { _id: institutionId, name: "College A", slug: "college-a", timezone: "Asia/Kolkata", registrationStatus: "APPROVED", status: "ACTIVE", createdAt: now, updatedAt: now },
+      { _id: foreignInstitutionId, name: "College B", slug: "college-b", timezone: "Asia/Kolkata", registrationStatus: "APPROVED", status: "ACTIVE", createdAt: now, updatedAt: now },
+    ]);
+    await data.programs.insertOne({ _id: programId, institutionId, name: "Engineering", normalizedName: "engineering", durationYears: 4, domains: [{ _id: domainId, name: "Computer Science", normalizedName: "computer science", code: "CS", classes: [{ _id: classId, name: "CS-1", normalizedName: "cs-1", code: "CS-1" }] }], status: "ACTIVE", createdAt: now, updatedAt: now });
+    await data.academicTerms.insertMany([
+      { _id: termId, institutionId, programId, sequenceNumber: 1, name: "Semester 1", normalizedName: "semester 1", status: "ACTIVE", createdAt: now, updatedAt: now },
+      { _id: nextTermId, institutionId, programId, sequenceNumber: 2, name: "Semester 2", normalizedName: "semester 2", status: "ACTIVE", createdAt: now, updatedAt: now },
+    ]);
+    await data.batches.insertOne({ _id: batchId, institutionId, programId, label: "2026-2030", startYear: 2026, endYear: 2030, activeTermId: termId, status: "ACTIVE", createdAt: now, updatedAt: now });
+    await data.users.insertMany([teacherId, studentId, pendingId, adminId].map((id) => ({ _id: id, firebaseUid: id.toString(), email: `${id}@test.example`, normalizedEmail: `${id}@test.example`, displayName: "Test User", activeInstitutionId: institutionId, status: "ACTIVE" as const, createdAt: now, updatedAt: now, lastLoginAt: now })));
+    await data.memberships.insertMany([
+      { institutionId, userId: teacherId, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Teacher", designation: "Professor", employeeId: null, phoneNumber: null }, createdAt: now, updatedAt: now },
+      { institutionId, userId: adminId, role: "admin", status: "APPROVED", staffProfile: { fullName: "Admin", designation: "Administrator", employeeId: null, phoneNumber: null }, createdAt: now, updatedAt: now },
+      ...[studentId, pendingId].map((id, index) => ({ institutionId, userId: id, role: "student" as const, status: index ? "PENDING" as const : "APPROVED" as const, studentProfile: { fullName: `Student ${index}`, dateOfBirth: new Date("2000-01-01"), gender: null, rollNumber: `R${index}`, normalizedRollNumber: `r${index}`, programId, batchId, domainId, classId, termId }, createdAt: now, updatedAt: now })),
+    ]);
+    await data.studentEnrollments.insertMany([studentId, pendingId].map((id, index) => ({ institutionId, userId: id, programId, batchId, domainId, classId, termId, status: index ? "PENDING" as const : "APPROVED" as const, createdAt: now, updatedAt: now })));
+    state.user = actor(teacherId, "teacher");
+  });
+
+  it("returns one session for concurrent retries and snapshots only approved students", async () => {
+    const key = crypto.randomUUID();
+    const responses = await Promise.all(Array.from({ length: 4 }, () => createSession(key)));
+    expect(responses.every((response) => response.ok)).toBe(true);
+    const results = await Promise.all(responses.map((response) => response.json()));
+    expect(new Set(results.map((result) => result.id)).size).toBe(1);
+    const data = collections(state.database!);
+    expect(await data.attendanceSessions.countDocuments({ institutionId })).toBe(1);
+    const records = await data.attendanceRecords.find({ institutionId }).toArray();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ studentName: "Student 0", rollNumber: "R0", status: "NOT_MARKED" });
+  });
+
+  it("prevents competing overlapping sessions even with different request identifiers", async () => {
+    const responses = await Promise.all([createSession(), createSession()]);
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    expect(await collections(state.database!).attendanceSessions.countDocuments({ institutionId })).toBe(1);
+  });
+
+  it("approves a student and enrollment together without cross-college access", async () => {
+    const membership = await collections(state.database!).memberships.findOne({ institutionId, userId: pendingId });
+    state.user = actor(adminId, "admin", foreignInstitutionId);
+    expect((await updateMembership(request("/api/v1/staff-memberships/test", "PATCH", { action: "approve" }), { params: Promise.resolve({ id: membership!._id.toString() }) })).status).toBe(404);
+    state.user = actor(adminId, "admin");
+    expect((await updateMembership(request("/api/v1/staff-memberships/test", "PATCH", { action: "approve" }), { params: Promise.resolve({ id: membership!._id.toString() }) })).status).toBe(200);
+    expect((await collections(state.database!).studentEnrollments.findOne({ institutionId, userId: pendingId }))?.status).toBe("APPROVED");
+  });
+
+  it("rejects repeated check-in and finalizes missed students exactly once", async () => {
+    const session = await (await createSession()).json();
+    state.user = actor(studentId, "student");
+    expect((await checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: null }))).status).toBe(201);
+    expect((await checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: null }))).status).toBe(409);
+    await collections(state.database!).attendanceSessions.updateOne({ _id: new ObjectId(session.id) }, { $set: { closesAt: new Date(Date.now() - 1000) } });
+    expect(await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), expiredOnly: true })).toBe(true);
+    expect(await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), expiredOnly: true })).toBe(false);
+    expect(await collections(state.database!).auditEvents.countDocuments({ action: "ATTENDANCE_SESSION_EXPIRED" })).toBe(1);
+    expect((await collections(state.database!).attendanceRecords.findOne({ institutionId, studentId }))?.status).toBe("PRESENT_UNVERIFIED");
+  });
+
+  it("serializes check-in against close without leaving unmarked records", async () => {
+    const session = await (await createSession()).json();
+    state.user = actor(studentId, "student");
+    await Promise.all([checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: null })), finalizeSession({ institutionId, sessionId: new ObjectId(session.id), actorId: teacherId })]);
+    const data = collections(state.database!);
+    expect((await data.attendanceSessions.findOne({ _id: new ObjectId(session.id) }))?.state).toBe("CLOSED");
+    expect(["ABSENT", "PRESENT_UNVERIFIED"]).toContain((await data.attendanceRecords.findOne({ institutionId, studentId }))?.status);
+    expect(await data.attendanceRecords.countDocuments({ institutionId, status: "NOT_MARKED" })).toBe(0);
+  });
+
+  it("advances profiles and new enrollments while preserving the old term", async () => {
+    state.user = actor(adminId, "admin");
+    const response = await advanceBatch(request(`/api/v1/batches/${batchId}/advance`, "POST", { termId: nextTermId.toString() }), { params: Promise.resolve({ id: batchId.toString() }) });
+    expect(response.status).toBe(200);
+    const data = collections(state.database!);
+    expect((await data.batches.findOne({ _id: batchId }))?.activeTermId).toEqual(nextTermId);
+    expect((await data.memberships.findOne({ userId: studentId }))?.studentProfile?.termId).toEqual(nextTermId);
+    expect(await data.studentEnrollments.countDocuments({ userId: studentId })).toBe(2);
+    expect((await data.studentEnrollments.findOne({ userId: pendingId, termId: nextTermId }))?.status).toBe("PENDING");
+  });
+
+  it("exports beyond 10,000 rows and excludes another teacher and college", async () => {
+    const session = await (await createSession()).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), actorId: teacherId });
+    const data = collections(state.database!);
+    const enrollmentId = (await data.studentEnrollments.findOne({ institutionId, userId: studentId }))!._id;
+    const now = new Date();
+    await data.attendanceRecords.insertMany(Array.from({ length: 10_000 }, () => ({ institutionId, sessionId: new ObjectId(session.id), studentId: new ObjectId(), enrollmentId, studentName: "Historical student", rollNumber: "Historical", status: "ABSENT" as const, createdAt: now, updatedAt: now })));
+    const teacher = actor(teacherId, "teacher");
+    expect(await getAttendanceExportCount(teacher)).toBe(10_001);
+    let exported = 0;
+    for await (const row of iterateAttendanceExportRows(teacher)) { expect(row[8]).toBe("ABSENT"); exported += 1; }
+    expect(exported).toBe(10_001);
+    expect(await getAttendanceExportCount(actor(new ObjectId(), "teacher"))).toBe(0);
+    expect(await getAttendanceExportCount(actor(teacherId, "teacher", foreignInstitutionId))).toBe(0);
+  }, 30_000);
+
+  it("honors institution suspension and prevents self-reactivation", async () => {
+    const data = collections(state.database!);
+    const token = { uid: studentId.toString(), email: `${studentId}@test.example`, email_verified: true, auth_time: Math.floor(Date.now() / 1000) } as DecodedIdToken;
+    await data.institutions.updateOne({ _id: institutionId }, { $set: { status: "INACTIVE" } });
+    const suspended = await upsertUserFromFirebase(token);
+    expect(suspended.onboardingComplete).toBe(false);
+    expect(suspended.activeInstitutionId).toBeNull();
+    await data.institutions.updateOne({ _id: institutionId }, { $set: { status: "ACTIVE" } });
+    await data.memberships.updateOne({ institutionId, userId: studentId }, { $set: { status: "DEACTIVATED" } });
+    state.user = await upsertUserFromFirebase(token);
+    expect(state.user.membershipStatus).toBe("DEACTIVATED");
+    expect((await submitOnboarding(request("/api/v1/onboarding", "POST", {}))).status).toBe(403);
+    expect((await data.memberships.findOne({ institutionId, userId: studentId }))?.status).toBe("DEACTIVATED");
+  });
+
+  it("finalizes due sessions without a browser using an authenticated scheduler", async () => {
+    const session = await (await createSession()).json();
+    const data = collections(state.database!);
+    await data.attendanceSessions.updateOne({ _id: new ObjectId(session.id) }, { $set: { closesAt: new Date(Date.now() - 1000) } });
+    vi.stubEnv("CRON_SECRET", "test-secret-".repeat(4));
+    expect((await finalizeDue(new Request("https://collegebox.test/api/v1/cron/finalize-sessions"))).status).toBe(401);
+    const authorized = () => new Request("https://collegebox.test/api/v1/cron/finalize-sessions", { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+    expect((await finalizeDue(authorized())).status).toBe(200);
+    expect((await finalizeDue(authorized())).status).toBe(200);
+    expect((await data.attendanceRecords.findOne({ institutionId, studentId }))?.status).toBe("ABSENT");
+    expect(await data.auditEvents.countDocuments({ action: "ATTENDANCE_SESSION_EXPIRED" })).toBe(1);
+  });
+
+  it("accepts 300 concurrent eligible check-ins without losing or duplicating records", async () => {
+    const data = collections(state.database!);
+    const now = new Date();
+    const ids = Array.from({ length: 299 }, () => new ObjectId());
+    await data.memberships.insertMany(ids.map((id, index) => ({ institutionId, userId: id, role: "student" as const, status: "APPROVED" as const, studentProfile: { fullName: `Load student ${index}`, dateOfBirth: new Date("2000-01-01"), gender: null, rollNumber: `LOAD-${index}`, normalizedRollNumber: `load-${index}`, programId, batchId, domainId, classId, termId }, createdAt: now, updatedAt: now })));
+    await data.studentEnrollments.insertMany(ids.map((id) => ({ institutionId, userId: id, programId, batchId, domainId, classId, termId, status: "APPROVED" as const, createdAt: now, updatedAt: now })));
+    const session = await (await createSession()).json();
+    const started = Date.now();
+    const responses = await Promise.all([studentId, ...ids].map((id) => requestUsers.run(actor(id, "student"), () => checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: null })))));
+    expect(responses.every((response) => response.status === 201)).toBe(true);
+    expect(await data.attendanceRecords.countDocuments({ institutionId, sessionId: new ObjectId(session.id), status: "PRESENT_UNVERIFIED" })).toBe(300);
+    expect(await data.auditEvents.countDocuments({ institutionId, action: "STUDENT_CHECKED_IN" })).toBe(300);
+    console.info(`Isolated 300-student check-in burst completed in ${Date.now() - started}ms; this is not a production latency benchmark.`);
+  }, 120_000);
+
+  it("onboards an invited student using only the verified roster placement", async () => {
+    state.user = actor(adminId, "admin");
+    const invitedId = new ObjectId();
+    const email = `${invitedId}@test.example`;
+    const response = await issueInvite(request("/api/v1/staff-invites", "POST", { email, role: "student", sendEmail: false, studentPlacement: { fullName: "Verified Roster Student", rollNumber: "NEW-001", programId: programId.toString(), batchId: batchId.toString(), domainId: domainId.toString(), classId: classId.toString() } }));
+    expect(response.status).toBe(201);
+    const invitation = await response.json();
+    const token = new URL(invitation.inviteUrl).pathname.split("/").pop()!;
+    state.user = await upsertUserFromFirebase({ uid: invitedId.toString(), email, email_verified: true, auth_time: Math.floor(Date.now() / 1000) } as DecodedIdToken, token);
+    expect(state.user.studentInviteId).toBe(invitation.invite.id);
+    expect(state.user.onboardingComplete).toBe(false);
+    expect((await completeStudent(request("/api/v1/student-onboarding", "POST", { dateOfBirth: "2000-01-01", classId: new ObjectId().toString() }))).status).toBe(400);
+    expect((await completeStudent(request("/api/v1/student-onboarding", "POST", { dateOfBirth: "2000-01-01", gender: "prefer-not" }))).status).toBe(200);
+    const member = await collections(state.database!).memberships.findOne({ institutionId, userId: new ObjectId(state.user.id) });
+    expect(member?.studentProfile).toMatchObject({ fullName: "Verified Roster Student", rollNumber: "NEW-001", classId, termId });
+    expect((await collections(state.database!).studentEnrollments.findOne({ institutionId, userId: new ObjectId(state.user.id) }))?.status).toBe("APPROVED");
+  });
+
+  it("creates a college, full initial catalog, and no-email first-admin invitation atomically", async () => {
+    const now = new Date();
+    const data = collections(state.database!);
+    await data.platformOperators.insertOne({ userId: adminId, status: "ACTIVE", createdAt: now, updatedAt: now });
+    state.user = { ...actor(adminId, "admin"), isPlatformOperator: true };
+    const response = await createInternalCollege(request("/api/v1/internal/colleges", "POST", {
+      name: "Northstar Institute of Technology",
+      slug: "northstar-institute",
+      timezone: "Asia/Kolkata",
+      firstAdminEmail: "first.admin@northstar.example",
+      catalog: { programs: [{
+        name: "BBA",
+        code: "BBA",
+        durationYears: 3,
+        semesters: Array.from({ length: 6 }, (_, index) => ({ number: index + 1 })),
+        domains: [{ name: "Finance", code: "FIN", classes: [{ name: "FIN-1", code: "FIN-1" }] }],
+        subjects: [{ name: "Business Fundamentals", code: "BF-101" }],
+        batches: [{ startYear: 2026, activeSemesterNumber: 1 }],
+      }] },
+    }));
+
+    expect(response.status).toBe(201);
+    const result = await response.json();
+    expect(result.invitation.inviteUrl).toMatch(/^https:\/\/collegebox\.test\/invite\//);
+    const createdInstitutionId = new ObjectId(result.institutionId);
+    const createdInstitution = await data.institutions.findOne({ _id: createdInstitutionId });
+    expect(createdInstitution).toMatchObject({ name: "Northstar Institute of Technology", slug: "northstar-institute", status: "ACTIVE", registrationStatus: "APPROVED" });
+    const program = await data.programs.findOne({ institutionId: createdInstitutionId, code: "BBA" });
+    expect(program?.domains[0]?.classes[0]?.code).toBe("FIN-1");
+    expect(await data.academicTerms.countDocuments({ institutionId: createdInstitutionId })).toBe(6);
+    const batch = await data.batches.findOne({ institutionId: createdInstitutionId, programId: program?._id });
+    expect(batch).toMatchObject({ startYear: 2026, endYear: 2029, label: "2026-2029" });
+    expect(batch?.activeTermId).toEqual((await data.academicTerms.findOne({ institutionId: createdInstitutionId, sequenceNumber: 1 }))?._id);
+    expect(await data.subjects.countDocuments({ institutionId: createdInstitutionId, programId: program?._id })).toBe(1);
+    const invite = await data.staffInvites.findOne({ _id: new ObjectId(result.invitation.id), institutionId: createdInstitutionId });
+    expect(invite).toMatchObject({ normalizedEmail: "first.admin@northstar.example", role: "admin", status: "ACTIVE" });
+    expect(invite?.tokenHash).toHaveLength(64);
+    expect(invite?.tokenHash).not.toContain(result.invitation.inviteUrl.split("/").pop());
+    expect(await data.emailOutbox.countDocuments({ institutionId: createdInstitutionId })).toBe(0);
+    expect(await data.auditEvents.countDocuments({ institutionId: createdInstitutionId, action: "INSTITUTION_CREATED_BY_OPERATOR" })).toBe(1);
+  });
+
+  it("does not let a college member use internal college provisioning", async () => {
+    state.user = actor(teacherId, "teacher");
+    const response = await createInternalCollege(request("/api/v1/internal/colleges", "POST", {}));
+    expect(response.status).toBe(403);
+  });
+});

@@ -1,0 +1,13 @@
+import { BookOpen, FileBarChart, Inbox, UserCheck, Users } from "lucide-react";
+import { ProductShell } from "@/components/product-shell";
+import { ButtonLink } from "@/components/ui/button";
+import { MetricCard } from "@/components/ui/metric-card";
+import { requireRole } from "@/lib/auth/session";
+import { getAdminCounts, getUserContext, shellUser } from "@/lib/data/live";
+
+export default async function AdminDashboard() {
+  const user = await requireRole("admin");
+  const [context, counts] = await Promise.all([getUserContext(user), getAdminCounts(user)]);
+  const isEmpty = counts.students + counts.teachers + counts.subjects + counts.sessionsToday === 0;
+  return <ProductShell role="admin" context={context.context} user={shellUser(user, context.detail)}><div className="page-heading"><div><span className="eyebrow">College overview</span><h1>Clean records,<br />without the counting.</h1><p>Every number below is calculated from your institution&apos;s MongoDB records.</p></div><div className="page-actions"><ButtonLink href="/reports?role=admin"><FileBarChart size={18} /> Build report</ButtonLink></div></div><section className="metric-grid"><MetricCard label="Active students" value={String(counts.students)} detail="Approved memberships" accent="indigo" icon={Users} /><MetricCard label="Teachers" value={String(counts.teachers)} detail="Approved memberships" accent="mint" icon={UserCheck} /><MetricCard label="Subjects" value={String(counts.subjects)} detail="Active academic subjects" accent="sun" icon={BookOpen} /><MetricCard label="Sessions today" value={String(counts.sessionsToday)} detail="Opened since midnight" accent="berry" icon={FileBarChart} /></section>{isEmpty ? <section className="surface empty-state"><div><span className="empty-state-icon"><Inbox size={26} /></span><h3>Your college database is empty</h3><p>Add people and academic structure before taking attendance.</p><ButtonLink href="/admin/academics">Set up academics</ButtonLink></div></section> : <div className="dashboard-grid"><section className="surface"><div className="surface-header"><h2>College setup</h2></div><div className="surface-body admin-checklist"><div><span><Users size={20} /></span><div><strong>People and roles</strong><p>{counts.students + counts.teachers} approved members</p></div><ButtonLink href="/admin/people" variant="secondary">Manage</ButtonLink></div><div><span><BookOpen size={20} /></span><div><strong>Subjects and teaching structure</strong><p>{counts.subjects} active subjects</p></div><ButtonLink href="/admin/academics" variant="secondary">Manage</ButtonLink></div></div></section></div>}</ProductShell>;
+}

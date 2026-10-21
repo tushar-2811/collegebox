@@ -1,0 +1,60 @@
+# CollegeBox Deployment and Email Cost Report
+
+**Research date:** 13 October 2026  
+**Scope:** Repository deployment requirements and current provider pricing/docs. Prices are USD before tax and exchange fees.  
+**Status:** Planning report only. No provider accounts, domain, deployment, or production data were changed.
+
+## Recommendation
+
+Cloudflare is a viable Next.js host now, but I would not select it as CollegeBox's first production host until MongoDB Atlas network access is validated. Cloudflare's OpenNext adapter supports the main Next.js features used here, and its Workers runtime now has Node compatibility, TCP, TLS, and DNS APIs. The unresolved point is network security: Workers' outbound TCP source is outside Cloudflare's published IP ranges, while Atlas access lists are IP/CIDR based. Atlas explicitly warns that `0.0.0.0/0` permits connections from anywhere. Confirm a narrow, stable egress range with Cloudflare and MongoDB before connecting attendance data to Atlas.
+
+For the lowest-cost straightforward Node deployment, use **AWS Lightsail in Mumbai, 1 GB RAM, with its attached static IPv4**, and keep MongoDB managed on **Atlas Flex**. This preserves the app's regular Node runtime and lets Atlas allowlist one fixed `/32` address. It requires you to maintain the server, deploy updates, monitor it, and manage an external scheduler. Current base estimate: **$7/month Lightsail + $8/month Atlas Flex = about $15/month**, plus the domain and any paid mailbox. Lightsail's attached static IP has no extra charge. [Lightsail instance pricing](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html), [static IP rules](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-static-ip-addresses-in-amazon-lightsail.html), [Mumbai region](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-regions-and-availability-zones-in-amazon-lightsail.html), [Atlas Flex pricing](https://www.mongodb.com/docs/atlas/billing/atlas-flex-costs/).
+
+If you prefer managed Next.js hosting and less server maintenance, **Vercel Pro** is the easier fit: the repo already has a Mumbai region setting and Vercel Cron configuration. Budget **$20/month** for the Pro platform fee (including $20 in usage credit), plus Atlas. Vercel Hobby is unsuitable for the live product: its terms limit it to personal/non-commercial use, and Hobby cron jobs run at most once a day, while this app requires once-per-minute jobs. [Vercel Pro pricing](https://vercel.com/docs/plans/pro-plan), [Hobby restrictions](https://vercel.com/legal/terms), [Cron plan limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
+
+## What the repository needs
+
+- `package.json` declares Next.js `^16.3.7`, Node `>=22`, and standard `build`/`start` scripts. This is a server app, not a static site: it has App Router pages, API routes, Firebase Admin, MongoDB, and authenticated workflows. Next's Node server deployment supports all Next.js features; a Cloudflare deployment needs the OpenNext adapter and its `workerd` preview workflow.
+- `vercel.json` pins compute to `bom1` and schedules both `/api/v1/cron/finalize-sessions` and `/api/v1/cron/send-emails` every minute. On Lightsail, use a trusted scheduler to call both endpoints each minute with the required bearer secret. On Cloudflare, use a small scheduled Worker as a dispatcher; the app's current Vercel cron declarations do not configure Cloudflare schedules.
+- The app uses MongoDB transactions throughout check-in, onboarding, invites, and session lifecycle. Keep a transaction-capable Atlas cluster. Atlas Free is useful for development, but it has a 0.5 GB limit and no backups. Flex starts at $8/month, includes 5 GB and 100 operations/second, and keeps eight daily snapshots; it does not provide point-in-time recovery. [Atlas Free limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/), [Flex pricing](https://www.mongodb.com/docs/atlas/billing/atlas-flex-costs/), [Flex backups](https://www.mongodb.com/docs/atlas/backup/cloud-backup/flex-cluster-backup/).
+- Existing email delivery is implemented with Resend, an encrypted MongoDB outbox, retry/idempotency handling, and a signed delivery webhook. `lib/email/outbox.ts` requires `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_ENCRYPTION_KEY` (32+ characters), and `APP_BASE_URL`; the webhook also needs `RESEND_WEBHOOK_SECRET`. These email variables are currently missing from `.env.example`, and the deployment checker does not validate them.
+- The deployment guide also requires isolated staging/production, schema setup, Google Auth authorized domains, `LOCATION_ENCRYPTION_KEY`, `CRON_SECRET`, canonical HTTPS `APP_BASE_URL`, a monitored support address, backups/restore checks, and privacy/minors/data-agreement approval. Keep real attendance records gated on those items.
+
+## Current cost comparison
+
+| Option | App host | Database | Base monthly estimate | Fit for CollegeBox |
+|---|---:|---:|---:|---|
+| **Lightsail + Atlas Flex** | Lightsail 1 GB: $7 | Flex: $8 | **~$15** | Recommended low-cost Node setup; fixed IP helps Atlas allowlisting. You operate the VM and scheduler. |
+| **Cloudflare Workers + Atlas Flex** | Workers Paid: $5 | Flex: $8 | **~$13** | Cheapest managed compute on paper. Validate Next/runtime behavior and a safe Atlas egress allowlist before production. Workers Free has a 10 ms CPU limit per invocation; Paid includes 10M requests and 30M CPU-ms/month. [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [Cloudflare Next.js guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/), [TCP egress note](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/). |
+| **Vercel Pro + Atlas Flex** | Pro: $20 fee with $20 usage credit | Flex: $8 | **~$28 billed** | Easiest managed fit; current per-minute cron works. This estimate excludes usage beyond included credit. |
+| **Lightsail + Atlas Free** | Lightsail 1 GB: $7 | Free: $0 | **~$7** | Suitable for demos or a no-real-data pilot only. No Atlas backups; 0.5 GB hard limit. |
+
+Add a Cloudflare-registered `.com` domain. Cloudflare Registrar sells at cost and its current API guide shows an example standard `.com` at **$8.57/year**; that is an example, not a quote for `collegebox.com`. Availability, premium status, registry prices, currency, and tax can change the actual price. That example adds about $0.71/month when annualized. [Registrar pricing/availability guide](https://developers.cloudflare.com/registrar/registrar-api/), [Registrar FAQ](https://developers.cloudflare.com/registrar/faq/).
+
+The recommended Lightsail + Atlas Flex + example domain total is therefore about **$15.71/month equivalent**, before taxes and optional mailbox costs. Prices should be confirmed in provider checkout/calculators before purchase.
+
+## Domain email and app-sent email
+
+These are two different needs:
+
+1. **People reading and replying from `support@yourdomain.com`:** Cloudflare Email Routing can forward incoming mail to an existing inbox at no charge, but forwarding is not a hosted mailbox. Zoho Mail's free custom-domain plan offers up to five users and 5 GB each with web-only access in selected data centers; if unavailable for the account/region, Zoho Mail Lite is listed at **$1/user/month billed annually** on its India pricing page. [Cloudflare Email Service pricing](https://developers.cloudflare.com/email-service/platform/pricing/), [Zoho free-plan limitations](https://www.zoho.com/mail/help/adminconsole/subscription.html), [Zoho India pricing](https://www.zoho.com/en-in/mail/zohomail-pricing.html).
+2. **Automated invites and notifications from CollegeBox:** keep the existing Resend integration initially. Resend currently offers **3,000 emails/month, capped at 100/day** on Free, with one webhook endpoint. That costs $0 at low pilot volume and avoids changing the existing outbox/webhook code. [Resend pricing](https://resend.com/pricing).
+
+Cloudflare also launched Email Sending Beta: arbitrary-recipient sending is available on Workers Paid, with 3,000 emails included per account/month and $0.35 per additional 1,000. It can send through REST from any backend. It is a possible later consolidation if CollegeBox moves to Workers, but switching from the current Resend SDK/webhook flow needs implementation and delivery-status review. [Cloudflare Email Service](https://developers.cloudflare.com/email-service/), [pricing and limits](https://developers.cloudflare.com/email-service/platform/pricing/).
+
+## Suggested rollout plan
+
+1. **Keep the current app architecture and use a separate staging environment.** Start with the 1 GB Lightsail Mumbai instance and Atlas Flex in the closest supported region; attach a static IP and add only that `/32` to Atlas. Use a least-privilege DB user and retain TLS.
+2. **Deploy the Node server and scheduler.** Run the production build with `npm ci`, `npm run build`, and `npm run start`; put a reverse proxy/TLS terminator in front. Configure a trusted once-per-minute scheduler for both protected cron routes, and set `CRON_SECRET` only in the service/scheduler secret store.
+3. **Connect the domain and email.** Register the chosen domain after checking its exact renewal price. Point DNS to the app. Use Cloudflare forwarding for a basic inbound support alias, or Zoho Mail Lite if a real mailbox is needed. Configure SPF, DKIM, and DMARC for app mail; use the current Resend domain verification and webhook.
+4. **Complete the repo's launch gates.** Supply all server/browser Firebase settings, MongoDB settings, encryption secrets, canonical `APP_BASE_URL`, monitored `SUPPORT_EMAIL`, email keys, and authorized Google domains. Apply the intended schema to staging, test cron and delivery, verify backups/restores, then get the stated privacy and college approvals before real attendance data.
+5. **Revisit Cloudflare with evidence.** If Cloudflare remains the preferred host, add the OpenNext configuration and run its `workerd` preview against staging. Verify PDF/font exports, XLSX/CSV, Google login/session routes, Mongo transactions, email, and the two scheduled tasks. Resolve the Atlas egress allowlist without broad public access before switching production traffic.
+
+## Official sources checked
+
+- Next.js [deployment options](https://nextjs.org/docs/app/getting-started/deploying)
+- Cloudflare [Next.js/OpenNext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/), [Node `net`](https://developers.cloudflare.com/workers/runtime-apis/nodejs/net/), [Node `tls`](https://developers.cloudflare.com/workers/runtime-apis/nodejs/tls/), [Node `dns`](https://developers.cloudflare.com/workers/runtime-apis/nodejs/dns/), and [TCP sockets](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
+- MongoDB Atlas [Flex cost](https://www.mongodb.com/docs/atlas/billing/atlas-flex-costs/), [Free-tier limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/), [Flex backups](https://www.mongodb.com/docs/atlas/backup/cloud-backup/flex-cluster-backup/), and [IP access-list warning](https://www.mongodb.com/docs/atlas/security/ip-access-list/)
+- AWS Lightsail [bundles](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html), [static IPs](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-static-ip-addresses-in-amazon-lightsail.html), and [regions](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-regions-and-availability-zones-in-amazon-lightsail.html)
+- Vercel [Pro](https://vercel.com/docs/plans/pro-plan), [cron pricing/limits](https://vercel.com/docs/cron-jobs/usage-and-pricing), and [terms](https://vercel.com/legal/terms)
+- Cloudflare [Registrar](https://developers.cloudflare.com/registrar/registrar-api/) and [Email Service](https://developers.cloudflare.com/email-service/platform/pricing/); [Resend pricing](https://resend.com/pricing); [Zoho India pricing](https://www.zoho.com/en-in/mail/zohomail-pricing.html)

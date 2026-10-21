@@ -1,0 +1,44 @@
+import type { Metadata } from "next";
+import { Barlow_Condensed, IBM_Plex_Mono, Inter } from "next/font/google";
+import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-interface",
+  display: "swap",
+});
+
+const barlowCondensed = Barlow_Condensed({
+  subsets: ["latin"],
+  variable: "--font-display",
+  display: "swap",
+  weight: ["600", "700", "800"],
+});
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  display: "swap",
+  weight: ["400", "500", "600"],
+});
+
+export const metadata: Metadata = {
+  title: {
+    default: "CollegeBox — Attendance without the roll call",
+    template: "%s · CollegeBox",
+  },
+  description:
+    "Fast, transparent, location-assisted attendance for colleges, teachers, and students.",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body
+        className={`${inter.variable} ${barlowCondensed.variable} ${ibmPlexMono.variable}`}
+      >
+        {children}
+      </body>
+    </html>
+  );
+}

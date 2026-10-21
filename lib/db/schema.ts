@@ -1,0 +1,315 @@
+import type { CreateIndexesOptions, Document, IndexSpecification } from "mongodb";
+import { collectionNames, type CollectionName } from "@/lib/db/models";
+
+const objectId = { bsonType: "objectId" };
+const date = { bsonType: "date" };
+const string = { bsonType: "string" };
+const nullableString = { bsonType: ["string", "null"] };
+const number = { bsonType: ["int", "long", "double", "decimal"] };
+const nullableNumber = { bsonType: ["int", "long", "double", "decimal", "null"] };
+const timestamps = { createdAt: date, updatedAt: date };
+
+function objectSchema(required: string[], properties: Document): Document {
+  return {
+    bsonType: "object",
+    additionalProperties: false,
+    required,
+    properties: { _id: objectId, ...properties },
+  };
+}
+
+const studentProfile = objectSchema(
+  ["fullName", "dateOfBirth", "gender", "rollNumber", "normalizedRollNumber", "programId", "batchId", "domainId", "classId", "termId"],
+  {
+    fullName: string,
+    dateOfBirth: date,
+    gender: { enum: ["male", "female", "non-binary", "self-described", "prefer-not", null] },
+    rollNumber: string,
+    normalizedRollNumber: string,
+    programId: objectId,
+    batchId: objectId,
+    domainId: objectId,
+    classId: objectId,
+    termId: objectId,
+  },
+);
+delete studentProfile.properties._id;
+
+const staffProfile = objectSchema(
+  ["fullName", "designation", "employeeId", "phoneNumber"],
+  {
+    fullName: string,
+    designation: string,
+    employeeId: nullableString,
+    phoneNumber: nullableString,
+  },
+);
+delete staffProfile.properties._id;
+
+const programClass = objectSchema(
+  ["_id", "name", "normalizedName", "code"],
+  { name: string, normalizedName: string, code: string },
+);
+
+const programDomain = objectSchema(
+  ["_id", "name", "normalizedName", "code", "classes"],
+  {
+    name: string,
+    normalizedName: string,
+    code: string,
+    classes: { bsonType: "array", minItems: 1, items: programClass },
+  },
+);
+
+const encryptedLocation = objectSchema(
+  ["algorithm", "keyVersion", "ciphertext", "iv", "tag"],
+  {
+    algorithm: { enum: ["AES-256-GCM"] },
+    keyVersion: number,
+    ciphertext: string,
+    iv: string,
+    tag: string,
+  },
+);
+delete encryptedLocation.properties._id;
+
+const studentPlacement = objectSchema(
+  ["fullName", "rollNumber", "normalizedRollNumber", "programId", "batchId", "termId", "domainId", "classId"],
+  { fullName: string, rollNumber: string, normalizedRollNumber: string, programId: objectId, batchId: objectId, termId: objectId, domainId: objectId, classId: objectId },
+);
+delete studentPlacement.properties._id;
+
+export const collectionValidators: Record<CollectionName, Document> = {
+  platformOperators: objectSchema(["userId", "status", "createdAt", "updatedAt"], { userId: objectId, status: { enum: ["ACTIVE", "DEACTIVATED"] }, ...timestamps }),
+  institutionApplications: objectSchema(
+    ["institutionId", "applicantUserId", "applicantEmail", "collegeName", "website", "contactName", "contactPhone", "address", "status", "createdAt", "updatedAt"],
+    { institutionId: objectId, applicantUserId: objectId, applicantEmail: string, collegeName: string, website: string, contactName: string, contactPhone: string, address: string, status: { enum: ["PENDING", "APPROVED", "REJECTED"] }, reviewReason: string, reviewedBy: objectId, reviewedAt: date, ...timestamps },
+  ),
+  emailOutbox: objectSchema(
+    ["institutionId", "recipient", "kind", "status", "attempts", "payloadExpiresAt", "nextAttemptAt", "createdAt", "updatedAt", "expiresAt"],
+    { institutionId: objectId, recipient: string, kind: { enum: ["INVITATION", "MEMBERSHIP_UPDATE", "APPLICATION_UPDATE"] }, status: { enum: ["QUEUED", "PROCESSING", "SENT", "DELIVERED", "BOUNCED", "FAILED", "CANCELLED"] }, attempts: number, encryptedPayload: encryptedLocation, payloadExpiresAt: date, nextAttemptAt: date, leaseUntil: date, inviteId: objectId, inviteVersion: number, providerMessageId: string, lastError: nullableString, deliveryEventAt: date, ...timestamps, expiresAt: date },
+  ),
+  rateLimitBuckets: objectSchema(["key", "hits", "expiresAt"], { key: string, hits: number, expiresAt: date }),
+  users: objectSchema(
+    ["firebaseUid", "email", "normalizedEmail", "displayName", "status", "createdAt", "updatedAt", "lastLoginAt"],
+    {
+      firebaseUid: string,
+      email: string,
+      normalizedEmail: string,
+      displayName: string,
+      avatarUrl: nullableString,
+      activeInstitutionId: { bsonType: ["objectId", "null"] },
+      status: { enum: ["ACTIVE", "DEACTIVATED"] },
+      ...timestamps,
+      lastLoginAt: date,
+    },
+  ),
+  institutions: objectSchema(
+    ["name", "slug", "timezone", "registrationStatus", "status", "createdAt", "updatedAt"],
+    {
+      name: string,
+      slug: string,
+      timezone: string,
+      registrationStatus: { enum: ["PENDING", "APPROVED", "REJECTED"] },
+      status: { enum: ["ACTIVE", "INACTIVE"] },
+      createdByUserId: objectId,
+      ...timestamps,
+    },
+  ),
+  memberships: objectSchema(
+    ["institutionId", "userId", "role", "status", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      userId: objectId,
+      role: { enum: ["student", "teacher", "admin"] },
+      status: { enum: ["INVITED", "PENDING", "APPROVED", "REJECTED", "DEACTIVATED"] },
+      studentProfile,
+      staffProfile,
+      studentInviteId: objectId,
+      ...timestamps,
+    },
+  ),
+  staffInvites: objectSchema(
+    ["institutionId", "normalizedEmail", "tokenHash", "role", "status", "expiresAt", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      normalizedEmail: nullableString,
+      tokenHash: string,
+      role: { enum: ["student", "teacher", "admin"] },
+      studentPlacement,
+      deliveryVersion: number,
+      status: { enum: ["ACTIVE", "ACCEPTED", "REVOKED"] },
+      createdByUserId: objectId,
+      expiresAt: date,
+      acceptedAt: date,
+      acceptedByUserId: objectId,
+      ...timestamps,
+    },
+  ),
+  programs: objectSchema(
+    ["institutionId", "name", "normalizedName", "durationYears", "domains", "status", "createdAt", "updatedAt"],
+    { institutionId: objectId, name: string, normalizedName: string, code: nullableString, durationYears: number, domains: { bsonType: "array", minItems: 1, items: programDomain }, status: { enum: ["ACTIVE", "INACTIVE"] }, ...timestamps },
+  ),
+  academicTerms: objectSchema(
+    ["institutionId", "programId", "sequenceNumber", "name", "normalizedName", "status", "createdAt", "updatedAt"],
+    { institutionId: objectId, programId: objectId, sequenceNumber: number, name: string, normalizedName: string, status: { enum: ["ACTIVE", "INACTIVE"] }, ...timestamps },
+  ),
+  batches: objectSchema(
+    ["institutionId", "programId", "label", "startYear", "endYear", "activeTermId", "status", "createdAt", "updatedAt"],
+    { institutionId: objectId, programId: objectId, label: string, startYear: number, endYear: number, activeTermId: objectId, status: { enum: ["ACTIVE", "INACTIVE"] }, ...timestamps },
+  ),
+  subjects: objectSchema(
+    ["institutionId", "programId", "code", "name", "status", "createdAt", "updatedAt"],
+    { institutionId: objectId, programId: objectId, code: string, name: string, status: { enum: ["ACTIVE", "INACTIVE"] }, ...timestamps },
+  ),
+  studentEnrollments: objectSchema(
+    ["institutionId", "programId", "termId", "batchId", "domainId", "classId", "userId", "status", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      programId: objectId,
+      termId: objectId,
+      batchId: objectId,
+      domainId: objectId,
+      classId: objectId,
+      userId: objectId,
+      status: { enum: ["INVITED", "PENDING", "APPROVED", "REJECTED", "DEACTIVATED"] },
+      ...timestamps,
+    },
+  ),
+  attendanceSessions: objectSchema(
+    ["institutionId", "programId", "programName", "batchId", "batchLabel", "termId", "termName", "domainId", "domainName", "classId", "className", "classCode", "teacherId", "teacherName", "teacherLocationEvidenceId", "code", "state", "durationMinutes", "openedAt", "closesAt", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      programId: objectId,
+      programName: string,
+      batchId: objectId,
+      batchLabel: string,
+      termId: objectId,
+      termName: string,
+      domainId: objectId,
+      domainName: string,
+      classId: objectId,
+      className: string,
+      classCode: string,
+      teacherId: objectId,
+      teacherName: string,
+      teacherLocationEvidenceId: { bsonType: ["objectId", "null"] },
+      locationMode: { enum: ["GPS", "MANUAL"] },
+      manualReason: nullableString,
+      requestKey: string,
+      openSlotKey: string,
+      code: { bsonType: "string", pattern: "^[0-9]{6}$" },
+      state: { enum: ["OPEN", "CLOSED", "CANCELLED"] },
+      durationMinutes: number,
+      openedAt: date,
+      closesAt: date,
+      closedAt: date,
+      ...timestamps,
+    },
+  ),
+  attendanceRecords: objectSchema(
+    ["institutionId", "sessionId", "studentId", "enrollmentId", "status", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      sessionId: objectId,
+      studentId: objectId,
+      enrollmentId: objectId,
+      studentName: string,
+      rollNumber: string,
+      status: { enum: ["NOT_MARKED", "PRESENT_VERIFIED", "PRESENT_UNVERIFIED", "PRESENT_MANUAL", "ABSENT"] },
+      reason: nullableString,
+      distanceMetres: nullableNumber,
+      checkedInAt: date,
+      reviewedBy: objectId,
+      reviewedAt: date,
+      ...timestamps,
+    },
+  ),
+  locationEvidence: objectSchema(
+    ["institutionId", "sessionId", "actorId", "evidenceType", "encryptedLocation", "accuracyMetres", "createdAt", "expiresAt"],
+    {
+      institutionId: objectId,
+      sessionId: objectId,
+      attendanceRecordId: objectId,
+      actorId: objectId,
+      evidenceType: { enum: ["TEACHER_ANCHOR", "STUDENT_CHECK_IN"] },
+      encryptedLocation,
+      accuracyMetres: number,
+      createdAt: date,
+      expiresAt: date,
+    },
+  ),
+  auditEvents: objectSchema(
+    ["institutionId", "actorId", "action", "resourceType", "resourceId", "createdAt"],
+    {
+      institutionId: objectId,
+      actorId: objectId,
+      action: string,
+      resourceType: string,
+      resourceId: objectId,
+      before: { bsonType: ["object", "null"] },
+      after: { bsonType: ["object", "null"] },
+      createdAt: date,
+    },
+  ),
+};
+
+export type ManagedIndex = {
+  collection: CollectionName;
+  key: IndexSpecification;
+  options?: CreateIndexesOptions;
+};
+
+export const managedIndexes: ManagedIndex[] = [
+  { collection: "platformOperators", key: { userId: 1 }, options: { unique: true } },
+  { collection: "institutionApplications", key: { applicantUserId: 1 }, options: { unique: true, partialFilterExpression: { status: "PENDING" } } },
+  { collection: "institutionApplications", key: { institutionId: 1 }, options: { unique: true } },
+  { collection: "institutionApplications", key: { status: 1, createdAt: -1 } },
+  { collection: "emailOutbox", key: { status: 1, nextAttemptAt: 1, leaseUntil: 1 } },
+  { collection: "emailOutbox", key: { institutionId: 1, inviteId: 1, createdAt: -1 } },
+  { collection: "emailOutbox", key: { providerMessageId: 1 }, options: { unique: true, partialFilterExpression: { providerMessageId: { $type: "string" } } } },
+  { collection: "emailOutbox", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
+  { collection: "rateLimitBuckets", key: { key: 1 }, options: { unique: true } },
+  { collection: "rateLimitBuckets", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
+  { collection: "users", key: { firebaseUid: 1 }, options: { unique: true } },
+  { collection: "users", key: { normalizedEmail: 1 }, options: { unique: true } },
+  { collection: "institutions", key: { slug: 1 }, options: { unique: true } },
+  { collection: "institutions", key: { registrationStatus: 1, status: 1, name: 1 } },
+  { collection: "memberships", key: { institutionId: 1, userId: 1 }, options: { unique: true } },
+  { collection: "memberships", key: { userId: 1, status: 1, updatedAt: -1 } },
+  { collection: "memberships", key: { institutionId: 1, "studentProfile.normalizedRollNumber": 1 }, options: { unique: true, partialFilterExpression: { "studentProfile.normalizedRollNumber": { $type: "string" } } } },
+  { collection: "staffInvites", key: { normalizedEmail: 1, status: 1 } },
+  { collection: "staffInvites", key: { tokenHash: 1 }, options: { unique: true } },
+  { collection: "staffInvites", key: { institutionId: 1, "studentPlacement.normalizedRollNumber": 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE", "studentPlacement.normalizedRollNumber": { $type: "string" } } } },
+  { collection: "staffInvites", key: { institutionId: 1, normalizedEmail: 1, status: 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE" } } },
+  { collection: "programs", key: { institutionId: 1, normalizedName: 1 }, options: { unique: true } },
+  { collection: "academicTerms", key: { institutionId: 1, programId: 1, sequenceNumber: 1 }, options: { unique: true } },
+  { collection: "academicTerms", key: { institutionId: 1, programId: 1, normalizedName: 1 }, options: { unique: true } },
+  { collection: "batches", key: { institutionId: 1, programId: 1, startYear: 1, endYear: 1 }, options: { unique: true } },
+  { collection: "batches", key: { institutionId: 1, programId: 1, activeTermId: 1 } },
+  { collection: "subjects", key: { institutionId: 1, programId: 1, code: 1 }, options: { unique: true } },
+  { collection: "subjects", key: { institutionId: 1, programId: 1, status: 1, name: 1 } },
+  { collection: "studentEnrollments", key: { institutionId: 1, termId: 1, userId: 1 }, options: { unique: true } },
+  { collection: "studentEnrollments", key: { institutionId: 1, termId: 1, batchId: 1, classId: 1, status: 1 } },
+  { collection: "attendanceSessions", key: { code: 1, state: 1 }, options: { unique: true, partialFilterExpression: { state: "OPEN" } } },
+  { collection: "attendanceSessions", key: { openSlotKey: 1 }, options: { unique: true, partialFilterExpression: { state: "OPEN", openSlotKey: { $type: "string" } } } },
+  { collection: "attendanceSessions", key: { institutionId: 1, teacherId: 1, requestKey: 1 }, options: { unique: true, partialFilterExpression: { requestKey: { $type: "string" } } } },
+  { collection: "attendanceSessions", key: { closesAt: 1 } },
+  { collection: "attendanceSessions", key: { institutionId: 1, programId: 1, batchId: 1, termId: 1, classId: 1, openedAt: -1 } },
+  { collection: "attendanceSessions", key: { institutionId: 1, teacherId: 1, openedAt: -1 } },
+  { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, studentId: 1 }, options: { unique: true } },
+  { collection: "attendanceRecords", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
+  { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, status: 1 } },
+  { collection: "locationEvidence", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
+  { collection: "locationEvidence", key: { institutionId: 1, sessionId: 1 } },
+  { collection: "auditEvents", key: { institutionId: 1, resourceType: 1, resourceId: 1, createdAt: -1 } },
+];
+
+export const obsoleteIndexes: Partial<Record<CollectionName, string[]>> = {
+  batches: ["institutionId_1_programId_1_label_1"],
+  subjects: ["institutionId_1_code_1"],
+  attendanceSessions: ["institutionId_1_offeringId_1_openedAt_-1"],
+  studentEnrollments: ["institutionId_1_termId_1_sectionId_1_status_1"],
+};
+
+export const schemaCollectionNames = collectionNames;
