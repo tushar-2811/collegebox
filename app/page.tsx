@@ -13,8 +13,10 @@ import {
 import { SiteHeader } from "@/components/site-header";
 import { ButtonLink } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
+import { redirectSignedInUser } from "@/lib/auth/redirect-signed-in";
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  await redirectSignedInUser();
   return (
     <main>
       <SiteHeader />

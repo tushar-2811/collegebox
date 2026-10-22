@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getFirebaseAdminAuth } from "@/lib/firebase/admin";
 import { isFirebaseAdminConfigured } from "@/lib/env";
-import { dashboardFor, SESSION_COOKIE, upsertUserFromFirebase } from "@/lib/auth/session";
+import { dashboardFor, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, upsertUserFromFirebase } from "@/lib/auth/session";
 import { StaffInviteError } from "@/lib/auth/staff-invites";
 import { withApiGuard } from "@/lib/security/api-guard";
 
@@ -28,7 +28,7 @@ async function createSession(request: Request) {
     }
     const user = await upsertUserFromFirebase(decoded, parsed.data.inviteToken);
     const sessionCookie = await auth.createSessionCookie(parsed.data.idToken, {
-      expiresIn: 5 * 24 * 60 * 60 * 1000,
+      expiresIn: SESSION_MAX_AGE_SECONDS * 1000,
     });
     const cookieStore = await cookies();
     cookieStore.set(SESSION_COOKIE, sessionCookie, {
@@ -36,7 +36,7 @@ async function createSession(request: Request) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 5 * 24 * 60 * 60,
+      maxAge: SESSION_MAX_AGE_SECONDS,
     });
     return NextResponse.json({ ok: true, redirectTo: dashboardFor(user) });
   } catch (error) {
