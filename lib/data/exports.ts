@@ -10,8 +10,8 @@ import { countAttendance, institutionDayBoundary, summaryPercentage, type Attend
 
 export type { AttendanceExportFilters, AttendanceExportOptions } from "@/lib/domain/report-filters";
 
-export const attendanceExportHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Domain", "Class", "Session date", "Attendance result", "Regularized", "Verification note", "Teacher", "Checked in at", "Reviewed at"];
-export const attendanceSummaryHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Class", "Sessions", "Present", "Absent", "Unresolved", "Attendance %"];
+export const attendanceExportHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Domain", "Class", "Subject", "Session date", "Attendance result", "Regularized", "Verification note", "Teacher", "Checked in at", "Reviewed at"];
+export const attendanceSummaryHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Class", "Subject", "Sessions", "Present", "Absent", "Unresolved", "Attendance %"];
 
 export async function getReportContext(user: AppUser) {
   const institution = user.activeInstitutionId ? await collections(await getDatabase()).institutions.findOne({ _id: new ObjectId(user.activeInstitutionId), status: "ACTIVE", registrationStatus: "APPROVED" }) : null;
@@ -36,6 +36,7 @@ async function authorizedSessions(user: AppUser, filters: AttendanceExportFilter
   if (filters.batchId) query.batchId = new ObjectId(filters.batchId);
   if (filters.termId) query.termId = new ObjectId(filters.termId);
   if (filters.classId) query.classId = new ObjectId(filters.classId);
+  if (filters.subjectId) query.subjectId = new ObjectId(filters.subjectId);
   if (filters.from || filters.to) {
     query.openedAt = {};
     if (filters.from) query.openedAt.$gte = institutionDayBoundary(filters.from, timezone);
@@ -55,6 +56,7 @@ export async function getAttendanceExportOptions(user: AppUser): Promise<Attenda
     batches: uniqueOptions(sessions.map((session) => ({ id: session.batchId.toString(), label: session.batchLabel }))),
     terms: uniqueOptions(sessions.map((session) => ({ id: session.termId.toString(), label: session.termName }))),
     classes: uniqueOptions(sessions.map((session) => ({ id: session.classId.toString(), label: [session.classCode, session.className].filter(Boolean).join(" · ") }))),
+    subjects: uniqueOptions(sessions.flatMap((session) => session.subjectId ? [{ id: session.subjectId.toString(), label: `${session.subjectName} (${session.subjectCode})` }] : [])),
   };
 }
 
@@ -66,7 +68,7 @@ export function attendanceExportPipeline(user: Pick<AppUser, "id" | "role" | "ac
   if (filters.status) recordFilter.status = filters.status;
   const sessionFilter: Filter<AttendanceSessionDocument> = { institutionId };
   if (user.role === "teacher") sessionFilter.teacherId = new ObjectId(user.id);
-  for (const key of ["programId", "batchId", "termId", "classId"] as const) if (filters[key]) sessionFilter[key] = new ObjectId(filters[key]);
+  for (const key of ["programId", "batchId", "termId", "classId", "subjectId"] as const) if (filters[key]) sessionFilter[key] = new ObjectId(filters[key]);
   if (filters.sessionId) recordFilter.sessionId = new ObjectId(filters.sessionId);
   if (filters.from || filters.to) {
     sessionFilter.openedAt = {};
@@ -108,11 +110,15 @@ export async function getAttendanceExportCount(user: AppUser, filters: Attendanc
   return counts[0]?.total ?? 0;
 }
 
+function subjectLabel(session: AttendanceSessionDocument) {
+  return session.subjectName ? `${session.subjectName} (${session.subjectCode})` : "";
+}
+
 export async function* iterateAttendanceExportRows(user: AppUser, filters: AttendanceExportFilters = {}) {
   for await (const { entry, timezone } of attendanceEntries(user, filters)) {
     const session = entry.session;
     const formatDate = (value?: Date) => value?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }) ?? "";
-    yield [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, session.domainName, session.className,
+    yield [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, session.domainName, session.className, subjectLabel(session),
       formatDate(session.openedAt), entry.status, entry.regularizedAt ? "Yes" : "", entry.reason ?? "", session.teacherName, formatDate(entry.checkedInAt), formatDate(entry.reviewedAt)];
   }
 }
@@ -127,8 +133,8 @@ export async function getAttendanceSummaryRows(user: AppUser, filters: Attendanc
   const groups = new Map<string, { labels: string[]; totals: AttendanceTotals }>();
   for await (const { entry } of attendanceEntries(user, filters)) {
     const session = entry.session;
-    const key = [entry.studentId, session.programId, session.batchId, session.termId, session.classId].join(":");
-    const group = groups.get(key) ?? { labels: [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, `${session.domainName} / ${session.className}`], totals: { total: 0, present: 0, absent: 0, unresolved: 0 } };
+    const key = [entry.studentId, session.programId, session.batchId, session.termId, session.classId, session.subjectId ?? "none"].join(":");
+    const group = groups.get(key) ?? { labels: [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, `${session.domainName} / ${session.className}`, subjectLabel(session)], totals: { total: 0, present: 0, absent: 0, unresolved: 0 } };
     countAttendance(entry.status, group.totals);
     groups.set(key, group);
   }

@@ -46,7 +46,7 @@ export function PendingRequests({ requests }: { requests: TeacherRegularizationR
             <header>
               <div>
                 <div className="record-title">{request.studentName}{request.rollNumber ? ` · ${request.rollNumber}` : ""}</div>
-                <div className="record-subtitle">{[request.className, request.classCode, request.programName, request.batchLabel].filter(Boolean).join(" · ")}</div>
+                <div className="record-subtitle">{[request.subjectName, request.className, request.classCode !== request.className ? request.classCode : null, request.programName, request.batchLabel].filter(Boolean).join(" · ")}</div>
               </div>
               <div className="record-subtitle">Session {request.sessionDate}</div>
             </header>

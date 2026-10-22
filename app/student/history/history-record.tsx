@@ -4,13 +4,13 @@ import { RequestRegularization } from "./request-regularization";
 
 export function HistoryRecord({ record }: { record: LiveAttendanceRow }) {
   // The class code often repeats the class name (for example "CSE-1"), so show it only when it adds information.
-  const details = [record.classCode !== record.className ? record.classCode : null, record.programName, record.termName].filter(Boolean).join(" · ");
+  const details = [record.subjectName ? record.className : null, record.classCode !== record.className ? record.classCode : null, record.programName, record.termName].filter(Boolean).join(" · ");
   const declined = record.regularization?.status === "REJECTED";
   return (
     <article className="history-record">
       <div className="history-record-main">
         <div className="history-record-heading">
-          <h3 className="record-title">{record.className}</h3>
+          <h3 className="record-title">{record.subjectName ?? record.className}</h3>
           <span className="history-record-date">{record.date}</span>
         </div>
         <p className="record-subtitle">
@@ -30,7 +30,7 @@ export function HistoryRecord({ record }: { record: LiveAttendanceRow }) {
         <div className="history-record-action">
           <RequestRegularization
             recordId={record.id}
-            label={[record.className, record.classCode !== record.className ? record.classCode : null, record.date].filter(Boolean).join(" · ")}
+            label={[record.subjectName, record.className, record.classCode !== record.className ? record.classCode : null, record.date].filter(Boolean).join(" · ")}
             retry={declined}
           />
         </div>

@@ -5,7 +5,7 @@
 | Database | MongoDB Atlas |
 | Tenancy model | Shared database, shared collections |
 | Tenant key | `institutionId` |
-| Active collections | 18 (46 managed indexes) |
+| Active collections | 18 (47 managed indexes) |
 | Runtime validation | Zod at the API boundary and MongoDB `$jsonSchema` at persistence |
 | Referential model | `ObjectId` references with application-level parent validation |
 | Sensitive location retention | Encrypted and automatically deleted after 30 days |
@@ -53,6 +53,7 @@ erDiagram
     BATCHES ||--o{ ATTENDANCE_SESSIONS : scopes
     ACADEMIC_TERMS ||--o{ ATTENDANCE_SESSIONS : scopes
     CLASSES ||--o{ ATTENDANCE_SESSIONS : scopes
+    SUBJECTS ||--o{ ATTENDANCE_SESSIONS : scopes
     ATTENDANCE_SESSIONS ||--o{ ATTENDANCE_RECORDS : snapshots
     USERS ||--o{ ATTENDANCE_RECORDS : receives
     ATTENDANCE_SESSIONS ||--o{ LOCATION_EVIDENCE : supports
@@ -64,7 +65,7 @@ The previous standalone `studentProfiles` collection has been removed. Student-o
 
 The previous standalone `sections` collection has also been removed. A program embeds its bounded list of domains, and each domain embeds its bounded list of classes. Classes such as `CSE-1` are program-level catalog options shared by all batches of that program; a student's batch remains a separate reference. Embedded domains and classes retain stable `ObjectId` values so enrollments and sessions can reference them without storing duplicate class documents.
 
-`teacherAssignments` and `courseOfferings` are intentionally absent. Any approved teacher membership may select an active program, batch, the batch's active semester, and an exact embedded class in its own institution. The attendance session stores those catalog IDs, immutable display-name snapshots, and the teacher ID. Subjects remain a program-owned academic catalog but are not part of class-level MVP attendance.
+`teacherAssignments` and `courseOfferings` are intentionally absent. Any approved teacher membership may select an active program, batch, the batch's active semester, and an exact embedded class in its own institution. The teacher also chooses one `ACTIVE` subject of the selected program. The attendance session stores those catalog IDs, immutable display-name snapshots, the subject snapshot (`subjectId`, `subjectName`, `subjectCode`), and the teacher ID. Subjects remain a program-owned academic catalog with no semester or class link; the subject fields are optional in the validator so sessions created before subjects were required stay valid, while the API requires a subject for every new session.
 
 Global identity fields no longer duplicate `role` or `onboardingComplete`. Those values are derived from the active approved membership:
 
@@ -94,14 +95,14 @@ Historical semester participation remains separate in `studentEnrollments`; it m
 | `programs` | Courses offered by a college, including duration and embedded domains/classes | Institution + normalized name |
 | `academicTerms` | Ordered semesters belonging to a course | Institution + program + sequence |
 | `batches` | Start/end-year cohort with one active semester | Institution + program + year range |
-| `subjects` | Program subject catalog, reusable across that program's domains/classes | Institution + program + code |
+| `subjects` | Program subject catalog, reusable across that program's domains/classes; each new attendance session snapshots one active subject | Institution + program + code |
 | `studentEnrollments` | Semester-specific student enrollment | Institution + term + student |
 
 ### Attendance and accountability
 
 | Collection | Purpose | Primary uniqueness or retention |
 | --- | --- | --- |
-| `attendanceSessions` | One teacher-led class attendance window with catalog and display snapshots | Open six-digit code; exact-class history index |
+| `attendanceSessions` | One teacher-led class attendance window for one subject, with catalog, subject, and display snapshots | Open six-digit code; exact-class history index; institution + subject + `openedAt` index |
 | `attendanceRecords` | One student's result in one session; optional `regularizedAt` when a regularization request was approved | Institution + session + student |
 | `regularizationRequests` | A student's request to have an absent record marked present, decided by the session's teacher (`attempt` 1–2; status `PENDING`, `APPROVED`, `REJECTED`, or `CLOSED`) | One `PENDING` request per institution + record; institution + record + attempt |
 | `locationEvidence` | Encrypted teacher/student coordinates | TTL deletion at `expiresAt` |
@@ -144,7 +145,7 @@ The workflows that create or change several documents use MongoDB transactions:
 - Student onboarding: membership profile, semester enrollment, active institution, and audit event.
 - Institution application: pending institution, application, and audit event; approval activates the institution and issues a first-admin invite.
 - Semester advancement: batch active term, current student profiles, new-term enrollments, and audit event.
-- Attendance start: teacher evidence, session, roster snapshot, and audit event.
+- Attendance start: teacher evidence, session (with subject snapshot), roster snapshot, and audit event.
 - Student check-in: conditional attendance update, location evidence, and audit event.
 - Session close: session state, absent conversion, and audit event.
 - Manual review: attendance result, closing any pending regularization request, and audit event.
@@ -171,7 +172,7 @@ Validators cannot enforce that an `ObjectId` points to a document in the same co
 
 ## 7. Schema operations
 
-For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 46 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the four regularization-request indexes, and the rate-limit unique-key and TTL indexes; the optional `attendanceRecords.regularizedAt` field, new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment.
+For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 47 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the four regularization-request indexes, the `(institutionId, subjectId, openedAt desc)` session index, and the rate-limit unique-key and TTL indexes; the optional `attendanceSessions` subject snapshot fields, the optional `attendanceRecords.regularizedAt` field, new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment.
 
 Run in this order when upgrading an existing environment:
 

@@ -66,7 +66,11 @@ describe("MongoDB schema definitions", () => {
       "classCode",
     ]));
     expect(collectionValidators.attendanceSessions.properties).not.toHaveProperty("offeringId");
-    expect(collectionValidators.attendanceSessions.properties).not.toHaveProperty("subjectId");
+    // Sessions snapshot the taught subject. It is optional in the validator so sessions created
+    // before subjects were recorded stay valid; the session-start API requires it for new sessions.
+    expect(collectionValidators.attendanceSessions.properties).toHaveProperty("subjectId");
+    expect(collectionValidators.attendanceSessions.properties).toHaveProperty("subjectName");
+    expect(collectionValidators.attendanceSessions.required).not.toContain("subjectId");
   });
 
   it("stores one-time staff invitations and bounded staff profiles", () => {

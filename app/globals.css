@@ -1170,3 +1170,4 @@ textarea {
 @media (max-width: 767px) {
   .history-record-action .button { width: 100%; }
 }
+.session-subject { margin: 2px 0 6px; color: var(--color-indigo-dark); font-weight: 700; }

@@ -28,6 +28,7 @@ type SessionData = {
   domain: string;
   className: string;
   classCode: string;
+  subject: string | null;
   teacher: string;
   code: string;
   state: "OPEN" | "CLOSED" | "CANCELLED";
@@ -197,6 +198,7 @@ export function SessionClient({
                   : "Session complete"}
               </span>
               <h1>{session.className}</h1>
+              {session.subject ? <p className="session-subject">{session.subject}</p> : null}
               <p>
                 {[
                   session.classCode,
