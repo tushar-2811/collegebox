@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Download, Inbox } from "lucide-react";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
+import { RequestRegularization } from "./request-regularization";
 import { requireRole } from "@/lib/auth/session";
 import {
   getStudentAttendance,
@@ -27,7 +28,7 @@ export default async function StudentHistoryPage({ searchParams }: { searchParam
         <div>
           <span className="eyebrow">Your record</span>
           <h1>Attendance history.</h1>
-          <p>Every row below comes from your MongoDB attendance record.</p>
+          <p>Marked absent for a class you attended? Request regularization and your teacher can mark you present.</p>
         </div>
         <div className="page-actions">
           <ButtonLink
@@ -71,9 +72,23 @@ export default async function StudentHistoryPage({ searchParams }: { searchParam
                         .filter(Boolean)
                         .join(" · ")}
                     </div>
+                    {record.regularization?.status === "REJECTED" ? (
+                      <p className="record-note">Teacher declined: {record.regularization.decisionNote}</p>
+                    ) : null}
                   </div>
                   <div className="record-subtitle">{record.time}</div>
-                  <StatusChip status={record.status} />
+                  <div className="record-status">
+                    <StatusChip status={record.status} />
+                    {record.regularized ? <StatusChip status="REGULARIZED" /> : null}
+                    {record.regularization?.status === "PENDING" ? <StatusChip status="REGULARIZATION_PENDING" /> : null}
+                    {record.canRequestRegularization ? (
+                      <RequestRegularization
+                        recordId={record.id}
+                        label={[record.className, record.classCode, record.date].filter(Boolean).join(" · ")}
+                        retry={record.regularization?.status === "REJECTED"}
+                      />
+                    ) : null}
+                  </div>
                 </div>
               ))}
             </div>

@@ -1,5 +1,4 @@
-import type { AttendanceStatus } from "@/lib/domain/types";
-import { attendanceStatusPresentation } from "@/lib/design/status";
+import { attendanceStatusPresentation, type ChipStatus } from "@/lib/design/status";
 import { cn } from "@/lib/utils";
 
 export function StatusChip({
@@ -7,7 +6,7 @@ export function StatusChip({
   compact = false,
   className,
 }: {
-  status: AttendanceStatus | "PENDING_CORRECTION";
+  status: ChipStatus;
   compact?: boolean;
   className?: string;
 }) {

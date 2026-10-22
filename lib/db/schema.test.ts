@@ -32,6 +32,8 @@ describe("MongoDB schema definitions", () => {
     expect(uniqueKeys).toContain('subjects:{"institutionId":1,"programId":1,"code":1}');
     expect(uniqueKeys).toContain('studentEnrollments:{"institutionId":1,"termId":1,"userId":1}');
     expect(uniqueKeys).toContain('attendanceRecords:{"institutionId":1,"sessionId":1,"studentId":1}');
+    expect(uniqueKeys).toContain('regularizationRequests:{"institutionId":1,"recordId":1}');
+    expect(uniqueKeys).toContain('regularizationRequests:{"institutionId":1,"recordId":1,"attempt":1}');
   });
 
   it("keeps domains and classes embedded in programs", () => {

@@ -2,9 +2,20 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Planned (not implemented) |
-| Requirement | [PRD §7.7](./PRD.md), §5.1, §8.1 "Pending correction", acceptance criterion #10 |
-| Last updated | 19 October 2026 |
+| Status | Superseded — implemented as attendance regularization (see PRD §7.7) |
+| Requirement | [PRD §7.7](./PRD.md), §5.1, §8.1 "Regularization pending" (originally "Pending correction"), acceptance criterion #10 |
+| Last updated | 22 October 2026 |
+
+> **Implementation note (22 October 2026).** The student-initiated flow shipped as **attendance regularization** ([PRD §7.7](./PRD.md), [TRD §7.7](./TRD.md)), not as the design below. What was built differs from this plan:
+>
+> - Collection `regularizationRequests` (statuses `PENDING`, `APPROVED`, `REJECTED`, `CLOSED`) instead of `correctionRequests`; endpoints `POST /api/v1/regularization-requests` and `PATCH /api/v1/regularization-requests/{id}`; rules in `lib/domain/regularization.ts`.
+> - Only `ABSENT` records in a `CLOSED` session of the student's current semester are eligible; there is no 7-day request window.
+> - A free-text reason of 10–500 characters replaces reason codes. At most two requests per record: one resubmission after a rejection, and a request closed by a direct review also uses an attempt.
+> - Only the session's teacher decides, with no 7-day limit. Approval sets `PRESENT_MANUAL` and `regularizedAt`; rejection requires a 2–200 character note shown to the student.
+> - Direct review through `PATCH /api/v1/attendance-records/{id}` closes a pending request as `CLOSED`.
+> - Student history shows "Regularization pending", "Teacher declined", and "Regularized"; teachers have a **Requests** page with a navigation badge; detail exports gain a "Regularized" column.
+>
+> Not built and still future work: administrator escalation and an admin request queue (including decisions after a teacher rejection), student withdrawal of a pending request, `CORRECTION_UPDATE` email notifications, requests on `PRESENT_UNVERIFIED` records, and supporting-document uploads. The sections below are kept as the original plan for reference.
 
 ## 1. What exists today
 

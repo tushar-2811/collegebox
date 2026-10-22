@@ -3,6 +3,7 @@ import {
   CircleDashed,
   CircleX,
   Clock3,
+  History,
   TriangleAlert,
   UserCheck,
 } from "lucide-react";
@@ -39,10 +40,18 @@ export const attendanceStatusPresentation = {
     tone: "danger",
     icon: CircleX,
   },
-  PENDING_CORRECTION: {
-    label: "Correction pending",
+  REGULARIZATION_PENDING: {
+    label: "Regularization pending",
     shortLabel: "Pending",
-    tone: "info",
+    tone: "warning",
     icon: Clock3,
   },
-} as const satisfies Record<AttendanceStatus | "PENDING_CORRECTION", unknown>;
+  REGULARIZED: {
+    label: "Regularized",
+    shortLabel: "Regularized",
+    tone: "info",
+    icon: History,
+  },
+} as const satisfies Record<AttendanceStatus | "REGULARIZATION_PENDING" | "REGULARIZED", unknown>;
+
+export type ChipStatus = keyof typeof attendanceStatusPresentation;

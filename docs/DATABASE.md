@@ -5,7 +5,7 @@
 | Database | MongoDB Atlas |
 | Tenancy model | Shared database, shared collections |
 | Tenant key | `institutionId` |
-| Active collections | 17 (42 managed indexes) |
+| Active collections | 18 (46 managed indexes) |
 | Runtime validation | Zod at the API boundary and MongoDB `$jsonSchema` at persistence |
 | Referential model | `ObjectId` references with application-level parent validation |
 | Sensitive location retention | Encrypted and automatically deleted after 30 days |
@@ -57,6 +57,7 @@ erDiagram
     USERS ||--o{ ATTENDANCE_RECORDS : receives
     ATTENDANCE_SESSIONS ||--o{ LOCATION_EVIDENCE : supports
     ATTENDANCE_SESSIONS ||--o{ AUDIT_EVENTS : audits
+    ATTENDANCE_RECORDS ||--o{ REGULARIZATION_REQUESTS : requests
 ```
 
 The previous standalone `studentProfiles` collection has been removed. Student-only fields now live in the student's college membership as the bounded `studentProfile` subdocument. This removes a one-to-one collection and a repeated lookup while keeping profile data correctly scoped to the college.
@@ -101,7 +102,8 @@ Historical semester participation remains separate in `studentEnrollments`; it m
 | Collection | Purpose | Primary uniqueness or retention |
 | --- | --- | --- |
 | `attendanceSessions` | One teacher-led class attendance window with catalog and display snapshots | Open six-digit code; exact-class history index |
-| `attendanceRecords` | One student's result in one session | Institution + session + student |
+| `attendanceRecords` | One student's result in one session; optional `regularizedAt` when a regularization request was approved | Institution + session + student |
+| `regularizationRequests` | A student's request to have an absent record marked present, decided by the session's teacher (`attempt` 1–2; status `PENDING`, `APPROVED`, `REJECTED`, or `CLOSED`) | One `PENDING` request per institution + record; institution + record + attempt |
 | `locationEvidence` | Encrypted teacher/student coordinates | TTL deletion at `expiresAt` |
 | `auditEvents` | Append-only record of material mutations | Resource timeline index |
 
@@ -112,7 +114,7 @@ Historical semester participation remains separate in `studentEnrollments`; it m
 | `rateLimitBuckets` | Per-route, per-minute request counters keyed by a SHA-256 hash of route, caller, and window | Unique key; TTL deletion at `expiresAt` |
 | `emailOutbox` | Optional Resend email queue; recipient and content are AES-256-GCM encrypted, retried with backoff up to 5 attempts | Unique provider message ID when present; TTL deletion at `expiresAt` (30 days) |
 
-Collections for student correction requests (Planned — see [Corrections plan](CORRECTIONS_PLAN.md)), idempotency receipts, and schema-migration history are intentionally not provisioned until those flows exist. Session-start retries are deduplicated by a unique `requestKey` on `attendanceSessions` instead of a receipts collection.
+Collections for idempotency receipts and schema-migration history are intentionally not provisioned until those flows exist. Session-start retries are deduplicated by a unique `requestKey` on `attendanceSessions` instead of a receipts collection.
 
 ## 4. Active-semester model
 
@@ -145,9 +147,10 @@ The workflows that create or change several documents use MongoDB transactions:
 - Attendance start: teacher evidence, session, roster snapshot, and audit event.
 - Student check-in: conditional attendance update, location evidence, and audit event.
 - Session close: session state, absent conversion, and audit event.
-- Manual review: attendance result and audit event.
+- Manual review: attendance result, closing any pending regularization request, and audit event.
+- Regularization request: request and audit event; teacher approval: request decision, conditional `ABSENT` → `PRESENT_MANUAL` record update with `regularizedAt`, and audit events; rejection: request decision and audit event.
 
-Unique indexes remain the final concurrency guard. In particular, only one attendance record can exist for a student in a session and only a `NOT_MARKED` record can accept the first check-in transition.
+Unique indexes remain the final concurrency guard. In particular, only one attendance record can exist for a student in a session and only a `NOT_MARKED` record can accept the first check-in transition. A partial unique index allows only one `PENDING` regularization request per record, and a unique `(institutionId, recordId, attempt)` index with a validator-limited `attempt` of 1–2 caps each record at two requests.
 
 ## 6. Validation strategy
 
@@ -168,7 +171,7 @@ Validators cannot enforce that an `ObjectId` points to a document in the same co
 
 ## 7. Schema operations
 
-For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 17 collections and 42 indexes, including the `emailOutbox`, `institutionApplications`, and `platformOperators` collections and the rate-limit unique-key and TTL indexes; new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment.
+For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 46 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the four regularization-request indexes, and the rate-limit unique-key and TTL indexes; the optional `attendanceRecords.regularizedAt` field, new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment.
 
 Run in this order when upgrading an existing environment:
 

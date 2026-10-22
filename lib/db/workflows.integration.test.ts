@@ -33,6 +33,9 @@ import type { DecodedIdToken } from "firebase-admin/auth";
 import { POST as issueInvite } from "@/app/api/v1/staff-invites/route";
 import { POST as completeStudent } from "@/app/api/v1/student-onboarding/route";
 import { POST as createInternalCollege } from "@/app/api/v1/internal/colleges/route";
+import { POST as requestRegularization } from "@/app/api/v1/regularization-requests/route";
+import { PATCH as decideRegularization } from "@/app/api/v1/regularization-requests/[id]/route";
+import { PATCH as reviewRecord } from "@/app/api/v1/attendance-records/[id]/route";
 
 const requestUsers = new AsyncLocalStorage<AppUser>();
 
@@ -56,6 +59,22 @@ function actor(id: ObjectId, role: AppUser["role"], institution = institutionId)
 
 function request(path: string, method: string, body: unknown, key?: string) {
   return new Request(`https://collegebox.test${path}`, { method, headers: { origin: "https://collegebox.test", "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify(body) });
+}
+
+async function absentRecord() {
+  const session = await (await createSession()).json();
+  await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), actorId: teacherId });
+  const record = await collections(state.database!).attendanceRecords.findOne({ institutionId, sessionId: new ObjectId(session.id), studentId });
+  expect(record?.status).toBe("ABSENT");
+  return record!;
+}
+
+function raise(recordId: ObjectId, reason = "I was in class but my phone battery died.") {
+  return requestUsers.run(actor(studentId, "student"), () => requestRegularization(request("/api/v1/regularization-requests", "POST", { recordId: recordId.toString(), reason })));
+}
+
+function decide(id: string, body: unknown, user = actor(teacherId, "teacher")) {
+  return requestUsers.run(user, () => decideRegularization(request(`/api/v1/regularization-requests/${id}`, "PATCH", body), { params: Promise.resolve({ id }) }));
 }
 
 async function createSession(key = crypto.randomUUID()) {
@@ -282,5 +301,85 @@ describe("isolated MongoDB workflows", () => {
     state.user = actor(teacherId, "teacher");
     const response = await createInternalCollege(request("/api/v1/internal/colleges", "POST", {}));
     expect(response.status).toBe(403);
+  });
+
+  it("lets a student regularize an absence and the session teacher approve it", async () => {
+    const record = await absentRecord();
+    const raised = await raise(record._id);
+    expect(raised.status).toBe(201);
+    const { id, attempt } = await raised.json();
+    expect(attempt).toBe(1);
+    expect((await decide(id, { decision: "approve" })).status).toBe(200);
+    const data = collections(state.database!);
+    const updated = await data.attendanceRecords.findOne({ _id: record._id });
+    expect(updated).toMatchObject({ status: "PRESENT_MANUAL", reason: "Regularized: I was in class but my phone battery died.", reviewedBy: teacherId });
+    expect(updated?.regularizedAt).toBeInstanceOf(Date);
+    expect((await data.regularizationRequests.findOne({ _id: new ObjectId(id) }))?.status).toBe("APPROVED");
+    for (const action of ["REGULARIZATION_REQUESTED", "REGULARIZATION_APPROVED", "ATTENDANCE_RECORD_UPDATED"]) expect(await data.auditEvents.countDocuments({ institutionId, action })).toBe(1);
+    expect((await decide(id, { decision: "approve" })).status).toBe(409);
+    expect((await raise(record._id)).status).toBe(409);
+  });
+
+  it("allows one resubmission after a rejection and then stops", async () => {
+    const record = await absentRecord();
+    const first = await (await raise(record._id)).json();
+    expect((await raise(record._id)).status).toBe(409);
+    expect((await decide(first.id, { decision: "reject" })).status).toBe(400);
+    expect((await decide(first.id, { decision: "reject", note: "You were not in the room." })).status).toBe(200);
+    const second = await raise(record._id, "Please check again, I sat in the last row.");
+    expect(second.status).toBe(201);
+    const { id, attempt } = await second.json();
+    expect(attempt).toBe(2);
+    expect((await decide(id, { decision: "reject", note: "Still not verified." })).status).toBe(200);
+    expect((await raise(record._id)).status).toBe(409);
+    const data = collections(state.database!);
+    expect((await data.attendanceRecords.findOne({ _id: record._id }))?.status).toBe("ABSENT");
+    expect(await data.regularizationRequests.countDocuments({ institutionId, recordId: record._id })).toBe(2);
+  });
+
+  it("creates exactly one request for concurrent submissions", async () => {
+    const record = await absentRecord();
+    const responses = await Promise.all(Array.from({ length: 4 }, () => raise(record._id)));
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409, 409, 409]);
+    expect(await collections(state.database!).regularizationRequests.countDocuments({ institutionId, recordId: record._id })).toBe(1);
+  });
+
+  it("refuses other students, other teachers and other colleges", async () => {
+    const record = await absentRecord();
+    const otherStudent = await requestUsers.run(actor(pendingId, "student"), () => requestRegularization(request("/api/v1/regularization-requests", "POST", { recordId: record._id.toString(), reason: "This is not my record at all." })));
+    expect(otherStudent.status).toBe(404);
+    const { id } = await (await raise(record._id)).json();
+    const otherTeacher = new ObjectId();
+    await collections(state.database!).memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Other", designation: "Professor", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
+    expect((await decide(id, { decision: "approve" }, actor(otherTeacher, "teacher"))).status).toBe(403);
+    expect((await decide(id, { decision: "approve" }, actor(teacherId, "teacher", foreignInstitutionId))).status).toBe(404);
+    expect((await decide(id, { decision: "approve" }, actor(adminId, "admin"))).status).toBe(403);
+    expect((await collections(state.database!).attendanceRecords.findOne({ _id: record._id }))?.status).toBe("ABSENT");
+  });
+
+  it("closes a pending request when the teacher edits the record directly", async () => {
+    const record = await absentRecord();
+    const { id } = await (await raise(record._id)).json();
+    const review = await requestUsers.run(actor(teacherId, "teacher"), () => reviewRecord(request(`/api/v1/attendance-records/${record._id}`, "PATCH", { status: "PRESENT_MANUAL", reason: "Confirmed in class" }), { params: Promise.resolve({ id: record._id.toString() }) }));
+    expect(review.status).toBe(200);
+    const data = collections(state.database!);
+    expect((await data.regularizationRequests.findOne({ _id: new ObjectId(id) }))?.status).toBe("CLOSED");
+    expect((await decide(id, { decision: "approve" })).status).toBe(409);
+    expect((await data.attendanceRecords.findOne({ _id: record._id }))?.regularizedAt).toBeUndefined();
+  });
+
+  it("refuses an approval when the record changed after the request", async () => {
+    const record = await absentRecord();
+    const { id } = await (await raise(record._id)).json();
+    await collections(state.database!).attendanceRecords.updateOne({ _id: record._id }, { $set: { status: "PRESENT_VERIFIED", updatedAt: new Date() } });
+    expect((await decide(id, { decision: "approve" })).status).toBe(409);
+    expect((await collections(state.database!).regularizationRequests.findOne({ _id: new ObjectId(id) }))?.status).toBe("PENDING");
+  });
+
+  it("limits requests to the student's current semester", async () => {
+    const record = await absentRecord();
+    state.user = actor(adminId, "admin");
+    expect((await advanceBatch(request(`/api/v1/batches/${batchId}/advance`, "POST", { termId: nextTermId.toString() }), { params: Promise.resolve({ id: batchId.toString() }) })).status).toBe(200);
+    expect((await raise(record._id)).status).toBe(409);
   });
 });

@@ -12,13 +12,15 @@ import { MetricCard } from "@/components/ui/metric-card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { requireRole } from "@/lib/auth/session";
 import { getTeacherSessions, getTeacherSessionCounts, getUserContext, shellUser } from "@/lib/data/live";
+import { countPendingRegularizations } from "@/lib/data/regularization";
 
 export default async function TeacherDashboard() {
   const user = await requireRole("teacher");
-  const [context, sessions, counts] = await Promise.all([
+  const [context, sessions, counts, pendingRequests] = await Promise.all([
     getUserContext(user),
     getTeacherSessions(user),
     getTeacherSessionCounts(user),
+    countPendingRegularizations(user),
   ]);
   return (
     <ProductShell
@@ -45,6 +47,15 @@ export default async function TeacherDashboard() {
           </ButtonLink>
         </div>
       </div>
+      {pendingRequests > 0 ? (
+        <div className="info-panel warning request-banner" role="status">
+          <div>
+            <h3>{pendingRequests} regularization {pendingRequests === 1 ? "request" : "requests"} waiting</h3>
+            <p>Students marked absent in your sessions have asked to be marked present.</p>
+          </div>
+          <ButtonLink href="/teacher/requests" variant="secondary">Review requests</ButtonLink>
+        </div>
+      ) : null}
       <section className="metric-grid">
         <MetricCard
           label="All sessions"
