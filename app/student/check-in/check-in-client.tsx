@@ -13,6 +13,7 @@ import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
+import { captureBestLocation } from "@/lib/location/capture";
 
 type Step =
   | "code"
@@ -104,32 +105,25 @@ export function CheckInClient({
     }
   }
 
-  function shareLocation() {
+  async function shareLocation() {
     setStep("locating");
     setError(null);
-    if (!navigator.geolocation) {
-      void submitLocation(null);
+    let reading;
+    try {
+      reading = await captureBestLocation();
+    } catch (caught) {
+      if (caught instanceof Error && caught.message === "UNSUPPORTED") {
+        void submitLocation(null);
+        return;
+      }
+      setError(
+        "Location was not shared. Enable browser permission and try again, or ask your teacher for a manual mark.",
+      );
+      setStep("error");
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const nextAccuracy = Math.round(position.coords.accuracy);
-        setAccuracy(nextAccuracy);
-        void submitLocation({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracyMetres: position.coords.accuracy,
-          capturedAt: new Date().toISOString(),
-        });
-      },
-      () => {
-        setError(
-          "Location was not shared. Enable browser permission and try again, or ask your teacher for a manual mark.",
-        );
-        setStep("error");
-      },
-      { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 },
-    );
+    setAccuracy(Math.round(reading.accuracyMetres));
+    void submitLocation(reading);
   }
 
   return (
@@ -225,7 +219,7 @@ export function CheckInClient({
                   encrypted coordinates expire after 30 days.
                 </p>
               </div>
-              <Button size="large" onClick={shareLocation}>
+              <Button size="large" onClick={() => void shareLocation()}>
                 <Navigation size={18} /> Share location and check in
               </Button>
               <Button variant="secondary" onClick={() => void submitLocation(null)}><ShieldAlert size={18} /> Submit for teacher review</Button>
@@ -240,7 +234,7 @@ export function CheckInClient({
                 <LoaderCircle className="spin" size={32} />
               </div>
               <h2>Checking your position…</h2>
-              <p>Keep this page open for a moment.</p>
+              <p>Getting the most accurate reading. This can take up to 8 seconds; keep this page open.</p>
             </div>
           ) : null}
           {step === "success" ? (
@@ -279,7 +273,7 @@ export function CheckInClient({
               </div>
               <h2>Check-in not completed.</h2>
               <p>{error}</p>
-              <Button onClick={shareLocation}>Try location again</Button>
+              <Button onClick={() => void shareLocation()}>Try location again</Button>
               <Button variant="secondary" onClick={() => void submitLocation(null)}><ShieldAlert size={18} /> Submit for teacher review</Button>
               <Button variant="ghost" onClick={() => setStep("code")}>
                 Enter another code

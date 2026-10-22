@@ -1,13 +1,13 @@
 "use client";
 
-import { CheckCircle2, Crosshair, Inbox, LoaderCircle, MapPin, Play } from "lucide-react";
+import { CheckCircle2, Crosshair, Inbox, LoaderCircle, MapPin, Play, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
 import type { TeacherClassOption } from "@/lib/data/live";
-
-type LocationReading = { latitude: number; longitude: number; accuracyMetres: number; capturedAt: string };
+import { LOCATION_ACCURACY_LIMIT_METRES } from "@/lib/domain/attendance";
+import { captureBestLocation, type LocationReading } from "@/lib/location/capture";
 type SelectOption = { id: string; label: string };
 
 function uniqueOptions(options: SelectOption[]) {
@@ -27,6 +27,7 @@ export function StartSessionClient({ options, shellUser }: { options: TeacherCla
   const [manualReason, setManualReason] = useState("");
   const [requestKey, setRequestKey] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "locating" | "starting">("idle");
+  const [locatingAccuracy, setLocatingAccuracy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const programs = uniqueOptions(options.map((option) => ({ id: option.programId, label: option.programName })));
@@ -59,27 +60,21 @@ export function StartSessionClient({ options, shellUser }: { options: TeacherCla
     setClassId(next?.classId ?? "");
   }
 
-  function captureLocation() {
+  async function captureLocation() {
     setRequestKey(null);
     setState("locating");
+    setLocatingAccuracy(null);
     setError(null);
-    if (!navigator.geolocation) {
-      setError("This browser does not provide location access.");
+    try {
+      setLocation(await captureBestLocation({ onProgress: setLocatingAccuracy }));
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message === "UNSUPPORTED" ? "This browser does not provide location access." : "Location permission is required before opening attendance.");
+    } finally {
       setState("idle");
-      return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyMetres: position.coords.accuracy, capturedAt: new Date().toISOString() });
-        setState("idle");
-      },
-      () => {
-        setError("Location permission is required before opening attendance.");
-        setState("idle");
-      },
-      { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 },
-    );
   }
+
+  const weakLocation = !manualMode && location !== null && location.accuracyMetres > LOCATION_ACCURACY_LIMIT_METRES;
 
   async function start() {
     if ((!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass) return;
@@ -120,7 +115,8 @@ export function StartSessionClient({ options, shellUser }: { options: TeacherCla
           </div>
           <div className="field session-duration-field"><label htmlFor="duration">Check-in window</label><select className="select" id="duration" value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value={5}>5 minutes</option><option value={8}>8 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option></select></div>
           <label className="field"><span><input type="checkbox" checked={manualMode} onChange={(event) => { setManualMode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> Manual attendance</span></label>
-          {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><Button variant={location ? "secondary" : "primary"} onClick={captureLocation} disabled={state !== "idle"}>{state === "locating" ? <LoaderCircle className="spin" size={18} /> : location ? <CheckCircle2 size={18} /> : <Crosshair size={18} />}{location ? `Captured · ±${Math.round(location.accuracyMetres)} m` : "Capture location"}</Button></div>}
+          {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><Button variant={location ? "secondary" : "primary"} onClick={() => void captureLocation()} disabled={state !== "idle"}>{state === "locating" ? <LoaderCircle className="spin" size={18} /> : location ? <CheckCircle2 size={18} /> : <Crosshair size={18} />}{state === "locating" ? (locatingAccuracy ? `Improving accuracy · ±${Math.round(locatingAccuracy)} m` : "Finding location…") : location ? `Captured · ±${Math.round(location.accuracyMetres)} m` : "Capture location"}</Button></div>}
+          {weakLocation ? <div className="info-panel warning" role="status"><h3>Location too imprecise to verify students</h3><p>Your reading is accurate to ±{Math.round(location!.accuracyMetres)} m. Students are verified only when readings are within ±{LOCATION_ACCURACY_LIMIT_METRES} m, so every check-in would go to your review. Move near a window or open area and capture again, or use a phone instead of a laptop.</p><Button variant="secondary" onClick={() => void captureLocation()} disabled={state !== "idle"}><RotateCw size={17} /> Capture again</Button></div> : null}
           {error ? <div className="info-panel danger" role="alert"><h3>Session not ready</h3><p>{error}</p></div> : null}
           <Button size="large" disabled={(!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || state !== "idle"} onClick={start}>{state === "starting" ? <LoaderCircle className="spin" size={19} /> : <Play size={19} />} Start attendance session</Button>
         </div>
