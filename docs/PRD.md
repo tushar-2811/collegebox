@@ -1,6 +1,6 @@
 # CollegeBox.com Product Requirements Document
 
-> Status (19 October 2026): this document describes the product as built. Requirements that are not yet built are marked **Planned**; the main ones are student correction requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
+> Status (22 October 2026): this document describes the product as built, including student attendance regularization requests (§7.7). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -10,7 +10,7 @@
 | Market | India-first, multi-college |
 | Business model | Free product for MVP |
 | Related documents | [TRD](./TRD.md) · [Design consistency guide](./DESIGN.md) |
-| Last updated | 19 October 2026 |
+| Last updated | 22 October 2026 |
 
 ## 1. Executive summary
 
@@ -70,7 +70,8 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - Manual attendance and exception review.
 - Student, teacher, and administrator dashboards.
 - CSV, Excel, and PDF exports.
-- Audited teacher and administrator review changes. Student correction requests are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+- Audited teacher and administrator review changes.
+- Student regularization requests for sessions marked absent, decided by the session's teacher (administrator escalation is Planned — see [Corrections plan](CORRECTIONS_PLAN.md)).
 - Optional transactional email (Resend) for invitations and college-application updates, with a copyable-link fallback.
 - Automated 30-day deletion of precise location evidence.
 - A responsive CollegeBox design system shared by all roles and workflows.
@@ -96,7 +97,7 @@ A student can:
 - Sign in with Google and complete registered-catalog enrolment.
 - Check in to an eligible, active attendance session.
 - View only their own attendance history.
-- Request a correction within the permitted window (Planned — see [Corrections plan](CORRECTIONS_PLAN.md)).
+- Request regularization of a closed session in their current semester where they were marked absent (see §7.7).
 - Export only their own records (the history page links CSV; the API also allows Excel and PDF).
 
 ### 5.2 Teacher
@@ -109,6 +110,7 @@ A teacher can:
 - Review unverified check-ins.
 - Record manual attendance with a reason.
 - Change a record to manually present or absent, with a reason, until seven days after the session closes.
+- Approve or reject regularization requests for sessions they conducted, with no time limit (§7.7).
 - View and export only sessions they conducted.
 
 ### 5.3 College administrator
@@ -121,6 +123,7 @@ A college administrator can:
 - Advance a batch to its next semester.
 - View all institution attendance reports.
 - Change attendance results after the teacher review window; administrator actions require a sign-in within the last 30 minutes.
+- Decide student regularization requests (Planned; today only the session's teacher decides them, and an administrator can change the record directly).
 - Access the institution's audit history (Planned; audit events are recorded but there is no admin view yet).
 - Export institution-level records.
 
@@ -254,15 +257,18 @@ The teacher can mark the submission manually present or absent. Both require a r
 
 A teacher can manually record attendance when a legitimate student cannot complete digital check-in because of device, connectivity, accessibility, or location failure. The teacher must select or enter a reason. The result is **Present — Manually Verified** and generates an audit event.
 
-### 7.7 Correction flow
+### 7.7 Attendance regularization
 
-> Planned — see [Corrections plan](CORRECTIONS_PLAN.md). Today a session-owning teacher (until seven days after close) or a college administrator can change a record to manually present or absent with a reason; that change is audited. Students cannot yet request a correction.
+A student who was marked **Absent** in a session they actually attended can ask the session's teacher to mark them present. The request is called a regularization request. Independently of requests, a session-owning teacher (until seven days after close) or a college administrator can still change any record to manually present or absent with a reason; that change is audited.
 
-1. A student opens a session record and requests a correction within seven calendar days after the session closes.
-2. The student supplies a reason and optional supporting note.
-3. The teacher who conducted the session approves or rejects the request during the same seven-day window.
-4. After seven days, only a college administrator may change the attendance result.
-5. Every decision records the actor, timestamp, previous value, new value, and reason.
+1. On `/student/history`, an eligible absent session shows **Request regularization**. A session is eligible when the student's record is Absent, the session is closed, and the session belongs to the student's current semester. There is no day limit within the current semester.
+2. The student supplies a reason of 10–500 characters. Only one request per session can be pending at a time; while it waits the row shows **Regularization pending**.
+3. Only the teacher who conducted the session decides, from **Requests** (`/teacher/requests`). There is no seven-day limit on deciding a request.
+4. **Approve and mark present** changes the record to Present — Manually Verified with the reason "Regularized: <student reason>" and the row shows **Regularized**. **Reject** requires a note of 2–200 characters, which the student sees as "Teacher declined: <note>"; the record stays Absent.
+5. After one rejection the student may request again once (**Request again**). A second rejection is final. Each session allows at most two requests.
+6. If a teacher or administrator changes the record directly while a request is pending, the request is closed automatically and counts as one of the two requests.
+7. Every request, decision, and resulting record change records the actor, timestamp, previous value, new value, and reason.
+8. Administrator decisions on requests (for example after a teacher rejection or inactivity), student withdrawal of a pending request, requests on unverified records, supporting documents, and email notifications are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
 
 ## 8. Attendance rules
 
@@ -275,7 +281,8 @@ A teacher can manually record attendance when a legitimate student cannot comple
 | Present — Unverified | Proximity or location quality could not be confirmed | Excluded until resolved |
 | Present — Manually Verified | Authorized teacher or administrator confirmed presence | Present |
 | Absent | No submission at close, or an unverified claim was rejected | Absent |
-| Pending correction (Planned) | A correction request is open over an existing result | Underlying result remains visible with a pending label |
+| Regularization pending | A student's regularization request is waiting over an Absent result | Absent until the teacher approves; shown with a pending label |
+| Regularized | The teacher approved a regularization request | Present (stored as Present — Manually Verified) with a Regularized label |
 
 ### 8.2 Percentage calculation
 
@@ -291,7 +298,7 @@ A teacher can manually record attendance when a legitimate student cannot comple
 - One student can have only one attendance record per session.
 - Repeated taps and network retries cannot create duplicate attendance.
 - The first accepted self-check-in is retained; later student submissions are rejected.
-- Teacher or administrator changes occur through the review action and are written to the audit log.
+- Teacher or administrator changes occur through the review action or a teacher-approved regularization request and are written to the audit log.
 - Server time, not the device clock, determines whether a session and code are valid.
 
 ## 9. Dashboards and reporting
@@ -303,7 +310,7 @@ A teacher can manually record attendance when a legitimate student cannot comple
 - Present, absent, and unverified counts.
 - Attendance trend over time (Planned beyond the current metric card).
 - Session-level history with status and timestamp.
-- Correction request status (Planned).
+- Regularization request status (pending, declined with the teacher's note, or regularized) on history rows.
 - Personal CSV export from the history page (Excel and PDF are available from the export API).
 
 ### 9.2 Teacher dashboard
@@ -312,7 +319,7 @@ A teacher can manually record attendance when a legitimate student cannot comple
 - Start-attendance action.
 - Active session and live roster.
 - Unverified submission queue.
-- Correction request queue (Planned).
+- Regularization request queue (**Requests**, with a pending-count badge in navigation and a waiting-requests banner on the dashboard).
 - Per-session summary download.
 - Historical sessions and attendance summaries.
 - Filters for program, batch, term, class, date range, status, and student.
@@ -324,7 +331,7 @@ A teacher can manually record attendance when a legitimate student cannot comple
 - Teacher invitations, roles, and academic-catalog configuration.
 - Attendance summaries by term, program, batch, domain, class, teacher, and student.
 - Pending student approvals, roster import, and semester advancement.
-- Unresolved exception counts; correction counts are Planned.
+- Unresolved exception counts; regularization request counts and an administrator request queue are Planned.
 - Audit-log access (Planned).
 - Institution-level CSV, Excel, and PDF exports.
 
@@ -334,7 +341,7 @@ A teacher can manually record attendance when a legitimate student cannot comple
 - Teachers export only sessions they conducted.
 - College administrators export only their institution's records.
 - Precise coordinates are never included.
-- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Summary files give per-student sessions, present, absent, unresolved, and attendance percentage. Correction status is Planned.
+- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Summary files give per-student sessions, present, absent, unresolved, and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
 - PDF output provides a printable summary; CSV and Excel provide row-level data.
 - Export files are generated only after authorization and downloaded directly; CollegeBox does not create public sharing links.
 
@@ -344,7 +351,7 @@ The MVP communicates workflow state inside the web application for:
 
 - Teacher, administrator, and student invitations through a one-time link created by a college administrator or platform operator.
 - Student enrolment approval and rejection.
-- Correction request submission and resolution (Planned).
+- Regularization request submission and teacher decision (in-app only; email notifications are Planned).
 - Institution or membership suspension.
 
 When email is configured, CollegeBox also sends transactional email through Resend for staff, administrator, and student invitations (including resends) and for college application received, approved, and rejected updates. If email is not configured or a message cannot be sent, every flow falls back to a copyable one-time link. CollegeBox does not send SMS, push notifications, or attendance-session alerts.
@@ -391,8 +398,8 @@ The MVP is ready for launch when all of the following are demonstrated:
 6. A session roster is fixed at session start, and non-submitters become absent at close.
 7. Unverified records do not distort attendance percentages before review.
 8. Network retries and repeated taps create only one student result.
-9. Manual attendance and all later review changes create complete audit events (student correction requests are Planned).
-10. Teacher review permissions expire seven days after session close.
+9. Manual attendance and all later review changes create complete audit events, as do regularization requests and their decisions.
+10. Teacher direct-review permissions expire seven days after session close; a teacher can still decide regularization requests for their sessions after that.
 11. CSV, Excel, and PDF exports enforce the same permissions as the dashboards.
 12. No report or export exposes raw coordinates.
 13. A user from one college cannot discover or access another college's data.

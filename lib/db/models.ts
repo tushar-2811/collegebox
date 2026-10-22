@@ -248,6 +248,26 @@ export type AttendanceRecordDocument = {
   checkedInAt?: Date;
   reviewedBy?: ObjectId;
   reviewedAt?: Date;
+  regularizedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type RegularizationStatus = "PENDING" | "APPROVED" | "REJECTED" | "CLOSED";
+
+export type RegularizationRequestDocument = {
+  institutionId: ObjectId;
+  recordId: ObjectId;
+  sessionId: ObjectId;
+  studentId: ObjectId;
+  teacherId: ObjectId;
+  termId: ObjectId;
+  attempt: number;
+  reason: string;
+  status: RegularizationStatus;
+  decidedBy?: ObjectId;
+  decidedAt?: Date;
+  decisionNote?: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -307,6 +327,7 @@ export const collectionNames = [
   "emailOutbox",
   "institutionApplications",
   "platformOperators",
+  "regularizationRequests",
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];
@@ -329,6 +350,7 @@ export type CollegeBoxCollections = {
   emailOutbox: Collection<EmailOutboxDocument>;
   institutionApplications: Collection<InstitutionApplicationDocument>;
   platformOperators: Collection<PlatformOperatorDocument>;
+  regularizationRequests: Collection<RegularizationRequestDocument>;
 };
 
 export function collections(database: Db): CollegeBoxCollections {
@@ -350,5 +372,6 @@ export function collections(database: Db): CollegeBoxCollections {
     emailOutbox: database.collection<EmailOutboxDocument>("emailOutbox"),
     institutionApplications: database.collection<InstitutionApplicationDocument>("institutionApplications"),
     platformOperators: database.collection<PlatformOperatorDocument>("platformOperators"),
+    regularizationRequests: database.collection<RegularizationRequestDocument>("regularizationRequests"),
   };
 }

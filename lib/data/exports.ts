@@ -10,7 +10,7 @@ import { countAttendance, institutionDayBoundary, summaryPercentage, type Attend
 
 export type { AttendanceExportFilters, AttendanceExportOptions } from "@/lib/domain/report-filters";
 
-export const attendanceExportHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Domain", "Class", "Session date", "Attendance result", "Verification note", "Teacher", "Checked in at", "Reviewed at"];
+export const attendanceExportHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Domain", "Class", "Session date", "Attendance result", "Regularized", "Verification note", "Teacher", "Checked in at", "Reviewed at"];
 export const attendanceSummaryHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Class", "Sessions", "Present", "Absent", "Unresolved", "Attendance %"];
 
 export async function getReportContext(user: AppUser) {
@@ -113,7 +113,7 @@ export async function* iterateAttendanceExportRows(user: AppUser, filters: Atten
     const session = entry.session;
     const formatDate = (value?: Date) => value?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }) ?? "";
     yield [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, session.domainName, session.className,
-      formatDate(session.openedAt), entry.status, entry.reason ?? "", session.teacherName, formatDate(entry.checkedInAt), formatDate(entry.reviewedAt)];
+      formatDate(session.openedAt), entry.status, entry.regularizedAt ? "Yes" : "", entry.reason ?? "", session.teacherName, formatDate(entry.checkedInAt), formatDate(entry.reviewedAt)];
   }
 }
 

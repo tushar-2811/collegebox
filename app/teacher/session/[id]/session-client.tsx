@@ -44,6 +44,7 @@ type RosterRow = {
   checkedInAt?: string;
   distanceMetres?: number;
   reason?: string;
+  regularized?: boolean;
 };
 
 export function SessionClient({
@@ -317,7 +318,10 @@ export function SessionClient({
                           : ""}
                       </span>
                     </div>
-                    <StatusChip status={student.status} />
+                    <div className="record-status">
+                      <StatusChip status={student.status} />
+                      {student.regularized ? <StatusChip status="REGULARIZED" compact /> : null}
+                    </div>
                     <div className="roster-actions"><Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={session.state === "CANCELLED" || (role !== "admin" && now > new Date(session.closedAt ?? session.closesAt).getTime() + 7 * 24 * 60 * 60_000)} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
                   </div>
                 ))}

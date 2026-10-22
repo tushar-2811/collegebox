@@ -1,6 +1,6 @@
 # CollegeBox.com Technical Requirements Document
 
-> Status (19 October 2026): this document describes the code as built: 17 MongoDB collections with strict validators and 42 managed indexes, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, and cursor-streamed exports. Items not yet built are marked **Planned**, notably student correction requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
+> Status (22 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 46 managed indexes, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, and teacher-decided student regularization requests. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -10,7 +10,7 @@
 | Revision | 0.5 — staff invitations and filtered exports |
 | Related documents | [Product Requirements Document](./PRD.md) · [Database architecture](./DATABASE.md) · [Design consistency guide](./DESIGN.md) |
 | Primary data region | AWS `ap-south-1` (Mumbai) |
-| Last updated | 19 October 2026 |
+| Last updated | 22 October 2026 |
 
 ## 1. Purpose
 
@@ -77,7 +77,7 @@ flowchart LR
 
 - Browsers are untrusted. The server validates identity, roles, codes, coordinates, accuracy, session state, and every identifier.
 - Firebase proves the Google identity. It does not determine CollegeBox roles or college membership.
-- MongoDB is authoritative for institution membership, roles, enrolment, the academic catalog, attendance, and correction permissions.
+- MongoDB is authoritative for institution membership, roles, enrolment, the academic catalog, attendance, and review and regularization permissions.
 - The browser never receives the MongoDB connection string or Firebase Admin credentials.
 - Client device clocks are ignored for attendance-window and code decisions; the client `capturedAt` is only checked to be within two minutes of server time.
 - Browser location is supporting evidence, not tamper-proof proof of presence.
@@ -100,8 +100,8 @@ app/
   page.tsx            Landing page
   sign-in/            Firebase Google sign-in and MongoDB user upsert
   onboarding/         One-time student details
-  student/            Dashboard, check-in, history, corrections
-  teacher/            Session start, roster, review, reports
+  student/            Dashboard, check-in, history, regularization requests
+  teacher/            Session start, roster, review, regularization requests, reports
   admin/              Academic setup, people/approvals, roster import, semester advancement
   college/register/   Institution application form
   platform/           Platform-operator application review
@@ -262,7 +262,8 @@ Membership states are `INVITED`, `PENDING`, `APPROVED`, `REJECTED`, and `DEACTIV
 | Collection | Important fields and constraints |
 | --- | --- |
 | `attendanceSessions` | Institution, program/batch/term/domain/class IDs and name snapshots, teacher, six-digit code, state, open/close times, and teacher evidence reference |
-| `attendanceRecords` | Institution, session, student, enrolment, status, check-in time, distance, verification reason, and optional review fields |
+| `attendanceRecords` | Institution, session, student, enrolment, status, check-in time, distance, verification reason, optional review fields, and optional `regularizedAt` |
+| `regularizationRequests` | Institution, record, session, student, teacher, term, attempt (1–2), reason, status, optional decision actor/time/note; one `PENDING` request per record; unique attempt per record |
 | `locationEvidence` | Institution, session, optional attendance record, actor, evidence type, encrypted coordinates, key version, accuracy, and `expiresAt` |
 | `auditEvents` | Institution, actor, action, resource type/ID, before/after values, reason, request ID, timestamp |
 
@@ -276,7 +277,7 @@ Attendance states are:
 - `PRESENT_MANUAL`
 - `ABSENT`
 
-Correction requests and their `PENDING_CORRECTION` presentation are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+Regularization request states are `PENDING`, `APPROVED`, `REJECTED`, and `CLOSED`. They are presented with `REGULARIZATION_PENDING` ("Regularization pending") and `REGULARIZED` ("Regularized") entries in `attendanceStatusPresentation`; they are not attendance states.
 
 Verification reasons are:
 
@@ -298,11 +299,11 @@ Verification reasons are:
 | `rateLimitBuckets` | SHA-256 key of route, caller, and minute window; hit count; TTL `expiresAt` |
 | `emailOutbox` | Institution, invite or application reference, encrypted payload, status, attempts, next attempt, lease, provider message ID, TTL `expiresAt` |
 
-The schema has 17 collections. It intentionally does not provision correction requests, idempotency receipts, `schemaMigrations`, notification jobs, export jobs, monitoring events, or application-log collections; these are introduced only with their owning flows.
+The schema has 18 collections. It intentionally does not provision idempotency receipts, `schemaMigrations`, notification jobs, export jobs, monitoring events, or application-log collections; these are introduced only with their owning flows.
 
 ### 6.3 Indexes
 
-The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 42 managed indexes; the most important are:
+The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 46 managed indexes; the most important are:
 
 - Unique `users.firebaseUid`.
 - Unique normalized `users.email`.
@@ -322,13 +323,14 @@ The index setup script (`npm run db:schema`) is idempotent and runs during deplo
 - Unique `rateLimitBuckets.key` and unique `emailOutbox.providerMessageId` when present.
 - Unique `(institutionId, sessionId, studentId)` on `attendanceRecords`.
 - Compound `(institutionId, sessionId, status)` for roster reads.
+- Partial unique `(institutionId, recordId)` on `PENDING` regularization requests and unique `(institutionId, recordId, attempt)`; compound `(institutionId, teacherId, status, createdAt desc)` for the teacher queue and `(institutionId, studentId, createdAt desc)` for student history.
 - Compound `(institutionId, programId, batchId, termId, classId, openedAt desc)` for exact-class session history.
 - Compound `(institutionId, resourceType, resourceId, createdAt desc)` on `auditEvents`.
 - TTL indexes with `expireAfterSeconds: 0` on `locationEvidence.expiresAt`, `rateLimitBuckets.expiresAt`, and `emailOutbox.expiresAt`.
 
 ### 6.4 Collection validation
 
-All 17 active collections use strict MongoDB `$jsonSchema` validators with `validationAction = error`. They enforce declared fields, required identifiers, embedded domain/class shapes, known enum values, BSON date types, and the versioned AES-256-GCM location envelope. Validation failures are application errors and are never silently bypassed. Cross-collection parent relationships remain application-validated because MongoDB JSON Schema does not provide foreign keys.
+All 18 active collections use strict MongoDB `$jsonSchema` validators with `validationAction = error`. They enforce declared fields, required identifiers, embedded domain/class shapes, known enum values, BSON date types, and the versioned AES-256-GCM location envelope. Validation failures are application errors and are never silently bypassed. Cross-collection parent relationships remain application-validated because MongoDB JSON Schema does not provide foreign keys.
 
 ## 7. Attendance protocol
 
@@ -405,13 +407,16 @@ The unique roster index and conditional update from `NOT_MARKED` allow only one 
 - It runs when the teacher selects **Close attendance**; from the protected `GET /api/v1/cron/finalize-sessions` job (bearer `CRON_SECRET`, up to 100 due sessions per call, returns `hasMore`), called every minute by the scheduler; and lazily on authorized reads (session `GET`, exports, and session start).
 - Check-ins always compare server time directly with `closesAt`, so an expired session cannot accept attendance even if it has not yet been finalized.
 
-### 7.7 Review and corrections
+### 7.7 Review and regularization
 
 - `PATCH /api/v1/attendance-records/{id}` lets the session-owning teacher (until seven days after close) or an institution administrator change a record to `PRESENT_MANUAL` or `ABSENT` with a free-text reason of 2–200 characters.
 - The update is conditional on the record's `updatedAt` as read by the server (optimistic concurrency), so a concurrent change is not silently overwritten.
 - Administrator changes require a sign-in within the last 30 minutes.
-- The attendance update and audit event commit in one MongoDB transaction.
-- Student correction requests and `PENDING_CORRECTION` are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+- The attendance update and audit event commit in one MongoDB transaction. The same transaction sets any `PENDING` regularization request for the record to `CLOSED` (decision note "Closed by a direct attendance review.") and removes `regularizedAt` from the record.
+- Students request regularization with `POST /api/v1/regularization-requests`. `canRequestRegularization` (`lib/domain/regularization.ts`) allows it only when the record is `ABSENT`, the session is `CLOSED`, the session `termId` equals the student's current membership `studentProfile.termId`, no request for the record is `PENDING` or `APPROVED`, and fewer than two attempts exist (`REJECTED` and `CLOSED` requests each use an attempt). There is no day limit. Creation writes a `REGULARIZATION_REQUESTED` audit event.
+- Only the session's teacher (`request.teacherId = session.teacherId`) with an approved teacher membership decides, through `PATCH /api/v1/regularization-requests/{id}`; the seven-day review limit does not apply. Approval runs in one transaction: the request becomes `APPROVED` with `decidedBy`, `decidedAt`, and `decisionNote`; the record, only if still `ABSENT`, becomes `PRESENT_MANUAL` with reason `Regularized: <student reason>` (at most 200 characters), `reviewedBy`, `reviewedAt`, and `regularizedAt`; audit events `REGULARIZATION_APPROVED` and `ATTENDANCE_RECORD_UPDATED` are written. Rejection sets the request to `REJECTED`, leaves the record unchanged, and writes `REGULARIZATION_REJECTED`.
+- Percentages need no special handling because `PRESENT_MANUAL` already counts as present.
+- Administrator decisions on regularization requests, student withdrawal, and email notifications are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
 
 ## 8. HTTP API
 
@@ -499,8 +504,11 @@ Current MVP endpoints:
 - `GET /check-ins?code=...` — preview an eligible open session.
 - `POST /check-ins` — submit a student check-in.
 - `PATCH /attendance-records/{recordId}` — manually review a record.
+- `GET /regularization-requests` — the calling teacher's pending regularization count, `{ "pending": n }`.
+- `POST /regularization-requests` — a student requests regularization, body `{ recordId, reason }` (reason 10–500 characters); returns `201 { id, attempt, status: "PENDING" }` or `409` with a message when the record is ineligible.
+- `PATCH /regularization-requests/{requestId}` — the session's teacher decides, body `{ decision: "approve" | "reject", note? }` (note 2–200 characters, required for reject); returns `403` for other teachers, `404` for unknown or other-college requests, and `409` if already decided or the record is no longer `ABSENT`.
 
-Manual mode uses `POST /sessions` with `location: null` and a `manualReason`. Rotating-code, correction-request, and paginated roster endpoints are Planned.
+Manual mode uses `POST /sessions` with `location: null` and a `manualReason`. Rotating-code and paginated roster endpoints are Planned. The session `GET` roster includes a `regularized` flag per row.
 
 Session start request:
 
@@ -558,7 +566,8 @@ Implemented limits are per caller per route per minute, stored in `rateLimitBuck
 | Invite resend, roster import, catalog import, batch advance, institution application | 5 per minute |
 | Export downloads | 10 per minute |
 | Attendance record review | 120 per minute |
-| Rotating-code validation and correction creation | Planned with those features |
+| Regularization request creation | 10 per minute |
+| Rotating-code validation | Planned with that feature |
 
 ## 9. Reporting and exports
 
@@ -694,6 +703,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Server-time window enforcement.
 - Percentage calculation for normal, all-unverified, and no-resolved cases.
 - Seven-day teacher review boundary.
+- Regularization eligibility, attempt limit, and regularized-reason formatting.
 - Attendance-state transition rejection.
 - Institution scope derivation.
 
@@ -705,7 +715,8 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Session start creates the session and complete roster atomically.
 - Concurrent duplicate check-ins accept exactly one result.
 - Lazy finalization closes the session and marks remaining students absent once.
-- Review always creates an audit event (correction requests are Planned).
+- Review always creates an audit event.
+- Regularization: a request and approval mark the record present with audit events; one resubmission after a rejection, then refusal; concurrent submissions create one request; other students, teachers, and colleges are refused; a direct record review closes the pending request; approval is refused when the record changed after the request; only current-semester sessions are eligible.
 - Invalid codes create no database mutation.
 - TTL configuration targets only raw location evidence.
 - MongoDB collection validators reject invalid enum and identity shapes.
@@ -731,9 +742,10 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 7. Invalid and expired codes create no records.
 8. Lazy finalization marks non-submitters absent.
 9. Teacher resolves an unverified record within seven days of close.
-10. Administrator changes an older record (student correction requests are Planned).
-11. Each authorized staff persona applies report filters and downloads matching CSV, XLSX, and PDF reports.
-12. Other roles and institutions cannot access those reports.
+10. Administrator changes an older record.
+11. Student requests regularization of an absent session and the session's teacher approves it; after a rejection the student requests again once.
+12. Each authorized staff persona applies report filters and downloads matching CSV, XLSX, and PDF reports.
+13. Other roles and institutions cannot access those reports.
 
 ### 12.5 Accessibility and browser tests
 
@@ -765,7 +777,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 70 tests in 16 files, including 13 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 84 tests in 17 files, including 20 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 
@@ -797,7 +809,7 @@ Implementation is complete when:
 - Server session cookies and every protected endpoint are verified through Firebase Admin.
 - MongoDB is never accessed directly from a browser.
 - Every tenant query and mutation is institution-scoped and covered by isolation tests.
-- Session start, check-in, close, and review are atomic and idempotent where required (correction requests are Planned).
+- Session start, check-in, close, review, and regularization decisions are atomic and idempotent where required.
 - The 30-metre distance and accuracy rules are implemented and tested.
 - Server time controls code and attendance-window validity.
 - Five-second polling keeps the teacher roster current without realtime infrastructure.

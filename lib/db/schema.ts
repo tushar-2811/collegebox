@@ -222,6 +222,25 @@ export const collectionValidators: Record<CollectionName, Document> = {
       checkedInAt: date,
       reviewedBy: objectId,
       reviewedAt: date,
+      regularizedAt: date,
+      ...timestamps,
+    },
+  ),
+  regularizationRequests: objectSchema(
+    ["institutionId", "recordId", "sessionId", "studentId", "teacherId", "termId", "attempt", "reason", "status", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      recordId: objectId,
+      sessionId: objectId,
+      studentId: objectId,
+      teacherId: objectId,
+      termId: objectId,
+      attempt: { bsonType: ["int", "long", "double"], minimum: 1, maximum: 2 },
+      reason: string,
+      status: { enum: ["PENDING", "APPROVED", "REJECTED", "CLOSED"] },
+      decidedBy: objectId,
+      decidedAt: date,
+      decisionNote: nullableString,
       ...timestamps,
     },
   ),
@@ -303,6 +322,10 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "locationEvidence", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
   { collection: "locationEvidence", key: { institutionId: 1, sessionId: 1 } },
   { collection: "auditEvents", key: { institutionId: 1, resourceType: 1, resourceId: 1, createdAt: -1 } },
+  { collection: "regularizationRequests", key: { institutionId: 1, recordId: 1 }, options: { unique: true, partialFilterExpression: { status: "PENDING" } } },
+  { collection: "regularizationRequests", key: { institutionId: 1, recordId: 1, attempt: 1 }, options: { unique: true } },
+  { collection: "regularizationRequests", key: { institutionId: 1, teacherId: 1, status: 1, createdAt: -1 } },
+  { collection: "regularizationRequests", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
 ];
 
 export const obsoleteIndexes: Partial<Record<CollectionName, string[]>> = {

@@ -4,8 +4,9 @@ import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
 import { ObjectId } from "mongodb";
 import type { AppUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
-import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument } from "@/lib/db/models";
+import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument, type RegularizationRequestDocument } from "@/lib/db/models";
 import { institutionDayBoundary } from "@/lib/domain/reports";
+import { canRequestRegularization, type RegularizationState } from "@/lib/domain/regularization";
 import type { AttendanceStatus } from "@/lib/domain/types";
 
 export function initialsFor(name: string) {
@@ -78,6 +79,9 @@ export type LiveAttendanceRow = {
   status: AttendanceStatus;
   time: string;
   verificationReason: string | null;
+  regularized: boolean;
+  regularization: { status: RegularizationState; attempt: number; decisionNote: string | null } | null;
+  canRequestRegularization: boolean;
 };
 
 export async function getStudentAttendance(user: AppUser, page = 1) {
@@ -87,8 +91,12 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
   const userId = new ObjectId(user.id);
   const institutionId = new ObjectId(user.activeInstitutionId);
   const data = collections(database);
-  const institution = await data.institutions.findOne({ _id: institutionId });
+  const [institution, membership] = await Promise.all([
+    data.institutions.findOne({ _id: institutionId }),
+    data.memberships.findOne({ institutionId, userId, role: "student", status: "APPROVED" }, { projection: { "studentProfile.termId": 1 } }),
+  ]);
   const timezone = institution?.timezone ?? "Asia/Kolkata";
+  const currentTermId = membership?.studentProfile?.termId?.toString() ?? null;
   const sums = {
     total: { $sum: 1 },
     present: { $sum: { $cond: [{ $in: ["$status", ["PRESENT_VERIFIED", "PRESENT_MANUAL"]] }, 1, 0] } },
@@ -97,7 +105,7 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
   };
   type Counts = { total: number; present: number; absent: number; unverified: number };
   type ClassGroup = Counts & { _id: { termId: ObjectId; classId: ObjectId; batchId: ObjectId }; code: string; name: string; programName: string; termName: string };
-  type JoinedRecord = AttendanceRecordDocument & { _id: ObjectId; session?: AttendanceSessionDocument };
+  type JoinedRecord = AttendanceRecordDocument & { _id: ObjectId; session?: AttendanceSessionDocument; requests: Pick<RegularizationRequestDocument, "attempt" | "status" | "decisionNote">[] };
   const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; rows: JoinedRecord[] }>([
     { $match: { institutionId, studentId: userId } },
     { $lookup: { from: "attendanceSessions", let: { sessionId: "$sessionId" }, pipeline: [{ $match: { institutionId, $expr: { $eq: ["$_id", "$$sessionId"] } } }], as: "session" } },
@@ -105,7 +113,10 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
     { $facet: {
       summary: [{ $group: { _id: null, ...sums } }],
       classes: [{ $match: { "session.classId": { $exists: true } } }, { $group: { _id: { termId: "$session.termId", classId: "$session.classId", batchId: "$session.batchId" }, ...sums, code: { $first: "$session.classCode" }, name: { $first: "$session.className" }, programName: { $first: "$session.programName" }, termName: { $first: "$session.termName" } } }],
-      rows: [{ $sort: { "session.openedAt": -1, _id: -1 } }, { $skip: (Math.max(1, page) - 1) * 50 }, { $limit: 50 }],
+      rows: [
+        { $sort: { "session.openedAt": -1, _id: -1 } }, { $skip: (Math.max(1, page) - 1) * 50 }, { $limit: 50 },
+        { $lookup: { from: "regularizationRequests", let: { recordId: "$_id" }, pipeline: [{ $match: { institutionId, studentId: userId, $expr: { $eq: ["$recordId", "$$recordId"] } } }, { $sort: { attempt: 1 } }, { $project: { _id: 0, attempt: 1, status: 1, decisionNote: 1 } }], as: "requests" } },
+      ],
     } },
   ], { allowDiskUse: true, maxTimeMS: 30_000 }).toArray();
   const result = results[0];
@@ -114,6 +125,7 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
   const rows: LiveAttendanceRow[] = records.map((record) => {
     const session = record.session;
     const timestamp = session?.openedAt ?? record.createdAt;
+    const latest = record.requests.at(-1);
     return {
       id: record._id.toString(),
       date: timestamp.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: timezone }),
@@ -124,6 +136,9 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
       status: record.status as AttendanceStatus,
       time: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone }) : "—",
       verificationReason: typeof record.reason === "string" ? record.reason : null,
+      regularized: record.regularizedAt instanceof Date,
+      regularization: latest ? { status: latest.status, attempt: latest.attempt, decisionNote: latest.decisionNote ?? null } : null,
+      canRequestRegularization: Boolean(session) && canRequestRegularization({ recordStatus: record.status, sessionState: session!.state, sessionTermId: session!.termId.toString(), currentTermId, previous: record.requests }).ok,
     };
   });
 

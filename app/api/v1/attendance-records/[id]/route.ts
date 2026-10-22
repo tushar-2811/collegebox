@@ -30,10 +30,16 @@ async function reviewRecord(request: Request, { params }: { params: Promise<{ id
     const transactionData = collections(transactionDatabase);
     const updated = await transactionData.attendanceRecords.findOneAndUpdate(
       { _id: recordId, institutionId, updatedAt: record.updatedAt },
-      { $set: { status: parsed.data.status, reason: parsed.data.reason, reviewedBy: new ObjectId(user.id), reviewedAt: now, updatedAt: now } },
+      { $set: { status: parsed.data.status, reason: parsed.data.reason, reviewedBy: new ObjectId(user.id), reviewedAt: now, updatedAt: now }, $unset: { regularizedAt: "" } },
       { session: transaction, returnDocument: "after" },
     );
     if (!updated) return false;
+    // A direct review supersedes any open regularization request for this record.
+    await transactionData.regularizationRequests.updateMany(
+      { institutionId, recordId, status: "PENDING" },
+      { $set: { status: "CLOSED", decidedBy: new ObjectId(user.id), decidedAt: now, decisionNote: "Closed by a direct attendance review.", updatedAt: now } },
+      { session: transaction },
+    );
     await transactionData.auditEvents.insertOne(
       { institutionId, actorId: new ObjectId(user.id), action: "ATTENDANCE_RECORD_UPDATED", resourceType: "attendanceRecord", resourceId: recordId, before: { status: record.status, reason: record.reason ?? null }, after: parsed.data, createdAt: now },
       { session: transaction },
