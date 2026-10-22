@@ -76,6 +76,7 @@ export type LiveAttendanceRow = {
   termName: string;
   className: string;
   classCode: string;
+  subjectName: string | null;
   status: AttendanceStatus;
   time: string;
   verificationReason: string | null;
@@ -104,7 +105,7 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
     unverified: { $sum: { $cond: [{ $eq: ["$status", "PRESENT_UNVERIFIED"] }, 1, 0] } },
   };
   type Counts = { total: number; present: number; absent: number; unverified: number };
-  type ClassGroup = Counts & { _id: { termId: ObjectId; classId: ObjectId; batchId: ObjectId }; code: string; name: string; programName: string; termName: string };
+  type ClassGroup = Counts & { _id: { termId: ObjectId; classId: ObjectId; batchId: ObjectId; subjectId?: ObjectId | null }; code: string; name: string; subjectName?: string | null; programName: string; termName: string };
   type JoinedRecord = AttendanceRecordDocument & { _id: ObjectId; session?: AttendanceSessionDocument; requests: Pick<RegularizationRequestDocument, "attempt" | "status" | "decisionNote">[] };
   const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; rows: JoinedRecord[] }>([
     { $match: { institutionId, studentId: userId } },
@@ -112,7 +113,7 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
     { $unwind: { path: "$session", preserveNullAndEmptyArrays: true } },
     { $facet: {
       summary: [{ $group: { _id: null, ...sums } }],
-      classes: [{ $match: { "session.classId": { $exists: true } } }, { $group: { _id: { termId: "$session.termId", classId: "$session.classId", batchId: "$session.batchId" }, ...sums, code: { $first: "$session.classCode" }, name: { $first: "$session.className" }, programName: { $first: "$session.programName" }, termName: { $first: "$session.termName" } } }],
+      classes: [{ $match: { "session.classId": { $exists: true } } }, { $group: { _id: { termId: "$session.termId", classId: "$session.classId", batchId: "$session.batchId", subjectId: "$session.subjectId" }, ...sums, code: { $first: "$session.classCode" }, name: { $first: "$session.className" }, subjectName: { $first: "$session.subjectName" }, programName: { $first: "$session.programName" }, termName: { $first: "$session.termName" } } }],
       rows: [
         { $sort: { "session.openedAt": -1, _id: -1 } }, { $skip: (Math.max(1, page) - 1) * 50 }, { $limit: 50 },
         { $lookup: { from: "regularizationRequests", let: { recordId: "$_id" }, pipeline: [{ $match: { institutionId, studentId: userId, $expr: { $eq: ["$recordId", "$$recordId"] } } }, { $sort: { attempt: 1 } }, { $project: { _id: 0, attempt: 1, status: 1, decisionNote: 1 } }], as: "requests" } },
@@ -133,6 +134,7 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
       termName: String(session?.termName ?? "Semester"),
       className: String(session?.className ?? "Class"),
       classCode: String(session?.classCode ?? ""),
+      subjectName: session?.subjectName ?? null,
       status: record.status as AttendanceStatus,
       time: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone }) : "—",
       verificationReason: typeof record.reason === "string" ? record.reason : null,
@@ -146,7 +148,7 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
   const resolved = present + absent;
   const overall = resolved === 0 ? null : (present / resolved) * 100;
 
-  const classes = (result?.classes ?? []).map((group) => ({ id: [group._id.termId, group._id.classId, group._id.batchId].join(":"), code: group.code, name: group.name, detail: [group.programName, group.termName].join(" · "), present: group.present, absent: group.absent, unverified: group.unverified }));
+  const classes = (result?.classes ?? []).map((group) => ({ id: [group._id.termId, group._id.classId, group._id.batchId, group._id.subjectId ?? "none"].join(":"), code: group.code, name: group.subjectName ?? group.name, detail: [group.subjectName ? group.name : null, group.programName, group.termName].filter(Boolean).join(" · "), present: group.present, absent: group.absent, unverified: group.unverified }));
   return { rows, total, present, absent, unverified, overall, classes };
 }
 
@@ -189,6 +191,20 @@ export type TeacherClassOption = {
   className: string;
   classCode: string;
 };
+
+export type SubjectOption = { id: string; name: string; code: string };
+
+// Active subjects grouped by program; teachers choose one when starting a session.
+export async function getProgramSubjects(user: AppUser): Promise<Record<string, SubjectOption[]>> {
+  if (!user.activeInstitutionId) return {};
+  const subjects = await collections(await getDatabase()).subjects
+    .find({ institutionId: new ObjectId(user.activeInstitutionId), status: "ACTIVE" }, { projection: { programId: 1, name: 1, code: 1 } })
+    .sort({ name: 1 })
+    .toArray();
+  const byProgram: Record<string, SubjectOption[]> = {};
+  for (const subject of subjects) (byProgram[subject.programId.toString()] ??= []).push({ id: subject._id.toString(), name: subject.name, code: subject.code });
+  return byProgram;
+}
 
 export async function getTeacherClassOptions(user: AppUser): Promise<TeacherClassOption[]> {
   const database = await getDatabase();

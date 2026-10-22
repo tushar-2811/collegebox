@@ -9,6 +9,7 @@ export type AttendanceExportFilters = {
   batchId?: string;
   termId?: string;
   classId?: string;
+  subjectId?: string;
   from?: string;
   to?: string;
   status?: (typeof exportAttendanceStatuses)[number];
@@ -21,6 +22,7 @@ export type AttendanceExportOptions = {
   batches: AttendanceExportOption[];
   terms: AttendanceExportOption[];
   classes: AttendanceExportOption[];
+  subjects: AttendanceExportOption[];
 };
 
 const optionalObjectId = z.string().refine(ObjectId.isValid, "Choose a valid report filter.").optional();
@@ -30,6 +32,7 @@ const filterSchema = z.object({
   batchId: optionalObjectId,
   termId: optionalObjectId,
   classId: optionalObjectId,
+  subjectId: optionalObjectId,
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
   status: z.enum(exportAttendanceStatuses).optional(),
@@ -50,6 +53,7 @@ export function parseAttendanceExportFilters(input: URLSearchParams | Record<str
     batchId: get("batchId"),
     termId: get("termId"),
     classId: get("classId"),
+    subjectId: get("subjectId"),
     from: get("from"),
     to: get("to"),
     status: get("status"),

@@ -144,6 +144,22 @@ export function ReportsClient({
                 </select>
               </div>
               <div className="field">
+                <label htmlFor="reportSubject">Subject</label>
+                <select
+                  className="select"
+                  id="reportSubject"
+                  name="subjectId"
+                  defaultValue={filters.subjectId ?? ""}
+                >
+                  <option value="">All subjects</option>
+                  {options.subjects.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
                 <label htmlFor="reportFrom">From date</label>
                 <input
                   className="input"

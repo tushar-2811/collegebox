@@ -47,6 +47,8 @@ const domainId = new ObjectId();
 const classId = new ObjectId();
 const termId = new ObjectId();
 const nextTermId = new ObjectId();
+const subjectId = new ObjectId();
+const foreignProgramSubjectId = new ObjectId();
 const teacherId = new ObjectId();
 const studentId = new ObjectId();
 const pendingId = new ObjectId();
@@ -77,8 +79,8 @@ function decide(id: string, body: unknown, user = actor(teacherId, "teacher")) {
   return requestUsers.run(user, () => decideRegularization(request(`/api/v1/regularization-requests/${id}`, "PATCH", body), { params: Promise.resolve({ id }) }));
 }
 
-async function createSession(key = crypto.randomUUID()) {
-  return startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable" }, key));
+async function createSession(key = crypto.randomUUID(), overrides: Record<string, unknown> = {}) {
+  return startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: subjectId.toString(), durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable", ...overrides }, key));
 }
 
 describe("isolated MongoDB workflows", () => {
@@ -105,6 +107,10 @@ describe("isolated MongoDB workflows", () => {
     await data.academicTerms.insertMany([
       { _id: termId, institutionId, programId, sequenceNumber: 1, name: "Semester 1", normalizedName: "semester 1", status: "ACTIVE", createdAt: now, updatedAt: now },
       { _id: nextTermId, institutionId, programId, sequenceNumber: 2, name: "Semester 2", normalizedName: "semester 2", status: "ACTIVE", createdAt: now, updatedAt: now },
+    ]);
+    await data.subjects.insertMany([
+      { _id: subjectId, institutionId, programId, code: "OS-2212", name: "Operating Systems", status: "ACTIVE", createdAt: now, updatedAt: now },
+      { _id: foreignProgramSubjectId, institutionId, programId: new ObjectId(), code: "MKT-101", name: "Marketing", status: "ACTIVE", createdAt: now, updatedAt: now },
     ]);
     await data.batches.insertOne({ _id: batchId, institutionId, programId, label: "2026-2030", startYear: 2026, endYear: 2030, activeTermId: termId, status: "ACTIVE", createdAt: now, updatedAt: now });
     await data.users.insertMany([teacherId, studentId, pendingId, adminId].map((id) => ({ _id: id, firebaseUid: id.toString(), email: `${id}@test.example`, normalizedEmail: `${id}@test.example`, displayName: "Test User", activeInstitutionId: institutionId, status: "ACTIVE" as const, createdAt: now, updatedAt: now, lastLoginAt: now })));
@@ -188,7 +194,7 @@ describe("isolated MongoDB workflows", () => {
     const teacher = actor(teacherId, "teacher");
     expect(await getAttendanceExportCount(teacher)).toBe(10_001);
     let exported = 0;
-    for await (const row of iterateAttendanceExportRows(teacher)) { expect(row[8]).toBe("ABSENT"); exported += 1; }
+    for await (const row of iterateAttendanceExportRows(teacher)) { expect(row[7]).toBe("Operating Systems (OS-2212)"); expect(row[9]).toBe("ABSENT"); exported += 1; }
     expect(exported).toBe(10_001);
     expect(await getAttendanceExportCount(actor(new ObjectId(), "teacher"))).toBe(0);
     expect(await getAttendanceExportCount(actor(teacherId, "teacher", foreignInstitutionId))).toBe(0);
@@ -381,5 +387,28 @@ describe("isolated MongoDB workflows", () => {
     state.user = actor(adminId, "admin");
     expect((await advanceBatch(request(`/api/v1/batches/${batchId}/advance`, "POST", { termId: nextTermId.toString() }), { params: Promise.resolve({ id: batchId.toString() }) })).status).toBe(200);
     expect((await raise(record._id)).status).toBe(409);
+  });
+
+  it("records the chosen subject on the session and requires one from the same program", async () => {
+    const missing = await startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable" }, crypto.randomUUID()));
+    expect(missing.status).toBe(400);
+    expect((await missing.json()).error).toBe("Choose the subject for this session.");
+    expect((await createSession(crypto.randomUUID(), { subjectId: foreignProgramSubjectId.toString() })).status).toBe(409);
+    const data = collections(state.database!);
+    await data.subjects.updateOne({ _id: subjectId }, { $set: { status: "INACTIVE" } });
+    expect((await createSession()).status).toBe(409);
+    await data.subjects.updateOne({ _id: subjectId }, { $set: { status: "ACTIVE" } });
+    const created = await createSession();
+    expect(created.status).toBe(201);
+    const session = await data.attendanceSessions.findOne({ _id: new ObjectId((await created.json()).id) });
+    expect(session).toMatchObject({ subjectId, subjectName: "Operating Systems", subjectCode: "OS-2212" });
+  });
+
+  it("filters exports by subject", async () => {
+    const session = await (await createSession()).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), actorId: teacherId });
+    const teacher = actor(teacherId, "teacher");
+    expect(await getAttendanceExportCount(teacher, { subjectId: subjectId.toString() })).toBe(1);
+    expect(await getAttendanceExportCount(teacher, { subjectId: foreignProgramSubjectId.toString() })).toBe(0);
   });
 });

@@ -19,6 +19,12 @@ function validCoordinates(location: GeoPoint) {
 
 const EARTH_RADIUS_METRES = 6_371_000;
 
+// A student within this distance of the teacher is verified present...
+export const PROXIMITY_THRESHOLD_METRES = 30;
+// ...as long as both GPS readings report an accuracy at or better than this.
+// Indoor phone readings are commonly 20–50 m, so a stricter limit sends nearby students to review.
+export const LOCATION_ACCURACY_LIMIT_METRES = 50;
+
 function toRadians(value: number) {
   return (value * Math.PI) / 180;
 }
@@ -65,7 +71,7 @@ export function classifyCheckIn({
 
   const distanceMetres = distanceInMetres(teacherLocation, studentLocation);
 
-  if (teacherLocation.accuracyMetres > 30) {
+  if (teacherLocation.accuracyMetres > LOCATION_ACCURACY_LIMIT_METRES) {
     return {
       status: "PRESENT_UNVERIFIED",
       reason: "TEACHER_ACCURACY_LOW",
@@ -73,7 +79,7 @@ export function classifyCheckIn({
     };
   }
 
-  if (studentLocation.accuracyMetres > 30) {
+  if (studentLocation.accuracyMetres > LOCATION_ACCURACY_LIMIT_METRES) {
     return {
       status: "PRESENT_UNVERIFIED",
       reason: "STUDENT_ACCURACY_LOW",
@@ -81,7 +87,7 @@ export function classifyCheckIn({
     };
   }
 
-  if (distanceMetres > 30) {
+  if (distanceMetres > PROXIMITY_THRESHOLD_METRES) {
     return {
       status: "PRESENT_UNVERIFIED",
       reason: "OUTSIDE_THRESHOLD",

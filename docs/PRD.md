@@ -1,6 +1,6 @@
 # CollegeBox.com Product Requirements Document
 
-> Status (22 October 2026): this document describes the product as built, including student attendance regularization requests (§7.7). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
+> Status (23 October 2026): this document describes the product as built, including student attendance regularization requests (§7.7), a required subject on every attendance session, and indoor-tolerant location verification (§8.1). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -10,13 +10,13 @@
 | Market | India-first, multi-college |
 | Business model | Free product for MVP |
 | Related documents | [TRD](./TRD.md) · [Design consistency guide](./DESIGN.md) |
-| Last updated | 22 October 2026 |
+| Last updated | 23 October 2026 |
 
 ## 1. Executive summary
 
-CollegeBox is a mobile-first web application that replaces manual classroom roll calls and spreadsheet-based attendance reporting. An approved teacher selects an active program, batch, semester, and exact class in their college and opens a short attendance session. Approved students from that exact class check in from their phones using the session's six-digit classroom code (typed, or opened from the QR code with the phone camera) and their current location. CollegeBox evaluates their proximity to the teacher, records the result, and sends uncertain submissions to the teacher for review.
+CollegeBox is a mobile-first web application that replaces manual classroom roll calls and spreadsheet-based attendance reporting. An approved teacher selects an active program, batch, semester, exact class, and the subject being taught in their college and opens a short attendance session. Approved students from that exact class check in from their phones using the session's six-digit classroom code (typed, or opened from the QR code with the phone camera) and their current location. CollegeBox evaluates their proximity to the teacher, records the result, and sends uncertain submissions to the teacher for review.
 
-Students receive transparent class- and semester-wise attendance dashboards. Teachers and college administrators receive controlled reporting and one-click CSV, Excel, and PDF exports. Individual attendance and location data are private and role-based; they are not publicly accessible.
+Students receive transparent subject- and semester-wise attendance dashboards. Teachers and college administrators receive controlled reporting and one-click CSV, Excel, and PDF exports. Individual attendance and location data are private and role-based; they are not publicly accessible.
 
 ## 2. Problem statement
 
@@ -63,10 +63,11 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - Administrator roster import (CSV) that issues exact-email student invitations for a fixed program, batch, domain, and class.
 - One-time administrator and exact-email staff invitations with direct catalog-based class attendance.
 - Academic terms, programs, duration-based batches, embedded domains/classes, and subjects, imported as a catalog, plus semester advancement.
+- A required subject, chosen from the program's active subjects, on every attendance session.
 - Time-limited attendance sessions.
 - One fixed six-digit classroom code per session, also shown as a QR code that opens the check-in page. Rotating codes and an in-app QR scanner are Planned.
 - Teacher and student location capture.
-- 30-metre proximity evaluation with an unverified fallback.
+- 30-metre proximity evaluation (with a 50-metre location-accuracy limit) and an unverified fallback.
 - Manual attendance and exception review.
 - Student, teacher, and administrator dashboards.
 - CSV, Excel, and PDF exports.
@@ -104,7 +105,7 @@ A student can:
 
 A teacher can:
 
-- Start attendance for any active program, batch, active semester, and class in their college.
+- Start attendance for any active program, batch, active semester, and class in their college, for one of that program's active subjects.
 - Start and close attendance sessions.
 - View a live session roster.
 - Review unverified check-ins.
@@ -146,7 +147,7 @@ CollegeBox uses the following hierarchy:
 
 `Institution -> Program -> Domains -> Classes`, with program-owned semesters, duration-based batches, and subjects.
 
-Each program defines its duration in years, complete semester sequence, domain list, the classes available under each domain, and its subject catalog. A subject has a name and code—for example, `Operating Systems (OS-2212)`—and belongs to the program rather than a domain, but subjects are not part of the MVP class-attendance session. A batch derives its end year as `startYear + program.durationYears` and points to exactly one current semester.
+Each program defines its duration in years, complete semester sequence, domain list, the classes available under each domain, and its subject catalog. A subject has a name and code—for example, `Operating Systems (OS-2212)`—and belongs to the program rather than a domain, semester, or class. Every attendance session records the one active program subject the teacher chose, so attendance is reported per subject as well as per class. A batch derives its end year as `startYear + program.durationYears` and points to exactly one current semester.
 
 ### 6.2 Account and membership rules
 
@@ -209,13 +210,14 @@ The institution provides its academic catalog as a nested setup payload containi
 2. CollegeBox shows active programs from the teacher's college.
 3. Today's date and the institution timezone are selected automatically.
 4. The teacher selects a program, active batch, the batch's active semester, and an exact class; the class's domain is derived automatically.
-5. The teacher chooses an attendance window between one and 15 minutes; the default is five minutes.
-6. CollegeBox requests the teacher's current location and displays its accuracy.
-7. The teacher starts the session. A retried start returns the same session, and a teacher cannot have two open sessions for the same class.
-8. CollegeBox snapshots the currently approved class roster.
-9. CollegeBox displays the session's fixed six-digit code and a QR code that opens the check-in page with the code filled in. Rotating codes are Planned.
-10. The live roster updates as students submit check-ins.
-11. The teacher closes the session early or it closes automatically when the window ends.
+5. The teacher chooses the subject from the program's active subjects. There is no default; a program without active subjects shows "This program has no active subjects yet. Ask your college administrator to add subjects to the academic catalog." and cannot start a session.
+6. The teacher chooses an attendance window between one and 15 minutes; the default is five minutes.
+7. CollegeBox watches the teacher's location for up to eight seconds, shows live "Improving accuracy · ±X m" progress, and keeps the most accurate reading. If the captured reading is weaker than ±50 m, CollegeBox warns that students cannot be verified and offers **Capture again**; the teacher may still start (check-ins then go to review) or use manual mode.
+8. The teacher starts the session. A retried start returns the same session, and a teacher cannot have two open sessions for the same class.
+9. CollegeBox snapshots the currently approved class roster.
+10. CollegeBox displays the session's fixed six-digit code and a QR code that opens the check-in page with the code filled in. Rotating codes are Planned.
+11. The live session page shows the subject under the class name, and the live roster updates as students submit check-ins.
+12. The teacher closes the session early or it closes automatically when the window ends.
 
 If the teacher's location is unavailable, the teacher may start a manual (degraded) session by giving a reason. The interface identifies the session as manual; student submissions continue with the classroom code but are recorded as unverified and require teacher review.
 
@@ -224,11 +226,11 @@ If the teacher's location is unavailable, the teacher may start a manual (degrad
 1. An approved student opens an eligible active session.
 2. The student selects **Mark attendance**.
 3. The student scans the QR code with the phone camera app or enters the six-digit code. An in-app scanner is Planned.
-4. CollegeBox requests the student's current location.
+4. CollegeBox watches the student's location for up to eight seconds and keeps the most accurate reading.
 5. The student submits the check-in.
 6. CollegeBox validates the account, enrolment, session, code, submission time, and duplicate status.
 7. CollegeBox calculates the distance from the teacher and evaluates location quality.
-8. The student immediately sees **Present — Verified** or **Present — Unverified**.
+8. The student immediately sees **Present — Verified** or **Present — Unverified**, with the session's subject (and class beneath it).
 
 A valid classroom code with denied or unavailable student location creates an unverified submission; the student is offered **Submit for teacher review**. An invalid or expired code does not create an attendance record.
 
@@ -277,7 +279,7 @@ A student who was marked **Absent** in a session they actually attended can ask 
 | Result | Meaning | Reporting treatment |
 | --- | --- | --- |
 | Not marked | Session is still open and no result exists | Not final |
-| Present — Verified | Within 30 metres and both locations meet accuracy requirements | Present |
+| Present — Verified | Within 30 metres, and both teacher and student location accuracy are 50 metres or better | Present |
 | Present — Unverified | Proximity or location quality could not be confirmed | Excluded until resolved |
 | Present — Manually Verified | Authorized teacher or administrator confirmed presence | Present |
 | Absent | No submission at close, or an unverified claim was rejected | Absent |
@@ -306,10 +308,10 @@ A student who was marked **Absent** in a session they actually attended can ask 
 ### 9.1 Student dashboard
 
 - Semester selector.
-- Overall and class-wise attendance percentages.
+- Overall and subject-wise attendance percentages (grouped by term, class, batch, and subject).
 - Present, absent, and unverified counts.
 - Attendance trend over time (Planned beyond the current metric card).
-- Session-level history with status and timestamp.
+- Session-level history with status and timestamp; each row is titled by subject, with class, program, and semester below.
 - Regularization request status (pending, declined with the teacher's note, or regularized) on history rows.
 - Personal CSV export from the history page (Excel and PDF are available from the export API).
 
@@ -318,18 +320,19 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - Active college programs, batches, semesters, and classes.
 - Start-attendance action.
 - Active session and live roster.
+- Session lists that show "Subject · Class".
 - Unverified submission queue.
-- Regularization request queue (**Requests**, with a pending-count badge in navigation and a waiting-requests banner on the dashboard).
+- Regularization request queue showing each session's subject (**Requests**, with a pending-count badge in navigation and a waiting-requests banner on the dashboard).
 - Per-session summary download.
 - Historical sessions and attendance summaries.
-- Filters for program, batch, term, class, date range, status, and student.
+- Filters for program, batch, term, class, subject, date range, status, and student.
 - CSV, Excel, and PDF exports for sessions conducted by the teacher.
 
 ### 9.3 College administrator dashboard
 
 - Institution and academic configuration.
 - Teacher invitations, roles, and academic-catalog configuration.
-- Attendance summaries by term, program, batch, domain, class, teacher, and student.
+- Attendance summaries by term, program, batch, domain, class, subject, teacher, and student.
 - Pending student approvals, roster import, and semester advancement.
 - Unresolved exception counts; regularization request counts and an administrator request queue are Planned.
 - Audit-log access (Planned).
@@ -341,7 +344,7 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - Teachers export only sessions they conducted.
 - College administrators export only their institution's records.
 - Precise coordinates are never included.
-- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Summary files give per-student sessions, present, absent, unresolved, and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
+- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Detailed files include a **Subject** column ("Name (CODE)") after **Class**. Summary files are grouped per student per subject and give subject, sessions, present, absent, unresolved, and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
 - PDF output provides a printable summary; CSV and Excel provide row-level data.
 - Export files are generated only after authorization and downloaded directly; CollegeBox does not create public sharing links.
 
@@ -413,8 +416,8 @@ The MVP is ready for launch when all of the following are demonstrated:
 
 - CollegeBox platform operators approve institutions; approved college administrators manage their own academic structure and users.
 - Students self-enrol and wait for college-administrator approval, or are invited from an administrator roster import; staff join only through invitations.
-- Attendance is tracked by program, batch, class, and academic term.
-- The proximity threshold is fixed at 30 metres for the MVP.
+- Attendance is tracked by program, batch, class, subject, and academic term.
+- The proximity threshold is fixed at 30 metres and the location-accuracy limit at 50 metres for the MVP, because indoor phone and laptop readings are commonly accurate to only 20–50 metres.
 - The attendance window is configurable from one to 15 minutes and defaults to five minutes.
 - The product is free; monetisation is not part of this release.
 - Date of birth is required and gender is optional.

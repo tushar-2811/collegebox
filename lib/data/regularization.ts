@@ -16,6 +16,7 @@ export type TeacherRegularizationRow = {
   rollNumber: string;
   className: string;
   classCode: string;
+  subjectName: string | null;
   programName: string;
   batchLabel: string;
   sessionDate: string;
@@ -73,6 +74,7 @@ export async function getTeacherRegularizationRequests(user: AppUser, { decidedL
     rollNumber: request.record?.rollNumber ?? request.profile?.rollNumber ?? "",
     className: request.session?.className ?? "Class",
     classCode: request.session?.classCode ?? "",
+    subjectName: request.session?.subjectName ?? null,
     programName: request.session?.programName ?? "",
     batchLabel: request.session?.batchLabel ?? "",
     sessionDate: request.session ? format(request.session.openedAt, true) : "",

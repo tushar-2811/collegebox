@@ -44,7 +44,7 @@ export default async function TeacherRequestsPage() {
               <div className="record-row" key={request.id}>
                 <div>
                   <div className="record-title">{request.studentName}{request.rollNumber ? ` · ${request.rollNumber}` : ""}</div>
-                  <div className="record-subtitle">{[request.className, request.classCode, `Session ${request.sessionDate}`].filter(Boolean).join(" · ")}</div>
+                  <div className="record-subtitle">{[request.subjectName, request.className, `Session ${request.sessionDate}`].filter(Boolean).join(" · ")}</div>
                   {request.decisionNote ? <p className="record-note">Note: {request.decisionNote}</p> : null}
                 </div>
                 <div className="record-subtitle">{request.decidedAt}</div>

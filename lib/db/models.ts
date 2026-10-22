@@ -218,6 +218,10 @@ export type AttendanceSessionDocument = {
   classId: ObjectId;
   className: string;
   classCode: string;
+  // Required for new sessions; absent on sessions created before subjects were recorded.
+  subjectId?: ObjectId;
+  subjectName?: string;
+  subjectCode?: string;
   teacherId: ObjectId;
   teacherName: string;
   teacherLocationEvidenceId: ObjectId | null;

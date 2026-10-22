@@ -114,7 +114,7 @@ export default async function TeacherDashboard() {
                 <div className="record-row" key={session._id.toString()}>
                   <div>
                     <div className="record-title">
-                      {String(session.className ?? "Class")}
+                      {[session.subjectName, session.className ?? "Class"].filter(Boolean).join(" · ")}
                     </div>
                     <div className="record-subtitle">
                       {[

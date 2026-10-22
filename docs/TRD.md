@@ -1,6 +1,6 @@
 # CollegeBox.com Technical Requirements Document
 
-> Status (22 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 46 managed indexes, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, and teacher-decided student regularization requests. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
+> Status (23 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 47 managed indexes, a required subject on every new attendance session, best-of-several-readings location capture with a 50 m accuracy limit, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, and teacher-decided student regularization requests. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -10,7 +10,7 @@
 | Revision | 0.5 — staff invitations and filtered exports |
 | Related documents | [Product Requirements Document](./PRD.md) · [Database architecture](./DATABASE.md) · [Design consistency guide](./DESIGN.md) |
 | Primary data region | AWS `ap-south-1` (Mumbai) |
-| Last updated | 22 October 2026 |
+| Last updated | 23 October 2026 |
 
 ## 1. Purpose
 
@@ -256,14 +256,14 @@ Membership states are `INVITED`, `PENDING`, `APPROVED`, `REJECTED`, and `DEACTIV
 | `academicTerms` | Institution, program, sequence number, name, status |
 | `programs` | Institution, code, name, duration in years, embedded domains with stable-ID class arrays, status |
 | `batches` | Institution, program, label, required start year, required end year, active term ID, status |
-| `subjects` | Institution, program, code, name, status; no domain reference |
+| `subjects` | Institution, program, code, name, status; no domain, semester, or class reference |
 | `studentEnrollments` | Institution, program, term, batch, embedded domain/class IDs, approved student user, status |
 
 #### Attendance
 
 | Collection | Important fields and constraints |
 | --- | --- |
-| `attendanceSessions` | Institution, program/batch/term/domain/class IDs and name snapshots, teacher, six-digit code, state, open/close times, and teacher evidence reference |
+| `attendanceSessions` | Institution, program/batch/term/domain/class IDs and name snapshots, subject snapshots (`subjectId`, `subjectName`, `subjectCode`; optional in the validator so pre-subject sessions stay valid, required by the API for new sessions), teacher, six-digit code, state, open/close times, and teacher evidence reference |
 | `attendanceRecords` | Institution, session, student, enrolment, status, check-in time, distance, verification reason, optional review fields, and optional `regularizedAt` |
 | `regularizationRequests` | Institution, record, session, student, teacher, term, attempt (1–2), reason, status, optional decision actor/time/note; one `PENDING` request per record; unique attempt per record |
 | `locationEvidence` | Institution, session, optional attendance record, actor, evidence type, encrypted coordinates, key version, accuracy, and `expiresAt` |
@@ -305,7 +305,7 @@ The schema has 18 collections. It intentionally does not provision idempotency r
 
 ### 6.3 Indexes
 
-The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 46 managed indexes; the most important are:
+The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 47 managed indexes; the most important are:
 
 - Unique `users.firebaseUid`.
 - Unique normalized `users.email`.
@@ -327,6 +327,7 @@ The index setup script (`npm run db:schema`) is idempotent and runs during deplo
 - Compound `(institutionId, sessionId, status)` for roster reads.
 - Partial unique `(institutionId, recordId)` on `PENDING` regularization requests and unique `(institutionId, recordId, attempt)`; compound `(institutionId, teacherId, status, createdAt desc)` for the teacher queue and `(institutionId, studentId, createdAt desc)` for student history.
 - Compound `(institutionId, programId, batchId, termId, classId, openedAt desc)` for exact-class session history.
+- Compound `(institutionId, subjectId, openedAt desc)` on `attendanceSessions` for subject-filtered reports.
 - Compound `(institutionId, resourceType, resourceId, createdAt desc)` on `auditEvents`.
 - TTL indexes with `expireAfterSeconds: 0` on `locationEvidence.expiresAt`, `rateLimitBuckets.expiresAt`, and `emailOutbox.expiresAt`.
 
@@ -341,11 +342,11 @@ All 18 active collections use strict MongoDB `$jsonSchema` validators with `vali
 The server performs the following inside a MongoDB transaction:
 
 1. Verify the Firebase session and active teacher membership, and require an `Idempotency-Key` header containing a UUID. A replay with the same key returns the already-created session.
-2. Lazily finalize any of the teacher's sessions that are past `closesAt`, then reload the selected program, batch, semester, and class inside the teacher's institution; require the semester to equal the batch's active semester.
+2. Lazily finalize any of the teacher's sessions that are past `closesAt`, then reload the selected program, batch, semester, class, and subject inside the teacher's institution; require the semester to equal the batch's active semester and the subject to be an `ACTIVE` subject of the same program (otherwise `409`). An idempotent replay must match the original program, batch, semester, class, subject, and window.
 3. Validate a window from one to 15 minutes.
 4. Require valid teacher location evidence, or a `manualReason` when location is unavailable (`locationMode = MANUAL`, no teacher evidence).
 5. Generate a random six-digit code (`crypto.randomInt`) that is unique among open sessions.
-6. Insert encrypted teacher evidence (when present) and the `OPEN` session with its `openSlotKey`; the partial unique index rejects a second open session for the same teacher, program, batch, term, and class.
+6. Insert encrypted teacher evidence (when present) and the `OPEN` session, with its `subjectId`, `subjectName`, and `subjectCode` snapshots and its `openSlotKey`; the partial unique index rejects a second open session for the same teacher, program, batch, term, and class.
 7. Snapshot students whose approved membership and approved enrollment both exactly match the program, batch, semester, domain, and class into `attendanceRecords` with `NOT_MARKED`.
 8. Insert an append-only session-start audit event.
 
@@ -353,15 +354,17 @@ The roster snapshot never changes when a student later joins, changes class, or 
 
 ### 7.2 Location capture
 
-The browser Geolocation API is called from HTTPS with:
+Teacher start and student check-in both use `captureBestLocation` (`lib/location/capture.ts`), which calls the browser `navigator.geolocation.watchPosition` from HTTPS with:
 
 - `enableHighAccuracy: true`
-- `timeout: 10000`
 - `maximumAge: 0`
+- An overall limit of 8 seconds (`maxWaitMs: 8000`)
+
+The first fix is often coarse indoors, so the browser keeps the most accurate reading received in that window and stops early once a reading is accurate to 15 metres or better. It fails only if no reading arrives. The teacher start screen shows live "Improving accuracy · ±X m" progress.
 
 The request includes latitude, longitude, reported accuracy in metres, and browser capture time. The server validates latitude/longitude ranges, accuracy up to 100 km, and a `capturedAt` within two minutes of server time, and assigns its own receipt time.
 
-The teacher may retry location capture before starting. If location remains unavailable, the teacher may start a manual session with a reason; every student check-in in that session becomes `PRESENT_UNVERIFIED` with `TEACHER_LOCATION_UNAVAILABLE`. Teacher accuracy greater than 30 metres is retained as evidence and causes student submissions to be classified as unverified. If the student's location fails, the check-in page offers **Submit for teacher review**, which submits a `null` location.
+The teacher may retry location capture before starting. If location remains unavailable, the teacher may start a manual session with a reason; every student check-in in that session becomes `PRESENT_UNVERIFIED` with `TEACHER_LOCATION_UNAVAILABLE`. Teacher accuracy greater than 50 metres is retained as evidence and causes student submissions to be classified as unverified; the start screen warns that students cannot be verified and offers **Capture again**, but the teacher may still start (check-ins then go to review) or use manual mode. If the student's location fails, the check-in page offers **Submit for teacher review**, which submits a `null` location.
 
 ### 7.3 Classroom code
 
@@ -378,14 +381,14 @@ The API calculates distance using the Haversine formula and an Earth radius of `
 ```text
 if teacher location exists
 and student location exists
-and teacher accuracy <= 30 m
-and student accuracy <= 30 m
-and distance <= 30 m
+and teacher accuracy <= 50 m   (LOCATION_ACCURACY_LIMIT_METRES)
+and student accuracy <= 50 m
+and distance <= 30 m           (PROXIMITY_THRESHOLD_METRES)
 then PRESENT_VERIFIED
 else PRESENT_UNVERIFIED
 ```
 
-Exactly 30.0 metres passes the distance and accuracy boundaries. The result is presented as an estimate and not as proof that location spoofing did not occur.
+Exactly 50.0 metres passes the accuracy boundary and exactly 30.0 metres passes the distance boundary. The accuracy limit is wider than the distance threshold because indoor phone and laptop readings are commonly accurate to only 20–50 metres; a stricter 30-metre accuracy limit sent nearby students (for example 4.5 metres apart with a 35-metre teacher reading) to review. The result is presented as an estimate and not as proof that location spoofing did not occur.
 
 ### 7.5 Student check-in
 
@@ -499,7 +502,7 @@ Delete operations will deactivate entities that already have attendance history.
 
 Current MVP endpoints:
 
-- `POST /sessions` — start a teacher session.
+- `POST /sessions` — start a teacher session; `subjectId` is required (`400` "Choose the subject for this session." when missing, `409` when it is not an `ACTIVE` subject of the same program in the same college).
 - `GET /sessions/{sessionId}` — read the authorized session and roster.
 - `PATCH /sessions/{sessionId}` — close the session.
 - `GET /cron/finalize-sessions` — finalize due sessions (bearer `CRON_SECRET`).
@@ -520,6 +523,7 @@ Session start request:
   "batchId": "object-id",
   "termId": "object-id",
   "classId": "object-id",
+  "subjectId": "object-id",
   "durationMinutes": 5,
   "location": {
     "latitude": 28.6139,
@@ -548,11 +552,11 @@ Student check-in request:
 
 ### 8.6 Dashboard and export endpoints
 
-- `GET /api/v1/exports/attendance?format=csv|xlsx|pdf&view=detail|summary&programId=&batchId=&termId=&classId=&sessionId=&from=&to=&status=&student=`
+- `GET /api/v1/exports/attendance?format=csv|xlsx|pdf&view=detail|summary&programId=&batchId=&termId=&classId=&subjectId=&sessionId=&from=&to=&status=&student=`
 
 Dashboards compute their figures in server components through `lib/data/live.ts`; separate `/student|teacher|admin/attendance-summary` endpoints are Planned.
 
-The export route validates every filter and authorizes student, teacher, or institution scope before applying it. CSV and XLSX stream from a MongoDB cursor with no row cap. PDF rejects more than 5,000 rows (`413`) and text in unsupported scripts (`422`); it bundles Noto fonts for Latin, Devanagari, and Simplified Chinese. CSV cells that start with formula characters are neutralized. Dates use the institution timezone. The `summary` view returns per-student Sessions, Present, Absent, Unresolved, and Attendance %. The teacher session page has **Download summary** for that session; the student history page links CSV only. The report preview and download links use the same filter object. No export file or public download link is stored.
+The export route validates every filter and authorizes student, teacher, or institution scope before applying it. CSV and XLSX stream from a MongoDB cursor with no row cap. PDF rejects more than 5,000 rows (`413`) and text in unsupported scripts (`422`); it bundles Noto fonts for Latin, Devanagari, and Simplified Chinese. CSV cells that start with formula characters are neutralized. Dates use the institution timezone. The `detail` view includes a Subject column ("Name (CODE)") after Class. The `summary` view is grouped per student per subject and returns Subject, Sessions, Present, Absent, Unresolved, and Attendance %, so it produces per-subject percentages. The teacher session page has **Download summary** for that session; the student history page links CSV only. The report preview and download links use the same filter object. No export file or public download link is stored.
 
 ### 8.7 Rate limits
 
@@ -595,7 +599,7 @@ percentage = present / resolved * 100
 - Teacher reports begin with sessions they conducted.
 - Institution administrator reports always begin with their authorized `institutionId`.
 - `$lookup` pipelines include matching institution predicates.
-- Implemented filters are program, batch, term, class, session, student name or roll number, date range, and attendance status.
+- Implemented filters are program, batch, term, class, subject, session, student name or roll number, date range, and attendance status.
 - Detail and summary exports read through a MongoDB cursor rather than loading all rows into memory.
 - Explain plans for high-volume report queries must use the documented compound indexes.
 
@@ -699,7 +703,8 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 ### 12.1 Unit tests
 
 - Haversine distance at zero, 29.9, 30.0, and greater than 30 metres.
-- Accuracy at 30.0 and greater than 30 metres.
+- Accuracy at 50.0 (passes) and greater than 50 metres (fails).
+- A 35-metre teacher reading with a 4.5-metre distance is verified.
 - Every verified and unverified location combination.
 - Six-digit code generation and uniqueness (rotating-code slot tests are Planned with rotating codes).
 - Server-time window enforcement.
@@ -779,7 +784,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 84 tests in 17 files, including 20 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 93 tests in 18 files, including 22 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 
@@ -812,7 +817,7 @@ Implementation is complete when:
 - MongoDB is never accessed directly from a browser.
 - Every tenant query and mutation is institution-scoped and covered by isolation tests.
 - Session start, check-in, close, review, and regularization decisions are atomic and idempotent where required.
-- The 30-metre distance and accuracy rules are implemented and tested.
+- The 30-metre distance and 50-metre accuracy rules are implemented and tested.
 - Server time controls code and attendance-window validity.
 - Five-second polling keeps the teacher roster current without realtime infrastructure.
 - Raw coordinates are encrypted and automatically removed through a 30-day TTL index.
