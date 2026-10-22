@@ -153,10 +153,12 @@ Google is the only sign-in provider.
    - A Google `auth_time` within the last five minutes.
    - `email_verified = true`.
    - `firebase.sign_in_provider = google.com`.
-6. The server creates a secure Firebase session cookie with a five-day expiry.
+6. The server creates a secure Firebase session cookie with a 14-day expiry (the Firebase maximum).
 7. The browser clears its temporary client authentication state after the server session is established.
 
 The session cookie must be `HttpOnly`, `Secure` in production, `SameSite=Lax`, restricted to the application domain, and validated on every protected server request.
+
+Returning users are not asked to sign in again while the cookie is valid: the landing page (`/`) and `/sign-in` call `redirectSignedInUser()` (`lib/auth/redirect-signed-in.ts`), which verifies the cookie and redirects to the user's dashboard or current onboarding step (`onboardingDestination`). Visitors without a valid session see those pages normally. Administrator actions still require a sign-in within the last 30 minutes.
 
 ### 4.2 Sign-out and revocation
 

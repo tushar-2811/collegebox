@@ -13,6 +13,8 @@ import { acceptStaffInvite } from "@/lib/auth/staff-invites";
 import { onboardingDestination, type OnboardingState } from "@/lib/domain/onboarding";
 
 export const SESSION_COOKIE = "collegebox_session";
+// Firebase session cookies can last at most 14 days.
+export const SESSION_MAX_AGE_SECONDS = 14 * 24 * 60 * 60;
 
 export type AppUser = {
   id: string;
