@@ -31,6 +31,7 @@ type NavItem = {
   href: string;
   icon: typeof Home;
   mobilePrimary?: boolean;
+  mobileLabel?: string;
   showsPendingRequests?: boolean;
 };
 
@@ -43,7 +44,7 @@ const navigation: Record<UserRole, NavItem[]> = {
   ],
   teacher: [
     { label: "Home", href: "/teacher", icon: Home },
-    { label: "Start attendance", href: "/teacher/start", icon: Play, mobilePrimary: true },
+    { label: "Start attendance", mobileLabel: "Start", href: "/teacher/start", icon: Play, mobilePrimary: true },
     { label: "Sessions", href: "/teacher/sessions", icon: CalendarCheck },
     { label: "Requests", href: "/teacher/requests", icon: Inbox, showsPendingRequests: true },
     { label: "Reports", href: "/reports?role=teacher", icon: FileBarChart },
@@ -76,7 +77,7 @@ function NavLink({ item, mobile = false, pending = 0 }: { item: NavItem; mobile?
         <Icon aria-hidden="true" size={mobile ? 20 : 19} strokeWidth={2} />
         {item.showsPendingRequests && pending > 0 ? <span className="nav-badge" aria-hidden="true">{pending > 99 ? "99+" : pending}</span> : null}
       </span>
-      <span>{item.label}</span>
+      <span>{mobile ? item.mobileLabel ?? item.label : item.label}</span>
       {item.showsPendingRequests && pending > 0 ? <span className="visually-hidden">, {pending} pending</span> : null}
     </Link>
   );
