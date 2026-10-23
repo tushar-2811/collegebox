@@ -8,7 +8,9 @@ import {
   BarChart3,
   Rows3,
 } from "lucide-react";
+import Form from "next/form";
 import { useState } from "react";
+import { PendingSubmitButton } from "@/components/pending-controls";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
 import type {
@@ -76,7 +78,7 @@ export function ReportsClient({
             ) : null}
           </div>
           <div className="surface-body">
-            <form className="report-filter-grid" action="/reports" method="get">
+            <Form className="report-filter-grid" action="/reports">
               {filters.sessionId ? <input type="hidden" name="sessionId" value={filters.sessionId} /> : null}
               <div className="field">
                 <label htmlFor="reportProgram">Program</label>
@@ -207,13 +209,10 @@ export function ReportsClient({
                   placeholder="Name or roll number"
                 />
               </div>
-              <button
-                className="button button-primary report-filter-submit"
-                type="submit"
-              >
+              <PendingSubmitButton className="report-filter-submit" pendingLabel="Applying…">
                 <Filter size={17} /> Apply filters
-              </button>
-            </form>
+              </PendingSubmitButton>
+            </Form>
             {filterError ? (
               <div className="info-panel danger">
                 <h3>Filters were not applied</h3>

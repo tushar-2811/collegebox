@@ -17,7 +17,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -78,9 +78,16 @@ function NavLink({ item, mobile = false, pending = 0 }: { item: NavItem; mobile?
         {item.showsPendingRequests && pending > 0 ? <span className="nav-badge" aria-hidden="true">{pending > 99 ? "99+" : pending}</span> : null}
       </span>
       <span>{mobile ? item.mobileLabel ?? item.label : item.label}</span>
+      <NavPendingHint />
       {item.showsPendingRequests && pending > 0 ? <span className="visually-hidden">, {pending} pending</span> : null}
     </Link>
   );
+}
+
+// Shows a thin progress line on the tapped nav item while its page is still loading.
+function NavPendingHint() {
+  const { pending } = useLinkStatus();
+  return <span aria-hidden="true" className={cn("nav-pending", pending && "is-pending")} />;
 }
 
 function usePendingRequests(role: UserRole) {
@@ -105,8 +112,9 @@ export function ProductShell({
   children,
 }: {
   role: UserRole;
-  context: string;
-  user: { name: string; detail: string; initials: string };
+  context: string | null;
+  // null while a route is loading: the shell renders placeholders instead of the profile.
+  user: { name: string; detail: string; initials: string } | null;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -133,10 +141,9 @@ export function ProductShell({
         <div className="sidebar-bottom">
           <div className="profile-summary">
             <Link className="profile-identity" href={`/${role}/profile`}>
-              <span className="avatar">{user.initials}</span>
+              <span className={cn("avatar", !user && "skeleton")}>{user?.initials}</span>
               <span className="profile-copy">
-                <strong>{user.name}</strong>
-                <span>{user.detail}</span>
+                {user ? <><strong>{user.name}</strong><span>{user.detail}</span></> : <><span className="skeleton skeleton-line" style={{ width: 110 }} /><span className="skeleton skeleton-line short" style={{ width: 80 }} /></>}
               </span>
             </Link>
             <button className="button button-secondary sidebar-signout" onClick={signOut}>
@@ -162,7 +169,7 @@ export function ProductShell({
         </header>
 
         <header className="product-topbar">
-          <span className="context">{context}</span>
+          {context === null ? <span className="skeleton skeleton-line" style={{ width: 180 }} /> : <span className="context">{context}</span>}
           <div className="product-topbar-actions">
             <Link className="button button-ghost button-icon" href="/get-started" aria-label="Account and colleges" title="Account and colleges"><Building2 aria-hidden="true" size={20} /></Link>
             <Link className="button button-ghost button-icon" href="/docs" aria-label="Privacy and product information">

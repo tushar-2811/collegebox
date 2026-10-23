@@ -1,8 +1,9 @@
-import Link from "next/link";
+import Form from "next/form";
 import { FileSpreadsheet, FileText, Inbox, Search } from "lucide-react";
 import { AttendanceTable } from "@/components/attendance-table";
 import { ProductShell } from "@/components/product-shell";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
+import { PendingLink, PendingSubmitButton } from "@/components/pending-controls";
 import { requireRole } from "@/lib/auth/session";
 import { getUserContext, shellUser } from "@/lib/data/live";
 import { decodeKey, getClassReportOptions, getClassSemesterReport, getTeacherRegister, getTeacherRegisterOptions, type ClassKey, type RegisterKey } from "@/lib/data/teacher-register";
@@ -40,11 +41,11 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
         </div>
       </div>
       <nav className="report-tabs" aria-label="Report type">
-        <Link className={cn("report-tab", tab === "register" && "active")} aria-current={tab === "register" ? "page" : undefined} href="/teacher/reports?tab=register">My class register</Link>
-        <Link className={cn("report-tab", tab === "class" && "active")} aria-current={tab === "class" ? "page" : undefined} href="/teacher/reports?tab=class">Class semester report</Link>
+        <PendingLink className={cn("report-tab", tab === "register" && "active")} aria-current={tab === "register" ? "page" : undefined} href="/teacher/reports?tab=register">My class register</PendingLink>
+        <PendingLink className={cn("report-tab", tab === "class" && "active")} aria-current={tab === "class" ? "page" : undefined} href="/teacher/reports?tab=class">Class semester report</PendingLink>
       </nav>
       <section className="surface">
-        <form className="surface-body form-grid report-picker" action="/teacher/reports" method="get">
+        <Form className="surface-body form-grid report-picker" action="/teacher/reports">
           <input type="hidden" name="tab" value={tab} />
           <p className="record-note">{tab === "register" ? "Your sessions for one subject of one class: a date-by-date register in Excel and a printable PDF summary." : "Every subject of one class for the whole semester, including other teachers' subjects. Each download is recorded in the college audit log."}</p>
           {options.length ? (
@@ -62,12 +63,12 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
                   <div className="field"><label htmlFor="reportTo">To (optional)</label><input className="input" id="reportTo" name="to" type="date" defaultValue={search.to} /></div>
                 </div>
               ) : null}
-              <Button type="submit" variant="secondary"><Search size={17} /> Show report</Button>
+              <PendingSubmitButton variant="secondary" pendingLabel="Loading report…"><Search size={17} /> Show report</PendingSubmitButton>
             </>
           ) : (
             <div className="empty-state"><div><span className="empty-state-icon"><Inbox size={26} /></span><h3>Nothing to report yet</h3><p>{tab === "register" ? "Close an attendance session with a subject and it will appear here." : "Classes appear here once any teacher closes a session for them."}</p></div></div>
           )}
-        </form>
+        </Form>
       </section>
 
       {register ? (
