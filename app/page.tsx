@@ -65,7 +65,7 @@ export default async function LandingPage() {
             </div>
             <div className="proof-item">
               <strong>1 click</strong>
-              <span>CSV, Excel, and PDF reports</span>
+              <span>Excel and PDF reports</span>
             </div>
           </div>
         </div>

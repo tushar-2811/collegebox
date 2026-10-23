@@ -99,9 +99,10 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
   const timezone = institution?.timezone ?? "Asia/Kolkata";
   const currentTermId = membership?.studentProfile?.termId?.toString() ?? null;
   const sums = {
-    total: { $sum: 1 },
+    // Same rule as lib/domain/reports.ts: awaiting-review counts as absent; open unmarked sessions are ignored.
+    total: { $sum: { $cond: [{ $ne: ["$status", "NOT_MARKED"] }, 1, 0] } },
     present: { $sum: { $cond: [{ $in: ["$status", ["PRESENT_VERIFIED", "PRESENT_MANUAL"]] }, 1, 0] } },
-    absent: { $sum: { $cond: [{ $eq: ["$status", "ABSENT"] }, 1, 0] } },
+    absent: { $sum: { $cond: [{ $in: ["$status", ["ABSENT", "PRESENT_UNVERIFIED"]] }, 1, 0] } },
     unverified: { $sum: { $cond: [{ $eq: ["$status", "PRESENT_UNVERIFIED"] }, 1, 0] } },
   };
   type Counts = { total: number; present: number; absent: number; unverified: number };

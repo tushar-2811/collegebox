@@ -11,21 +11,32 @@ export function spreadsheetText(value: string) {
   return /^[\s\u0000-\u001f]*[=+@-]/.test(value) || /^[\t\r\n]/.test(value) ? `'${value}` : value;
 }
 
-export function csvCell(value: string) {
-  return `"${spreadsheetText(value).replaceAll('"', '""')}"`;
+// total = classes held while the student was on the roster (open, unmarked sessions are not counted yet).
+// Check-ins awaiting teacher review count as absent until approved, and are also tallied in pendingReview.
+export type AttendanceTotals = { total: number; present: number; absent: number; pendingReview: number };
+
+export function emptyTotals(): AttendanceTotals {
+  return { total: 0, present: 0, absent: 0, pendingReview: 0 };
 }
 
-export type AttendanceTotals = { total: number; present: number; absent: number; unresolved: number };
+export function isPresent(status: AttendanceStatus) {
+  return status === "PRESENT_VERIFIED" || status === "PRESENT_MANUAL";
+}
 
 export function countAttendance(status: AttendanceStatus, totals: AttendanceTotals) {
+  if (status === "NOT_MARKED") return totals;
   totals.total += 1;
-  if (status === "PRESENT_VERIFIED" || status === "PRESENT_MANUAL") totals.present += 1;
-  else if (status === "ABSENT") totals.absent += 1;
-  else totals.unresolved += 1;
+  if (isPresent(status)) totals.present += 1;
+  else totals.absent += 1;
+  if (status === "PRESENT_UNVERIFIED") totals.pendingReview += 1;
   return totals;
 }
 
-export function summaryPercentage(totals: AttendanceTotals) {
-  const resolved = totals.present + totals.absent;
-  return resolved ? `${(100 * totals.present / resolved).toFixed(1)}%` : "";
+export function attendanceRate(totals: Pick<AttendanceTotals, "present" | "total">) {
+  return totals.total ? (100 * totals.present) / totals.total : null;
+}
+
+export function summaryPercentage(totals: Pick<AttendanceTotals, "present" | "total">) {
+  const rate = attendanceRate(totals);
+  return rate === null ? "" : `${rate.toFixed(1)}%`;
 }

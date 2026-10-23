@@ -924,7 +924,7 @@ textarea {
 .report-filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 14px; }
 .report-filter-submit { min-height: 48px; }
 .surface-header h2 { display: flex; align-items: center; gap: 8px; }
-.export-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.export-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .export-grid .button { min-height: 74px; justify-content: flex-start; text-align: left; }
 .export-grid span, .export-grid strong, .export-grid small { display: block; }
 .export-grid small { margin-top: 3px; color: var(--color-ink-muted); font-size: 0.62rem; font-weight: 500; }

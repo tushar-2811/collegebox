@@ -8,6 +8,7 @@ import { ReportsClient } from "./reports-client";
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireOnboardedUser();
   if (user.role === "student") redirect("/student/history");
+  if (user.role === "teacher") redirect("/teacher/reports");
   const parsedFilters = parseAttendanceExportFilters(await searchParams);
   const filters = parsedFilters.success ? parsedFilters.data : {};
   const [context, recordCount, options] = await Promise.all([getUserContext(user), parsedFilters.success ? getAttendanceExportCount(user, filters) : Promise.resolve(0), getAttendanceExportOptions(user)]);
