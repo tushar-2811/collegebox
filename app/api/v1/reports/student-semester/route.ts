@@ -12,7 +12,7 @@ async function downloadStudentSemester(request: Request) {
   if (user.role !== "student" || !user.onboardingComplete) return NextResponse.json({ error: "Only students can download a semester report." }, { status: 403 });
   const params = new URL(request.url).searchParams;
   const format = parseReportFormat(params.get("format"));
-  if (!format) return NextResponse.json({ error: "Downloads are available as Excel (xlsx) or PDF." }, { status: 400 });
+  if (!format) return NextResponse.json({ error: "Downloads are available as Excel (xlsx) only." }, { status: 400 });
   // Always the signed-in student's own records; a semester they were never enrolled in is not found.
   const report = await getStudentSemesterReport(user, params.get("termId"));
   if (!report) return NextResponse.json({ error: "That semester is not part of your enrollment." }, { status: 404 });
@@ -22,7 +22,6 @@ async function downloadStudentSemester(request: Request) {
     ["Overall", "", String(report.overall.present), String(report.overall.total), percentageText(report.overall.percentage)],
   ];
   return reportFileResponse({
-    format,
     filename: `attendance-${safeFilenamePart(report.student.rollNumber)}-${safeFilenamePart(report.semester.name)}`,
     headers,
     rows,

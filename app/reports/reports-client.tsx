@@ -2,7 +2,6 @@
 
 import {
   FileSpreadsheet,
-  FileText,
   Filter,
   RotateCcw,
   BarChart3,
@@ -20,7 +19,7 @@ import type {
 import type { UserRole } from "@/lib/domain/types";
 
 function downloadHref(
-  format: "xlsx" | "pdf",
+  format: "xlsx",
   filters: AttendanceExportFilters,
   view: "detail" | "summary",
 ) {
@@ -61,7 +60,7 @@ export function ReportsClient({
           </h1>
           <p>
             Filter authorized database records first, then download the same
-            result as Excel or PDF.
+            result as Excel.
           </p>
         </div>
       </div>
@@ -251,18 +250,6 @@ export function ReportsClient({
                     <span>
                       <strong>Excel</strong>
                       <small>Filtered formatted workbook</small>
-                    </span>
-                  </ButtonLink>
-                  <ButtonLink
-                    href={downloadHref("pdf", filters, view)}
-                    download
-                    prefetch={false}
-                    variant="secondary"
-                  >
-                    <FileText size={18} />
-                    <span>
-                      <strong>PDF</strong>
-                      <small>Filtered printable report</small>
                     </span>
                   </ButtonLink>
                 </div>

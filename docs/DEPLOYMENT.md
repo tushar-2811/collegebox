@@ -69,7 +69,7 @@ Store the secret with `npx wrangler secret put CRON_SECRET`; never put it in a U
 
 Anonymous requests (for example the sign-in exchange, limited to 10 per minute) are keyed by `x-vercel-forwarded-for`. Students on one college Wi-Fi usually share a public IP, so a whole class signing in within the same minute can receive 429 responses. Ask students to sign in before class, and load-test sign-in from a shared network before the pilot. Outside Vercel, set `TRUST_PROXY=true` only behind a proxy that overwrites forwarded headers; otherwise all anonymous requests share one bucket.
 
-CSV and XLSX exports stream their data. PDFs explicitly reject reports over 5,000 output rows and unsupported scripts instead of silently truncating records. Bundled fonts support Latin, Devanagari and Simplified Chinese; CSV/XLSX preserve other names. Verify the actual college names and report template. Large summary groups and report queries still require load testing against the hosting tier. Maintain the bundled font license files.
+All downloads are Excel (XLSX) only; PDF downloads were removed, and any other `format` (including `pdf` or `csv`) returns 400. XLSX exports stream their data without a row cap and preserve names in any script. Colleges that need paper copies print from Excel. Verify the actual college names and report template. Large summary groups and report queries still require load testing against the hosting tier.
 
 ## Recovery And Operations
 

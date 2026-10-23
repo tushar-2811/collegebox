@@ -9,16 +9,13 @@ import { withApiGuard } from "@/lib/security/api-guard";
 
 export const runtime = "nodejs";
 
-// Above this many subjects the per-subject grid no longer fits a printed page; the PDF then shows overall totals.
-const PDF_SUBJECT_LIMIT = 8;
-
 async function downloadClassSemester(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to download a class report." }, { status: 401 });
   if ((user.role !== "teacher" && user.role !== "admin") || !user.onboardingComplete) return NextResponse.json({ error: "Only college staff can download a class report." }, { status: 403 });
   const params = new URL(request.url).searchParams;
   const format = parseReportFormat(params.get("format"));
-  if (!format) return NextResponse.json({ error: "Downloads are available as Excel (xlsx) or PDF." }, { status: 400 });
+  if (!format) return NextResponse.json({ error: "Downloads are available as Excel (xlsx) only." }, { status: 400 });
   const key = decodeKey(params.get("class"), false) as ClassKey | null;
   if (!key) return NextResponse.json({ error: "Choose a class and semester." }, { status: 400 });
   const report = await getClassSemesterReport(user, key);
@@ -34,14 +31,10 @@ async function downloadClassSemester(request: Request) {
   const subjectHeaders = report.subjects.map((subject) => (subject.code ? `${subject.name} (${subject.code})` : subject.name));
   const overallHeaders = ["Overall present", "Overall total", "Attendance %"];
   const overallCells = (row: (typeof report.rows)[number]) => [String(row.overall.present), String(row.overall.total), percentageText(row.percentage)];
-  const compactPdf = report.subjects.length > PDF_SUBJECT_LIMIT;
   return reportFileResponse({
-    format,
     filename: `class-semester-${safeFilenamePart(report.label)}`,
     headers: ["Roll number", "Student", ...subjectHeaders, ...overallHeaders],
     rows: report.rows.map((row) => [row.student.rollNumber, row.student.name, ...row.subjects.map((totals) => (totals.total ? `${totals.present}/${totals.total}` : "–")), ...overallCells(row)]),
-    pdfHeaders: compactPdf ? ["Roll number", "Student", ...overallHeaders] : undefined,
-    pdfRows: compactPdf ? report.rows.map((row) => [row.student.rollNumber, row.student.name, ...overallCells(row)]) : undefined,
     metadata: {
       institutionName: report.college.name,
       timezone: report.college.timezone,
@@ -52,7 +45,6 @@ async function downloadClassSemester(request: Request) {
       sheetName: "Semester summary",
       details: [
         ...report.subjects.map((subject): [string, string] => [subject.code ? `${subject.name} (${subject.code})` : subject.name, `${subject.classes} classes · ${subject.teachers.join(", ")}`]),
-        ...(compactPdf && format === "pdf" ? [["Note", "Per-subject columns are in the Excel download."] as [string, string]] : []),
       ],
     },
   });

@@ -453,8 +453,7 @@ describe("isolated MongoDB workflows", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("spreadsheetml");
     expect((await sheetRows(response, "Semester attendance"))[1]).toEqual(["Operating Systems", "OS-2212", "0", "2", "0.0%"]);
-    const pdf = await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=pdf`)));
-    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect((await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=pdf`)))).status).toBe(400);
     expect((await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${nextTermId}`)))).status).toBe(404);
     expect((await requestUsers.run(actor(teacherId, "teacher"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}`)))).status).toBe(403);
     expect((await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=csv`)))).status).toBe(400);
@@ -488,13 +487,14 @@ describe("isolated MongoDB workflows", () => {
     expect(registerRows[1].slice(-3)).toEqual(["0", "1", "0.0%"]);
   });
 
-  it("serves attendance exports as Excel or PDF only", async () => {
+  it("serves attendance exports as Excel only", async () => {
     await closedSession();
     const teacher = actor(teacherId, "teacher");
     expect((await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance?format=csv")))).status).toBe(400);
     const excel = await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance")));
     expect(excel.headers.get("content-type")).toContain("spreadsheetml");
-    const pdf = await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance?format=pdf")));
-    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect((await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance?format=pdf")))).status).toBe(400);
+    const classParam = encodeKey({ programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString() });
+    expect((await requestUsers.run(teacher, () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}&format=pdf`)))).status).toBe(400);
   });
 });

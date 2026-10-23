@@ -1,5 +1,5 @@
 import Form from "next/form";
-import { FileSpreadsheet, FileText, Inbox, Search } from "lucide-react";
+import { FileSpreadsheet, Inbox, Search } from "lucide-react";
 import { AttendanceTable } from "@/components/attendance-table";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
@@ -37,7 +37,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
         <div>
           <span className="eyebrow">Attendance reports</span>
           <h1>Download attendance.</h1>
-          <p>Choose a class, preview the totals, then download Excel or PDF. Classes awaiting your review count as absent until approved.</p>
+          <p>Choose a class, preview the totals, then download Excel. Classes awaiting your review count as absent until approved.</p>
         </div>
       </div>
       <nav className="report-tabs" aria-label="Report type">
@@ -47,7 +47,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
       <section className="surface">
         <Form className="surface-body form-grid report-picker" action="/teacher/reports">
           <input type="hidden" name="tab" value={tab} />
-          <p className="record-note">{tab === "register" ? "Your sessions for one subject of one class: a date-by-date register in Excel and a printable PDF summary." : "Every subject of one class for the whole semester, including other teachers' subjects. Each download is recorded in the college audit log."}</p>
+          <p className="record-note">{tab === "register" ? "Your sessions for one subject of one class: a date-by-date register with totals, in Excel." : "Every subject of one class for the whole semester, including other teachers' subjects. Each download is recorded in the college audit log."}</p>
           {options.length ? (
             <>
               <div className="field">
@@ -79,7 +79,6 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
           ) : <p className="surface-body record-note">No students were on the roster for these classes.</p>}
           <div className="surface-body page-actions">
             <ButtonLink href={`${downloadPath}?${query}&format=xlsx`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Excel register</ButtonLink>
-            <ButtonLink href={`${downloadPath}?${query}&format=pdf`} download prefetch={false} variant="secondary"><FileText size={18} /> PDF summary</ButtonLink>
           </div>
         </section>
       ) : null}
@@ -109,7 +108,6 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
             <p className="record-note">Subjects: {classReport.subjects.map((subject) => `${subject.code ? `${subject.code} — ` : ""}${subject.name} (${subject.teachers.join(", ")})`).join(" · ")}</p>
             <div className="page-actions">
               <ButtonLink href={`${downloadPath}?${query}&format=xlsx`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Excel report</ButtonLink>
-              <ButtonLink href={`${downloadPath}?${query}&format=pdf`} download prefetch={false} variant="secondary"><FileText size={18} /> PDF report</ButtonLink>
             </div>
           </div>
         </section>
