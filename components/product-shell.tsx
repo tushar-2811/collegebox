@@ -47,7 +47,7 @@ const navigation: Record<UserRole, NavItem[]> = {
     { label: "Start attendance", mobileLabel: "Start", href: "/teacher/start", icon: Play, mobilePrimary: true },
     { label: "Sessions", href: "/teacher/sessions", icon: CalendarCheck },
     { label: "Requests", href: "/teacher/requests", icon: Inbox, showsPendingRequests: true },
-    { label: "Reports", href: "/reports?role=teacher", icon: FileBarChart },
+    { label: "Reports", href: "/teacher/reports", icon: FileBarChart },
   ],
   admin: [
     { label: "Home", href: "/admin", icon: Home },

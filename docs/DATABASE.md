@@ -106,7 +106,7 @@ Historical semester participation remains separate in `studentEnrollments`; it m
 | `attendanceRecords` | One student's result in one session; optional `regularizedAt` when a regularization request was approved | Institution + session + student |
 | `regularizationRequests` | A student's request to have an absent record marked present, decided by the session's teacher (`attempt` 1–2; status `PENDING`, `APPROVED`, `REJECTED`, or `CLOSED`) | One `PENDING` request per institution + record; institution + record + attempt |
 | `locationEvidence` | Encrypted teacher/student coordinates | TTL deletion at `expiresAt` |
-| `auditEvents` | Append-only record of material mutations | Resource timeline index |
+| `auditEvents` | Append-only record of material mutations, plus a `CLASS_REPORT_EXPORTED` event for every class semester report download | Resource timeline index |
 
 ### Operations
 
@@ -132,7 +132,7 @@ flowchart LR
     B2 -->|activeTermId| T1
 ```
 
-During onboarding, the student uses one searchable registered-college control, then selects a program, domain, batch, and class. The class must be embedded under the selected program domain. The batch end year is derived from the program duration, and the server obtains the semester from the selected batch. The selected IDs are stored in the membership's current student profile and in the historical `studentEnrollments` row. Students invited through an admin roster import do not choose catalog fields: the program, batch, domain, class, and roll number come from the invitation's `studentPlacement`.
+During onboarding, the student uses one searchable registered-college control, then selects a program, domain, batch, and class. The class must be embedded under the selected program domain. The batch end year is derived from the program duration, and the server obtains the semester from the selected batch. The selected IDs are stored in the membership's current student profile and in the historical `studentEnrollments` row. The student semester report lists semesters from these `studentEnrollments` rows (current and previous, newest first). Students invited through an admin roster import do not choose catalog fields: the program, batch, domain, class, and roll number come from the invitation's `studentPlacement`.
 
 ## 5. Write consistency
 
@@ -172,7 +172,7 @@ Validators cannot enforce that an `ObjectId` points to a document in the same co
 
 ## 7. Schema operations
 
-For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 47 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the four regularization-request indexes, the `(institutionId, subjectId, openedAt desc)` session index, and the rate-limit unique-key and TTL indexes; the optional `attendanceSessions` subject snapshot fields, the optional `attendanceRecords.regularizedAt` field, new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment.
+For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 47 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the four regularization-request indexes, the `(institutionId, subjectId, openedAt desc)` session index, and the rate-limit unique-key and TTL indexes; the optional `attendanceSessions` subject snapshot fields, the optional `attendanceRecords.regularizedAt` field, new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment. The semester-wise student, class register, and class semester reports read existing collections and indexes; they add no collections, indexes, or validator changes.
 
 Run in this order when upgrading an existing environment:
 

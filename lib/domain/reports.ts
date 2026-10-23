@@ -36,6 +36,10 @@ export function attendanceRate(totals: Pick<AttendanceTotals, "present" | "total
   return totals.total ? (100 * totals.present) / totals.total : null;
 }
 
+export function percentageText(value: number | null) {
+  return value === null ? "—" : `${value.toFixed(1)}%`;
+}
+
 export function summaryPercentage(totals: Pick<AttendanceTotals, "present" | "total">) {
   const rate = attendanceRate(totals);
   return rate === null ? "" : `${rate.toFixed(1)}%`;
