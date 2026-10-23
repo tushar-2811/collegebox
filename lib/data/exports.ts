@@ -123,12 +123,6 @@ export async function* iterateAttendanceExportRows(user: AppUser, filters: Atten
   }
 }
 
-export async function getAttendanceExportRows(user: AppUser, filters: AttendanceExportFilters = {}) {
-  const rows: string[][] = [];
-  for await (const row of iterateAttendanceExportRows(user, filters)) rows.push(row);
-  return rows;
-}
-
 export async function getAttendanceSummaryRows(user: AppUser, filters: AttendanceExportFilters = {}) {
   const groups = new Map<string, { labels: string[]; totals: AttendanceTotals }>();
   for await (const { entry } of attendanceEntries(user, filters)) {

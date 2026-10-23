@@ -4,7 +4,6 @@ import {
   Pencil,
   X,
   FileSpreadsheet,
-  FileText,
   Clock3,
   Copy,
   LoaderCircle,
@@ -228,7 +227,6 @@ export function SessionClient({
                 </ButtonLink>
               )}
               <ButtonLink href={`/api/v1/exports/attendance?format=xlsx&view=summary&sessionId=${id}`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Excel summary</ButtonLink>
-              <ButtonLink href={`/api/v1/exports/attendance?format=pdf&view=summary&sessionId=${id}`} download prefetch={false} variant="secondary"><FileText size={18} /> PDF summary</ButtonLink>
             </div>
           </div>
           {error ? (

@@ -3,7 +3,6 @@ import {
   CalendarCheck,
   CheckCircle2,
   FileSpreadsheet,
-  FileText,
   Inbox,
   ScanLine,
   TrendingUp,
@@ -91,7 +90,6 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
                 {report.overall.pendingReview ? <p className="record-note">Includes {report.overall.pendingReview} {report.overall.pendingReview === 1 ? "class" : "classes"} awaiting teacher review, counted as absent until approved.</p> : null}
                 <div className="page-actions">
                   <ButtonLink href={`${downloadBase}&format=xlsx`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Download Excel</ButtonLink>
-                  <ButtonLink href={`${downloadBase}&format=pdf`} download prefetch={false} variant="secondary"><FileText size={18} /> Download PDF</ButtonLink>
                 </div>
               </div>
             </>

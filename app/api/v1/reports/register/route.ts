@@ -16,7 +16,7 @@ async function downloadRegister(request: Request) {
   if (user.role !== "teacher" || !user.onboardingComplete) return NextResponse.json({ error: "Only teachers can download a class register." }, { status: 403 });
   const params = new URL(request.url).searchParams;
   const format = parseReportFormat(params.get("format"));
-  if (!format) return NextResponse.json({ error: "Downloads are available as Excel (xlsx) or PDF." }, { status: 400 });
+  if (!format) return NextResponse.json({ error: "Downloads are available as Excel (xlsx) only." }, { status: 400 });
   const key = decodeKey(params.get("class"), true) as RegisterKey | null;
   const range = rangeSchema.safeParse({ from: params.get("from") || undefined, to: params.get("to") || undefined });
   if (!key || !range.success) return NextResponse.json({ error: "Choose a class, subject, and valid dates." }, { status: 400 });
@@ -26,13 +26,9 @@ async function downloadRegister(request: Request) {
   const totalsHeaders = ["Present", "Total classes", "Attendance %"];
   const totalsCells = (row: (typeof register.rows)[number]) => [String(row.totals.present), String(row.totals.total), percentageText(row.percentage)];
   return reportFileResponse({
-    format,
     filename: `register-${safeFilenamePart(register.label)}-${safeFilenamePart(register.subject)}`,
     headers: ["Roll number", "Student", ...register.sessions.map((session) => dateLabel(session.openedAt)), ...totalsHeaders],
     rows: register.rows.map((row) => [row.student.rollNumber, row.student.name, ...row.cells, ...totalsCells(row)]),
-    // The date grid does not fit a printed page once a semester has many classes; the PDF is the printable summary.
-    pdfHeaders: ["Roll number", "Student", ...totalsHeaders],
-    pdfRows: register.rows.map((row) => [row.student.rollNumber, row.student.name, ...totalsCells(row)]),
     metadata: {
       institutionName: register.college.name,
       timezone: register.college.timezone,
