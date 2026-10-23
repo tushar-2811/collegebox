@@ -924,7 +924,7 @@ textarea {
 .report-filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 14px; }
 .report-filter-submit { min-height: 48px; }
 .surface-header h2 { display: flex; align-items: center; gap: 8px; }
-.export-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.export-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .export-grid .button { min-height: 74px; justify-content: flex-start; text-align: left; }
 .export-grid span, .export-grid strong, .export-grid small { display: block; }
 .export-grid small { margin-top: 3px; color: var(--color-ink-muted); font-size: 0.62rem; font-weight: 500; }
@@ -1171,3 +1171,25 @@ textarea {
   .history-record-action .button { width: 100%; }
 }
 .session-subject { margin: 2px 0 6px; color: var(--color-indigo-dark); font-weight: 700; }
+
+/* Semester attendance tables */
+.semester-report-header { flex-wrap: wrap; gap: 12px; }
+.semester-picker { min-width: 200px; margin: 0; }
+.semester-report-footer { display: grid; gap: 12px; }
+.attendance-table th[scope="row"] { color: var(--color-ink); font-size: 0.82rem; letter-spacing: 0; text-transform: none; white-space: normal; }
+.attendance-table-label { display: block; font-weight: 650; }
+.attendance-table-detail { display: block; color: var(--color-ink-muted); font-size: 0.7rem; font-weight: 500; }
+.attendance-table tfoot th, .attendance-table tfoot td { border-top: 2px solid var(--color-border); font-weight: 750; }
+.attendance-rate { font-weight: 700; }
+.attendance-rate.low { color: var(--color-danger); }
+.attendance-table th[scope="row"] { position: sticky; left: 0; z-index: 1; background: var(--color-surface); }
+@media (max-width: 767px) {
+  .data-table.attendance-table th, .data-table.attendance-table td { padding: 12px 8px; }
+  .data-table.attendance-table thead th { white-space: normal; vertical-align: bottom; line-height: 1.25; letter-spacing: 0; text-transform: none; font-size: 0.72rem; }
+  .attendance-table th[scope="row"] { min-width: 120px; max-width: 150px; }
+  .semester-picker { min-width: 0; width: 100%; }
+}
+.report-tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--color-border); overflow-x: auto; }
+.report-tab { min-height: 44px; display: inline-flex; align-items: center; border-bottom: 3px solid transparent; padding: 0 14px; color: var(--color-ink-muted); font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
+.report-tab.active { border-bottom-color: var(--color-indigo); color: var(--color-ink); }
+.report-picker { gap: 14px; }

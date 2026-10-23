@@ -36,6 +36,13 @@ import { POST as createInternalCollege } from "@/app/api/v1/internal/colleges/ro
 import { POST as requestRegularization } from "@/app/api/v1/regularization-requests/route";
 import { PATCH as decideRegularization } from "@/app/api/v1/regularization-requests/[id]/route";
 import { PATCH as reviewRecord } from "@/app/api/v1/attendance-records/[id]/route";
+import { GET as studentSemesterDownload } from "@/app/api/v1/reports/student-semester/route";
+import { GET as classSemesterDownload } from "@/app/api/v1/reports/class-semester/route";
+import { GET as registerDownload } from "@/app/api/v1/reports/register/route";
+import { GET as exportAttendance } from "@/app/api/v1/exports/attendance/route";
+import { getStudentSemesterReport } from "@/lib/data/student-report";
+import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
+import ExcelJS from "exceljs";
 
 const requestUsers = new AsyncLocalStorage<AppUser>();
 
@@ -410,5 +417,84 @@ describe("isolated MongoDB workflows", () => {
     const teacher = actor(teacherId, "teacher");
     expect(await getAttendanceExportCount(teacher, { subjectId: subjectId.toString() })).toBe(1);
     expect(await getAttendanceExportCount(teacher, { subjectId: foreignProgramSubjectId.toString() })).toBe(0);
+  });
+
+  async function closedSession(user = actor(teacherId, "teacher"), overrides: Record<string, unknown> = {}, studentLocation?: "checked-in") {
+    const session = await requestUsers.run(user, async () => (await createSession(crypto.randomUUID(), overrides)).json());
+    if (studentLocation) await requestUsers.run(actor(studentId, "student"), () => checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: null })));
+    await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), actorId: teacherId });
+    return session.id as string;
+  }
+
+  async function sheetRows(response: Response, sheet: string) {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await response.arrayBuffer());
+    const rows: string[][] = [];
+    workbook.getWorksheet(sheet)!.eachRow((row) => rows.push((row.values as unknown[]).slice(1).map(String)));
+    return rows;
+  }
+
+  const get = (path: string) => new Request(`https://collegebox.test${path}`);
+
+  it("gives a student only their own semester, per subject, counting review as absent", async () => {
+    await closedSession();
+    await closedSession(undefined, {}, "checked-in");
+    const data = collections(state.database!);
+    // Another student's record in a session of the same class must never appear.
+    const otherStudent = new ObjectId();
+    const enrollmentId = (await data.studentEnrollments.findOne({ userId: studentId }))!._id;
+    const someSession = await data.attendanceSessions.findOne({ institutionId });
+    await data.attendanceRecords.insertOne({ institutionId, sessionId: someSession!._id, studentId: otherStudent, enrollmentId, studentName: "Other", rollNumber: "X1", status: "PRESENT_VERIFIED", createdAt: new Date(), updatedAt: new Date() });
+    const report = await getStudentSemesterReport(actor(studentId, "student"));
+    expect(report?.semester).toMatchObject({ id: termId.toString(), current: true });
+    expect(report?.subjects).toHaveLength(1);
+    expect(report?.subjects[0]).toMatchObject({ subject: "Operating Systems", present: 0, total: 2, pendingReview: 1 });
+    const response = await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=xlsx`)));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("spreadsheetml");
+    expect((await sheetRows(response, "Semester attendance"))[1]).toEqual(["Operating Systems", "OS-2212", "0", "2", "0.0%"]);
+    const pdf = await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=pdf`)));
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect((await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${nextTermId}`)))).status).toBe(404);
+    expect((await requestUsers.run(actor(teacherId, "teacher"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}`)))).status).toBe(403);
+    expect((await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=csv`)))).status).toBe(400);
+  });
+
+  it("lets any teacher in the college download every subject of a class, and audits it", async () => {
+    const data = collections(state.database!);
+    const otherTeacher = new ObjectId();
+    const databasesId = new ObjectId();
+    await data.subjects.insertOne({ _id: databasesId, institutionId, programId, code: "DB-2204", name: "Databases", status: "ACTIVE", createdAt: new Date(), updatedAt: new Date() });
+    await data.memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Other Teacher", designation: "Professor", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
+    await closedSession();
+    await closedSession(actor(otherTeacher, "teacher"), { subjectId: databasesId.toString() }, "checked-in");
+    const classParam = encodeKey({ programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString() });
+    const response = await requestUsers.run(actor(teacherId, "teacher"), () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}&format=xlsx`)));
+    expect(response.status).toBe(200);
+    const rows = await sheetRows(response, "Semester summary");
+    expect(rows[0]).toEqual(["Roll number", "Student", "Databases (DB-2204)", "Operating Systems (OS-2212)", "Overall present", "Overall total", "Attendance %"]);
+    expect(rows[1]).toEqual(["R0", "Student 0", "0/1", "0/1", "0", "2", "0.0%"]);
+    expect(await data.auditEvents.countDocuments({ institutionId, action: "CLASS_REPORT_EXPORTED", actorId: teacherId })).toBe(1);
+    expect((await requestUsers.run(actor(teacherId, "teacher", foreignInstitutionId), () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}`)))).status).toBe(403);
+    expect((await requestUsers.run(actor(studentId, "student"), () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}`)))).status).toBe(403);
+    // The personal register stays limited to the teacher's own sessions.
+    const registerKey = { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: databasesId.toString() };
+    expect((await getTeacherRegister(actor(teacherId, "teacher"), registerKey))?.rows).toHaveLength(0);
+    expect((await getTeacherRegister(actor(otherTeacher, "teacher"), registerKey))?.rows[0]).toMatchObject({ cells: ["R"], totals: { present: 0, total: 1 } });
+    const register = await requestUsers.run(actor(otherTeacher, "teacher"), () => registerDownload(get(`/api/v1/reports/register?class=${encodeKey(registerKey)}&format=xlsx`)));
+    expect(register.status).toBe(200);
+    const registerRows = await sheetRows(register, "Register");
+    expect(registerRows[1].slice(0, 3)).toEqual(["R0", "Student 0", "R"]);
+    expect(registerRows[1].slice(-3)).toEqual(["0", "1", "0.0%"]);
+  });
+
+  it("serves attendance exports as Excel or PDF only", async () => {
+    await closedSession();
+    const teacher = actor(teacherId, "teacher");
+    expect((await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance?format=csv")))).status).toBe(400);
+    const excel = await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance")));
+    expect(excel.headers.get("content-type")).toContain("spreadsheetml");
+    const pdf = await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance?format=pdf")));
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
   });
 });

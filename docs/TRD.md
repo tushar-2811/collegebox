@@ -1,6 +1,6 @@
 # CollegeBox.com Technical Requirements Document
 
-> Status (23 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 47 managed indexes, a required subject on every new attendance session, best-of-several-readings location capture with a 50 m accuracy limit, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, and teacher-decided student regularization requests. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
+> Status (23 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 47 managed indexes, a required subject on every new attendance session, best-of-several-readings location capture with a 50 m accuracy limit, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, teacher-decided student regularization requests, and semester-wise student, teacher-register, and class-semester reports downloaded as Excel or PDF only. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -26,7 +26,7 @@ The most important technical outcomes are:
 - Attendance decisions use server time and idempotent database operations.
 - Raw coordinates expire automatically after 30 days.
 - The live teacher roster uses five-second polling instead of realtime infrastructure.
-- CSV, XLSX, and PDF files are generated on demand and are not stored.
+- XLSX and PDF files are generated on demand and are not stored; CSV attendance downloads are not offered.
 
 ## 2. MVP architecture
 
@@ -42,7 +42,7 @@ The most important technical outcomes are:
 | Data access | Official MongoDB Node.js driver | Collections, indexes, atomic updates, and transactions |
 | Validation | Zod request schemas and MongoDB collection validators | Runtime API and persistence validation |
 | Live roster | Five-second authenticated polling | Teacher roster refresh without a realtime service |
-| Exports | Server-generated CSV, XLSX, and PDF streams | Immediate authorized downloads without file storage |
+| Exports | Server-generated XLSX and PDF streams | Immediate authorized downloads without file storage |
 | Hosting | Vercel (`vercel.json` region `bom1`, Mumbai) | Web and API deployment |
 | Scheduler | Cloudflare Worker Cron Trigger | Calls `/api/v1/cron/finalize-sessions` and `/api/v1/cron/send-emails` every minute with `CRON_SECRET`; see [Deployment](DEPLOYMENT.md) |
 | Email (optional) | Resend | Invitation and college-application email from the `emailOutbox` collection; delivery status via a signed webhook |
@@ -70,7 +70,7 @@ flowchart LR
     Web -->|Secure session cookie| API[Next.js Node.js API]
     API -->|Firebase Admin verification| Firebase
     API -->|Scoped queries and transactions| Mongo[(MongoDB Atlas)]
-    API -->|Stream response| Export[CSV / XLSX / PDF download]
+    API -->|Stream response| Export[XLSX / PDF download]
 ```
 
 ### 2.4 Trust boundaries
@@ -100,13 +100,13 @@ app/
   page.tsx            Landing page
   sign-in/            Firebase Google sign-in and MongoDB user upsert
   onboarding/         One-time student details
-  student/            Dashboard, check-in, history, regularization requests
-  teacher/            Session start, roster, review, regularization requests, reports
+  student/            Semester report dashboard, check-in, history, regularization requests
+  teacher/            Session start, roster, review, regularization requests, class register and class semester reports
   admin/              Academic setup, people/approvals, roster import, semester advancement
   college/register/   Institution application form
   platform/           Platform-operator application review
   internal/           Platform-operator direct college creation
-  reports/            Filtered report preview and exports
+  reports/            Administrator filtered report preview and exports (teachers are redirected to /teacher/reports)
   api/v1/             Versioned Node.js route handlers
 components/
   ui/                 Buttons, fields, dialogs, tables, status chips
@@ -552,11 +552,22 @@ Student check-in request:
 
 ### 8.6 Dashboard and export endpoints
 
-- `GET /api/v1/exports/attendance?format=csv|xlsx|pdf&view=detail|summary&programId=&batchId=&termId=&classId=&subjectId=&sessionId=&from=&to=&status=&student=`
+- `GET /api/v1/exports/attendance?format=xlsx|pdf&view=detail|summary&programId=&batchId=&termId=&classId=&subjectId=&sessionId=&from=&to=&status=&student=` — `format` defaults to `xlsx`; any other value, including `csv`, returns `400`.
+- `GET /api/v1/reports/student-semester?termId=&format=xlsx|pdf` — students only (`403` otherwise); always the signed-in student's own records; `404` for a semester the student was never enrolled in; `400` for any other format, including `csv`.
+- `GET /api/v1/reports/register?class=<programId.batchId.termId.classId.subjectId>&from=&to=&format=xlsx|pdf` — teachers only, scoped to the teacher's own sessions for that class and subject.
+- `GET /api/v1/reports/class-semester?class=<programId.batchId.termId.classId>&format=xlsx|pdf` — an approved teacher or administrator of that college (`403` for students or staff of another college); `404` when the class has no closed sessions in that semester; every download writes a `CLASS_REPORT_EXPORTED` audit event.
 
 Dashboards compute their figures in server components through `lib/data/live.ts`; separate `/student|teacher|admin/attendance-summary` endpoints are Planned.
 
-The export route validates every filter and authorizes student, teacher, or institution scope before applying it. CSV and XLSX stream from a MongoDB cursor with no row cap. PDF rejects more than 5,000 rows (`413`) and text in unsupported scripts (`422`); it bundles Noto fonts for Latin, Devanagari, and Simplified Chinese. CSV cells that start with formula characters are neutralized. Dates use the institution timezone. The `detail` view includes a Subject column ("Name (CODE)") after Class. The `summary` view is grouped per student per subject and returns Subject, Sessions, Present, Absent, Unresolved, and Attendance %, so it produces per-subject percentages. The teacher session page has **Download summary** for that session; the student history page links CSV only. The report preview and download links use the same filter object. No export file or public download link is stored.
+The export route validates every filter and authorizes student, teacher, or institution scope before applying it. XLSX streams from a MongoDB cursor with no row cap. PDF rejects more than 5,000 rows (`413`) and text in unsupported scripts (`422`); it bundles Noto fonts for Latin, Devanagari, and Simplified Chinese. Spreadsheet cells that start with formula characters are neutralized. Dates use the institution timezone. The `detail` view includes a Subject column ("Name (CODE)") after Class. The `summary` view is grouped per student per subject and returns Subject, Classes held, Present, Absent, Awaiting review (counted absent), and Attendance %, so it produces per-subject percentages. The teacher session page has **Excel summary** and **PDF summary** for that session. The student history page has no download; it links back to the semester report on `/student`. The report preview and download links use the same filter object. No export file or public download link is stored.
+
+The report routes share `lib/data/report-files.ts` (Excel always gets the full table; PDF may use a narrower printable table, and unsupported scripts return `422`):
+
+- **Student semester report** — the same Subject, Present, Total classes, and Attendance table as `/student`, with an Overall row, plus the student's name, roll number, program, batch, class, semester, and awaiting-review count.
+- **Class register** (`lib/data/teacher-register.ts`, `lib/domain/class-reports.ts`) — Excel sheet "Register": Roll number, Student, one column per class date/time (college timezone), then Present, Total classes, and Attendance %. Cells are `P` (present: verified, manual, or regularized), `A` (absent), `R` (awaiting review, counted absent), and `–` (not on the roster for that session). The PDF is a printable summary (Roll number, Student, Present, Total, %); the date grid is in Excel only. Report details include the teacher, classes held, and the legend.
+- **Class semester report** — Excel sheet "Semester summary": Roll number, Student, one "present/total" column per subject ("–" if the student had no classes of it), then Overall present, Overall total, and Attendance %; report details list each subject with its code, number of classes, and teacher(s). The PDF has the same table, but above eight subjects it shows only the overall columns and notes that per-subject columns are in Excel.
+
+The teacher reports page (`/teacher/reports`) builds register options from the teacher's own closed sessions and class-semester options from any class and semester in the college with closed sessions; teachers who open `/reports` are redirected there. Administrators keep the filter-based `/reports`.
 
 ### 8.7 Rate limits
 
@@ -570,7 +581,8 @@ Implemented limits are per caller per route per minute, stored in `rateLimitBuck
 | Sign-in (`POST /auth/session`) | 10 per minute |
 | Staff invite creation | 15 per minute |
 | Invite resend, roster import, catalog import, batch advance, institution application | 5 per minute |
-| Export downloads | 10 per minute |
+| Export downloads (`/exports/attendance`) | 10 per minute |
+| Report downloads (`/reports/student-semester`, `/reports/register`, `/reports/class-semester`) | 20 per minute |
 | Attendance record review | 120 per minute |
 | Regularization request creation | 10 per minute |
 | Rotating-code validation | Planned with that feature |
@@ -580,23 +592,27 @@ Implemented limits are per caller per route per minute, stored in `rateLimitBuck
 ### 9.1 Attendance calculation
 
 ```text
+total = count(every finalized record: status != NOT_MARKED)
 present = count(PRESENT_VERIFIED, PRESENT_MANUAL)
-absent = count(ABSENT)
-unverified = count(PRESENT_UNVERIFIED)
-resolved = present + absent
-percentage = present / resolved * 100
+absent = total - present          # includes PRESENT_UNVERIFIED
+pendingReview = count(PRESENT_UNVERIFIED)
+percentage = present / total * 100
 ```
 
-- When `resolved = 0`, percentage is `null`, not zero.
-- Unverified records are excluded from numerator and denominator.
-- APIs return present, absent, unverified, resolved, and percentage.
+- `countAttendance` and `attendanceRate` (`lib/domain/reports.ts`) implement the rule for exports and reports; the dashboard aggregation in `lib/data/live.ts` applies the same rule.
+- `PRESENT_MANUAL` includes regularized records.
+- `total` (classes held) is the student's finalized records, that is, sessions they were on the roster for; late joiners are not penalised for earlier sessions.
+- Check-ins awaiting teacher review (`PRESENT_UNVERIFIED`) count as absent until approved and are also reported separately as awaiting review.
+- Open sessions (`NOT_MARKED`) are not counted.
+- When `total = 0`, percentage is `null`, not zero.
 - The UI rounds percentage to one decimal place.
-- Exports include present and resolved counts so results can be reproduced.
+- Exports include present and total counts so results can be reproduced.
 
 ### 9.2 Aggregation pipelines
 
 - Student reports begin with the authenticated student's approved membership ID.
-- Teacher reports begin with sessions they conducted.
+- Teacher reports begin with sessions they conducted. The exception is the class semester report (`lib/data/teacher-register.ts`), which begins with the teacher's `institutionId` and one class and semester and includes every teacher's closed sessions for it; each download is audited.
+- The student semester report (`lib/data/student-report.ts`) lists semesters from the student's `studentEnrollments`, newest first, and groups records by subject; sessions without a subject group under "Subject not recorded".
 - Institution administrator reports always begin with their authorized `institutionId`.
 - `$lookup` pipelines include matching institution predicates.
 - Implemented filters are program, batch, term, class, subject, session, student name or roll number, date range, and attendance status.
@@ -613,7 +629,7 @@ Exports never contain:
 - Classroom codes or secrets.
 - Internal audit payloads.
 
-A teacher may export only sessions they personally conducted. Active teacher membership allows starting any active offering in the same institution, but does not grant access to another teacher's session history or roster.
+A teacher may export only sessions they personally conducted. Active teacher membership allows starting any active offering in the same institution, but does not grant access to another teacher's session history or roster. The one exception is the class semester report: an approved teacher (or administrator) may download per-student totals for every subject of one class and semester in their college, including other teachers' sessions. It contains no more than the privacy rules above allow, and every download writes a `CLASS_REPORT_EXPORTED` audit event (actor, class, program, batch, term, format, and subject count); the on-screen preview is not audited.
 
 ## 10. Privacy and security
 
@@ -708,7 +724,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Every verified and unverified location combination.
 - Six-digit code generation and uniqueness (rotating-code slot tests are Planned with rotating codes).
 - Server-time window enforcement.
-- Percentage calculation for normal, all-unverified, and no-resolved cases.
+- Percentage calculation with awaiting-review records counted absent, open unmarked sessions ignored, and no classes held.
 - Seven-day teacher review boundary.
 - Regularization eligibility, attempt limit, and regularized-reason formatting.
 - Attendance-state transition rejection.
@@ -751,7 +767,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 9. Teacher resolves an unverified record within seven days of close.
 10. Administrator changes an older record.
 11. Student requests regularization of an absent session and the session's teacher approves it; after a rejection the student requests again once.
-12. Each authorized staff persona applies report filters and downloads matching CSV, XLSX, and PDF reports.
+12. Each authorized staff persona applies report filters and downloads matching XLSX and PDF reports.
 13. Other roles and institutions cannot access those reports.
 
 ### 12.5 Accessibility and browser tests
@@ -773,7 +789,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Poll one live roster every five seconds while submissions occur.
 - Race duplicate check-ins and close requests.
 - Retry requests after artificial network timeouts.
-- Generate 10,000-row CSV and XLSX exports and a representative PDF summary.
+- Generate 10,000-row XLSX exports and a representative PDF summary.
 
 ## 13. Delivery plan
 
@@ -784,7 +800,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 93 tests in 18 files, including 22 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 100 tests in 19 files, including 25 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 
@@ -821,7 +837,7 @@ Implementation is complete when:
 - Server time controls code and attendance-window validity.
 - Five-second polling keeps the teacher roster current without realtime infrastructure.
 - Raw coordinates are encrypted and automatically removed through a 30-day TTL index.
-- CSV, XLSX, and PDF exports stream directly without stored public files.
+- XLSX and PDF exports stream directly without stored public files.
 - Email is limited to the optional Resend outbox for invitations and college-application updates, with a copyable-link fallback; no dedicated monitoring integration exists in the MVP.
 - Core screens use the approved design tokens, shared components, role navigation, and attendance-status mapping.
 - Visual-regression checks pass at 390, 768, and 1280 px widths without copied reference-site assets.

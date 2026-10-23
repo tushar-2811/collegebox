@@ -1,6 +1,6 @@
 # CollegeBox MVP
 
-CollegeBox digitizes classroom attendance using existing phones and browsers, without a dedicated biometric device. Teachers open a short session, students check in or request review (including regularization of an absence), and teachers download scoped records or summaries as CSV, Excel, or PDF.
+CollegeBox digitizes classroom attendance using existing phones and browsers, without a dedicated biometric device. Teachers open a short session, students check in or request review (including regularization of an absence), and students and teachers download scoped records or semester and class reports as Excel or PDF.
 
 ## Launch Setup
 
@@ -17,12 +17,12 @@ npm run dev
 
 Open the local URL printed by Next.js. All signed-in product routes require Firebase and MongoDB; new accounts start with an empty attendance history.
 
-- `/student` — student dashboard and live browser-location check-in; `/student/history` lists sessions and lets a student request regularization of an absent session in the current semester
-- `/teacher` — teacher dashboard, session setup (including the required program subject), live roster review, and closure; `/teacher/requests` approves or rejects students' regularization requests
+- `/student` — semester-wise attendance report (semester selector, per-subject table, Excel/PDF download) and live browser-location check-in; `/student/history` lists sessions and lets a student request regularization of an absent session in the current semester
+- `/teacher` — teacher dashboard, session setup (including the required program subject), live roster review, and closure; `/teacher/requests` approves or rejects students' regularization requests; `/teacher/reports` offers the teacher's own class register and an audited class semester report covering every subject of one class
 - `/admin` — staff invitations, student approvals and roster import, academic structure, semester advancement, and college overview
 - `/college/register` — institution application
 - `/platform` and `/internal/add-new-college` — platform-operator application review and direct college creation
-- `/reports` — database-backed filters (including subject) with matching CSV, Excel, and PDF exports
+- `/reports` — administrator database-backed filters (including subject) with matching Excel and PDF exports (teachers are redirected to `/teacher/reports`)
 
 ## Connect Firebase and MongoDB
 
@@ -37,7 +37,7 @@ Open the local URL printed by Next.js. All signed-in product routes require Fire
 9. Run `npm run db:schema` once for each database.
 10. For local testing, run `npm run db:seed-test-catalog` to add three colleges and their catalogs idempotently.
 
-Google sign-in creates or updates the global MongoDB identity and then creates a secure, HTTP-only server session that lasts 14 days; returning users who open the site or `/sign-in` go straight to their dashboard. College roles and onboarding state come from the active institution membership. Student onboarding has one searchable registered-college picker and can only select approved institutions and their stored programs, domains, duration-valid batches, and classes. New self-onboarded students wait for college-admin approval; administrators can also import a CSV roster that issues exact-email student invitations. Staff join through one-time invitation links. Exact locations are AES-256-GCM encrypted. Every new attendance session records one active program subject, and reports and exports can filter by subject. Location capture keeps the most accurate reading from up to eight seconds of browser readings; a check-in is verified when both readings are accurate to 50 m or better and the distance is at most 30 m. Attendance supports manual GPS fallback, explicit present/absent review, teacher-decided student regularization requests, expiry finalization, and audited semester advancement. Reports use institution-local dates, preserve new roster identity snapshots, and support exact-session and summary downloads without silently capping CSV/Excel rows.
+Google sign-in creates or updates the global MongoDB identity and then creates a secure, HTTP-only server session that lasts 14 days; returning users who open the site or `/sign-in` go straight to their dashboard. College roles and onboarding state come from the active institution membership. Student onboarding has one searchable registered-college picker and can only select approved institutions and their stored programs, domains, duration-valid batches, and classes. New self-onboarded students wait for college-admin approval; administrators can also import a CSV roster that issues exact-email student invitations. Staff join through one-time invitation links. Exact locations are AES-256-GCM encrypted. Every new attendance session records one active program subject, and reports and exports can filter by subject. Location capture keeps the most accurate reading from up to eight seconds of browser readings; a check-in is verified when both readings are accurate to 50 m or better and the distance is at most 30 m. Attendance supports manual GPS fallback, explicit present/absent review, teacher-decided student regularization requests, expiry finalization, and audited semester advancement. Attendance % is present ÷ classes held; check-ins awaiting teacher review count as absent until approved and are shown separately. Reports use institution-local dates, preserve new roster identity snapshots, and support exact-session and summary downloads in Excel (without silently capping rows) or PDF; CSV attendance downloads are not offered.
 
 Colleges register at `/college/register`, and a platform operator (provisioned with `npm run db:create-platform-operator -- --email ...` after signing in once) approves them at `/platform`, which issues the first-admin invitation. Administrators can import a nested JSON catalog at `/admin/setup`; operators can also create a college at `/internal/add-new-college` or import a catalog with `npm run db:import-catalog -- /absolute/path/to/catalog.json`. The payload contains `college` and `programs`. Each program contains `durationYears`, `semesters`, embedded `domains` with `classes`, program-scoped `subjects`, and `batches` with `startYear` plus `activeSemesterNumber`. The importer derives each batch end year from program duration and preserves stable embedded IDs across repeated imports.
 
@@ -69,6 +69,6 @@ npm run build
 npm run typecheck
 ```
 
-CI (`.github/workflows/ci.yml`, Node 24) runs `npm ci` and these commands in this order. `npm test` runs 93 tests in 18 files, including 22 integration tests on a disposable MongoDB 8.0 replica set with strict validators and real transactions. Its first run downloads a test binary to a temporary cache; it never uses `MONGODB_URI` or mutates the configured college database. Integration cases cover 300 concurrent check-ins and exports beyond 10,000 rows. Authentication-emulator, accessibility/visual-regression, end-to-end, and load suites are Planned; real-device OAuth/GPS and production-tier performance still need pilot verification.
+CI (`.github/workflows/ci.yml`, Node 24) runs `npm ci` and these commands in this order. `npm test` runs 100 tests in 19 files, including 25 integration tests on a disposable MongoDB 8.0 replica set with strict validators and real transactions. Its first run downloads a test binary to a temporary cache; it never uses `MONGODB_URI` or mutates the configured college database. Integration cases cover 300 concurrent check-ins and exports beyond 10,000 rows. Authentication-emulator, accessibility/visual-regression, end-to-end, and load suites are Planned; real-device OAuth/GPS and production-tier performance still need pilot verification.
 
 Product requirements live in [`docs/PRD.md`](docs/PRD.md), architecture in [`docs/TRD.md`](docs/TRD.md), and the visual system in [`docs/DESIGN.md`](docs/DESIGN.md).

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { attendanceExportHeaders, attendanceSummaryHeaders, getAttendanceExportCount, getAttendanceExportRows, getAttendanceSummaryRows, getReportContext, iterateAttendanceExportRows } from "@/lib/data/exports";
 import { parseAttendanceExportFilters } from "@/lib/domain/report-filters";
-import { csvStream, reportPdf, xlsxStream } from "@/lib/data/export-documents";
+import { reportPdf, xlsxStream } from "@/lib/data/export-documents";
 import { withApiGuard } from "@/lib/security/api-guard";
 
 export const runtime = "nodejs";
@@ -12,8 +12,8 @@ async function downloadAttendance(request: Request) {
   const user = await getCurrentUser();
   if (!user || !user.onboardingComplete) return NextResponse.json({ error: "Sign in to export attendance." }, { status: 401 });
   const searchParams = new URL(request.url).searchParams;
-  const format = searchParams.get("format") ?? "csv";
-  if (!(["csv", "xlsx", "pdf"] as string[]).includes(format)) return NextResponse.json({ error: "Supported formats are csv, xlsx, and pdf." }, { status: 400 });
+  const format = searchParams.get("format") ?? "xlsx";
+  if (format !== "xlsx" && format !== "pdf") return NextResponse.json({ error: "Downloads are available as Excel (xlsx) or PDF." }, { status: 400 });
   const parsedFilters = parseAttendanceExportFilters(searchParams);
   if (!parsedFilters.success) return NextResponse.json({ error: parsedFilters.error.issues[0]?.message ?? "Invalid report filters." }, { status: 400 });
   const view = searchParams.get("view") ?? (format === "pdf" && !parsedFilters.data.status ? "summary" : "detail");
@@ -29,9 +29,6 @@ async function downloadAttendance(request: Request) {
   const filename = `collegebox-attendance-${view}-${date}.${format}`;
   const downloadHeaders = { "content-disposition": `attachment; filename="${filename}"`, "cache-control": "private, no-store", "x-report-source-rows": String(sourceRows), "x-report-timezone": context.timezone, "x-report-generated-at": context.generatedAt.toISOString() };
 
-  if (format === "csv") {
-    return new NextResponse(csvStream(headers, rows), { headers: { ...downloadHeaders, "content-type": "text/csv; charset=utf-8" } });
-  }
   if (format === "xlsx") {
     return new NextResponse(xlsxStream(headers, rows, metadata), { headers: { ...downloadHeaders, "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } });
   }

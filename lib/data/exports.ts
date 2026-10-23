@@ -6,12 +6,12 @@ import { getDatabase } from "@/lib/db/mongodb";
 import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument } from "@/lib/db/models";
 import type { AttendanceExportFilters, AttendanceExportOption, AttendanceExportOptions } from "@/lib/domain/report-filters";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
-import { countAttendance, institutionDayBoundary, summaryPercentage, type AttendanceTotals } from "@/lib/domain/reports";
+import { countAttendance, emptyTotals, institutionDayBoundary, summaryPercentage, type AttendanceTotals } from "@/lib/domain/reports";
 
 export type { AttendanceExportFilters, AttendanceExportOptions } from "@/lib/domain/report-filters";
 
 export const attendanceExportHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Domain", "Class", "Subject", "Session date", "Attendance result", "Regularized", "Verification note", "Teacher", "Checked in at", "Reviewed at"];
-export const attendanceSummaryHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Class", "Subject", "Sessions", "Present", "Absent", "Unresolved", "Attendance %"];
+export const attendanceSummaryHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Class", "Subject", "Classes held", "Present", "Absent", "Awaiting review (counted absent)", "Attendance %"];
 
 export async function getReportContext(user: AppUser) {
   const institution = user.activeInstitutionId ? await collections(await getDatabase()).institutions.findOne({ _id: new ObjectId(user.activeInstitutionId), status: "ACTIVE", registrationStatus: "APPROVED" }) : null;
@@ -134,9 +134,9 @@ export async function getAttendanceSummaryRows(user: AppUser, filters: Attendanc
   for await (const { entry } of attendanceEntries(user, filters)) {
     const session = entry.session;
     const key = [entry.studentId, session.programId, session.batchId, session.termId, session.classId, session.subjectId ?? "none"].join(":");
-    const group = groups.get(key) ?? { labels: [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, `${session.domainName} / ${session.className}`, subjectLabel(session)], totals: { total: 0, present: 0, absent: 0, unresolved: 0 } };
+    const group = groups.get(key) ?? { labels: [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, `${session.domainName} / ${session.className}`, subjectLabel(session)], totals: emptyTotals() };
     countAttendance(entry.status, group.totals);
     groups.set(key, group);
   }
-  return [...groups.values()].sort((first, second) => first.labels[0].localeCompare(second.labels[0])).map(({ labels, totals }) => [...labels, String(totals.total), String(totals.present), String(totals.absent), String(totals.unresolved), summaryPercentage(totals)]);
+  return [...groups.values()].sort((first, second) => first.labels[0].localeCompare(second.labels[0])).map(({ labels, totals }) => [...labels, String(totals.total), String(totals.present), String(totals.absent), String(totals.pendingReview), summaryPercentage(totals)]);
 }

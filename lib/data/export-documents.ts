@@ -5,32 +5,24 @@ import { PassThrough, Readable } from "node:stream";
 import ExcelJS from "exceljs";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
-import { csvCell } from "@/lib/domain/reports";
 
-export type ReportMetadata = { institutionName: string; timezone: string; generatedAt: Date; sourceRows: number; filters: string };
-
-export function csvStream(headers: string[], rows: AsyncIterable<string[]>) {
-  const iterator = rows[Symbol.asyncIterator]();
-  const encoder = new TextEncoder();
-  let headerPending = true;
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        if (headerPending) { headerPending = false; controller.enqueue(encoder.encode(`\uFEFF${headers.map(csvCell).join(",")}\r\n`)); return; }
-        const next = await iterator.next();
-        if (next.done) { controller.close(); return; }
-        controller.enqueue(encoder.encode(`${next.value.map(csvCell).join(",")}\r\n`));
-      } catch (error) { controller.error(error); await iterator.return?.(); }
-    },
-    async cancel() { await iterator.return?.(); },
-  });
-}
+export type ReportMetadata = {
+  institutionName: string;
+  timezone: string;
+  generatedAt: Date;
+  sourceRows: number;
+  filters: string;
+  // Optional presentation for purpose-built reports (student semester, class register, class semester).
+  title?: string;
+  sheetName?: string;
+  details?: [string, string][];
+};
 
 export function xlsxStream(headers: string[], rows: AsyncIterable<string[]>, metadata: ReportMetadata) {
   const stream = new PassThrough();
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream, useStyles: true, useSharedStrings: false });
   workbook.creator = "CollegeBox";
-  const sheet = workbook.addWorksheet("Attendance", { views: [{ state: "frozen", ySplit: 1 }] });
+  const sheet = workbook.addWorksheet(metadata.sheetName ?? "Attendance", { views: [{ state: "frozen", ySplit: 1 }] });
   sheet.columns = headers.map((header) => ({ width: /note|Student|Class/.test(header) ? 32 : 22 }));
   const heading = sheet.addRow(headers);
   heading.font = { bold: true };
@@ -49,7 +41,8 @@ export function xlsxStream(headers: string[], rows: AsyncIterable<string[]>, met
       ["College", metadata.institutionName], ["Timezone", metadata.timezone],
       ["Generated at", metadata.generatedAt.toISOString()], ["Filters", metadata.filters],
       ["Matching attendance rows", String(metadata.sourceRows)], ["Exported report rows", String(exported)],
-      ["Percentage denominator", "Verified/manual present + absent; unresolved records excluded"],
+      ["Percentage", "Present ÷ classes held. Check-ins awaiting teacher review count as absent until approved."],
+      ...(metadata.details ?? []),
     ]) details.addRow(row).commit();
     details.commit();
     await workbook.commit();
@@ -89,13 +82,16 @@ export async function reportPdf(headers: string[], rows: string[][], metadata: R
   let page = document.addPage([842, 595]);
   let position = 0;
   function heading() {
-    page.drawText("CollegeBox attendance report", { x: 24, y: 559, font: fonts[0], size: 18 });
+    const title = wrap(metadata.title ?? "CollegeBox attendance report", 794, 16);
+    page.drawText(title.lines[0], { x: 24, y: 559, font: title.font, size: 16 });
     const context = `${metadata.institutionName} | ${metadata.timezone} | ${metadata.generatedAt.toISOString()} | ${metadata.sourceRows} source rows`;
     const wrapped = wrap(context, 794, 8);
     let contextY = 539;
     for (const line of wrapped.lines) { page.drawText(line, { x: 24, y: contextY, font: wrapped.font, size: 8 }); contextY -= 11; }
-    const filterLines = wrap(metadata.filters, 794, 8);
-    for (const line of filterLines.lines) { page.drawText(line, { x: 24, y: contextY, font: filterLines.font, size: 8 }); contextY -= 11; }
+    for (const text of [metadata.filters, ...(metadata.details ?? []).map(([label, value]) => `${label}: ${value}`)]) {
+      const lines = wrap(text, 794, 8);
+      for (const line of lines.lines) { page.drawText(line, { x: 24, y: contextY, font: lines.font, size: 8 }); contextY -= 11; }
+    }
     let horizontal = 24;
     position = contextY - 14;
     const headerCells = headers.map((text, index) => wrap(text, widths[index] - 8, 7.5));

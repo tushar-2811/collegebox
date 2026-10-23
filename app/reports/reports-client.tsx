@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Download,
   FileSpreadsheet,
   FileText,
   Filter,
@@ -19,7 +18,7 @@ import type {
 import type { UserRole } from "@/lib/domain/types";
 
 function downloadHref(
-  format: "csv" | "xlsx" | "pdf",
+  format: "xlsx" | "pdf",
   filters: AttendanceExportFilters,
   view: "detail" | "summary",
 ) {
@@ -60,7 +59,7 @@ export function ReportsClient({
           </h1>
           <p>
             Filter authorized database records first, then download the same
-            result as CSV, Excel, or PDF.
+            result as Excel or PDF.
           </p>
         </div>
       </div>
@@ -244,18 +243,6 @@ export function ReportsClient({
               {filterError ? null : (
                 <div className="export-grid">
                   <ButtonLink
-                    href={downloadHref("csv", filters, view)}
-                    download
-                    prefetch={false}
-                    variant="secondary"
-                  >
-                    <Download size={18} />
-                    <span>
-                      <strong>CSV</strong>
-                      <small>Filtered rows for any tool</small>
-                    </span>
-                  </ButtonLink>
-                  <ButtonLink
                     href={downloadHref("xlsx", filters, view)}
                     download
                     prefetch={false}
@@ -290,7 +277,7 @@ export function ReportsClient({
             <div className="surface-body included-list">
               <span>Student name and roll number</span>
               <span>Program, batch, semester, and class</span>
-              {view === "summary" ? <><span>Present, absent, and unresolved counts</span><span>Resolved attendance percentage</span></> : <><span>Attendance status and review reason</span><span>Class, check-in, and review timestamps</span></>}
+              {view === "summary" ? <><span>Present, absent, and awaiting-review counts</span><span>Attendance percentage</span></> : <><span>Attendance status and review reason</span><span>Class, check-in, and review timestamps</span></>}
             </div>
           </aside>
         </div>

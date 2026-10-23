@@ -1,6 +1,6 @@
 # CollegeBox.com Product Requirements Document
 
-> Status (23 October 2026): this document describes the product as built, including student attendance regularization requests (§7.7), a required subject on every attendance session, and indoor-tolerant location verification (§8.1). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
+> Status (23 October 2026): this document describes the product as built, including student attendance regularization requests (§7.7), a required subject on every attendance session, indoor-tolerant location verification (§8.1), and semester-wise student reports and teacher class reports with Excel and PDF downloads (§9). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -16,7 +16,7 @@
 
 CollegeBox is a mobile-first web application that replaces manual classroom roll calls and spreadsheet-based attendance reporting. An approved teacher selects an active program, batch, semester, exact class, and the subject being taught in their college and opens a short attendance session. Approved students from that exact class check in from their phones using the session's six-digit classroom code (typed, or opened from the QR code with the phone camera) and their current location. CollegeBox evaluates their proximity to the teacher, records the result, and sends uncertain submissions to the teacher for review.
 
-Students receive transparent subject- and semester-wise attendance dashboards. Teachers and college administrators receive controlled reporting and one-click CSV, Excel, and PDF exports. Individual attendance and location data are private and role-based; they are not publicly accessible.
+Students receive transparent subject- and semester-wise attendance dashboards. Teachers and college administrators receive controlled reporting and one-click Excel and PDF downloads. Individual attendance and location data are private and role-based; they are not publicly accessible.
 
 ## 2. Problem statement
 
@@ -70,7 +70,7 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - 30-metre proximity evaluation (with a 50-metre location-accuracy limit) and an unverified fallback.
 - Manual attendance and exception review.
 - Student, teacher, and administrator dashboards.
-- CSV, Excel, and PDF exports.
+- Excel and PDF report downloads (CSV attendance downloads are not offered; CSV is used only for administrator roster import and invitation-link lists).
 - Audited teacher and administrator review changes.
 - Student regularization requests for sessions marked absent, decided by the session's teacher (administrator escalation is Planned — see [Corrections plan](CORRECTIONS_PLAN.md)).
 - Optional transactional email (Resend) for invitations and college-application updates, with a copyable-link fallback.
@@ -99,7 +99,7 @@ A student can:
 - Check in to an eligible, active attendance session.
 - View only their own attendance history.
 - Request regularization of a closed session in their current semester where they were marked absent (see §7.7).
-- Export only their own records (the history page links CSV; the API also allows Excel and PDF).
+- View a semester-wise attendance report for any semester they have been enrolled in, and download it (Excel or PDF) for their own records only.
 
 ### 5.2 Teacher
 
@@ -112,7 +112,7 @@ A teacher can:
 - Record manual attendance with a reason.
 - Change a record to manually present or absent, with a reason, until seven days after the session closes.
 - Approve or reject regularization requests for sessions they conducted, with no time limit (§7.7).
-- View and export only sessions they conducted.
+- View and export only sessions they conducted, with one exception: the class semester report (§9.2) covers every subject of one class for one semester, including other teachers' sessions, and every download of it is audited.
 
 ### 5.3 College administrator
 
@@ -239,7 +239,7 @@ A valid classroom code with denied or unavailable student location creates an un
 - A teacher may close an open session at any time.
 - CollegeBox automatically closes the session at the end of its configured window, through a once-per-minute scheduled job and whenever an authorized user next reads the session.
 - Students who did not submit are recorded as absent when the session closes.
-- Unverified submissions remain pending and are not converted to absences automatically.
+- Unverified submissions remain pending and are not converted to absences automatically; until the teacher approves them, reports count them as absent (§8.2).
 - A closed session cannot accept new self-check-ins or be reopened.
 - Accidental duplicate sessions must be prevented for the same class, semester, teacher, and overlapping time window.
 
@@ -280,7 +280,7 @@ A student who was marked **Absent** in a session they actually attended can ask 
 | --- | --- | --- |
 | Not marked | Session is still open and no result exists | Not final |
 | Present — Verified | Within 30 metres, and both teacher and student location accuracy are 50 metres or better | Present |
-| Present — Unverified | Proximity or location quality could not be confirmed | Excluded until resolved |
+| Present — Unverified | Proximity or location quality could not be confirmed | Counted as absent until the teacher approves it; also shown separately as awaiting review |
 | Present — Manually Verified | Authorized teacher or administrator confirmed presence | Present |
 | Absent | No submission at close, or an unverified claim was rejected | Absent |
 | Regularization pending | A student's regularization request is waiting over an Absent result | Absent until the teacher approves; shown with a pending label |
@@ -288,11 +288,13 @@ A student who was marked **Absent** in a session they actually attended can ask 
 
 ### 8.2 Percentage calculation
 
-`Attendance percentage = counted present sessions / resolved sessions x 100`
+`Attendance percentage = present / classes held x 100`
 
-- Resolved sessions are present or absent records.
-- Unverified records are excluded from both numerator and denominator until resolved.
-- The dashboard must show the number of excluded unverified records beside the percentage.
+- Present counts Present — Verified and Present — Manually Verified records (manually verified includes regularized records).
+- Classes held counts every finalized record of the student, that is, every closed session they were on the roster for. Students who joined a class later are not penalised for sessions held before they joined.
+- Check-ins awaiting teacher review (Present — Unverified) count as absent until the teacher approves them.
+- Dashboards and reports must show the number of classes awaiting review beside the percentage.
+- Open sessions (Not marked) are not counted.
 - Reports must preserve the session roster captured when attendance began. Later class enrolments do not create retroactive absences.
 
 ### 8.3 Idempotency and conflicts
@@ -307,13 +309,14 @@ A student who was marked **Absent** in a session they actually attended can ask 
 
 ### 9.1 Student dashboard
 
-- Semester selector.
-- Overall and subject-wise attendance percentages (grouped by term, class, batch, and subject).
-- Present, absent, and unverified counts.
+- The dashboard (`/student`) is semester-wise. A semester selector lists only the semesters the student has been enrolled in (current and previous, newest first, with the current semester flagged).
+- Metric cards for the selected semester: Attendance %, Present, Classes held, and Awaiting review.
+- A subject table (Subject, Present, Total classes, Attendance) with an Overall row. Sessions recorded before subjects existed are grouped under "Subject not recorded". A note appears when classes are awaiting review.
+- **Download Excel** and **Download PDF** for the selected semester. The files contain the same table plus the student's name, roll number, program, batch, class, semester, and awaiting-review count.
 - Attendance trend over time (Planned beyond the current metric card).
 - Session-level history with status and timestamp; each row is titled by subject, with class, program, and semester below.
 - Regularization request status (pending, declined with the teacher's note, or regularized) on history rows.
-- Personal CSV export from the history page (Excel and PDF are available from the export API).
+- The history page keeps the record list and links back to the semester report for downloads.
 
 ### 9.2 Teacher dashboard
 
@@ -323,10 +326,12 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - Session lists that show "Subject · Class".
 - Unverified submission queue.
 - Regularization request queue showing each session's subject (**Requests**, with a pending-count badge in navigation and a waiting-requests banner on the dashboard).
-- Per-session summary download.
+- Per-session **Excel summary** and **PDF summary** downloads on the session page.
 - Historical sessions and attendance summaries.
-- Filters for program, batch, term, class, subject, date range, status, and student.
-- CSV, Excel, and PDF exports for sessions conducted by the teacher.
+- **Reports** (`/teacher/reports`) with two tabs:
+  - **My class register** — choose one class and subject the teacher taught (from their own closed sessions), optionally a date range, preview each student's present, total, and percentage, and download. The Excel file is a date-by-date register (P present, A absent, R awaiting review and counted absent, – not on the roster for that session) followed by Present, Total classes, and Attendance %; the PDF is a printable summary (roll number, student, present, total, percentage).
+  - **Class semester report** — choose any class and semester in the college that has closed sessions. It covers every subject of that class for the semester, including sessions taught by other teachers, so class teachers and mentors can see the whole picture. The Excel file shows each student's present/total per subject plus overall totals and percentage, with each subject's code, number of classes, and teacher(s) in the report details; the PDF shows the same table, or only the overall columns when there are more than eight subjects. Every download is recorded in the audit log; the on-screen preview is not.
+- Excel and PDF downloads only; CSV attendance downloads are not offered.
 
 ### 9.3 College administrator dashboard
 
@@ -336,16 +341,16 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - Pending student approvals, roster import, and semester advancement.
 - Unresolved exception counts; regularization request counts and an administrator request queue are Planned.
 - Audit-log access (Planned).
-- Institution-level CSV, Excel, and PDF exports.
+- Filter-based reports (`/reports`) with institution-level Excel and PDF downloads; administrators may also download the class semester report.
 
 ### 9.4 Export rules
 
 - Students export only their own records.
-- Teachers export only sessions they conducted.
+- Teachers export only sessions they conducted, except the audited class semester report, which covers all subjects of one class for one semester in their college.
 - College administrators export only their institution's records.
 - Precise coordinates are never included.
-- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Detailed files include a **Subject** column ("Name (CODE)") after **Class**. Summary files are grouped per student per subject and give subject, sessions, present, absent, unresolved, and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
-- PDF output provides a printable summary; CSV and Excel provide row-level data.
+- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Detailed files include a **Subject** column ("Name (CODE)") after **Class**. Summary files are grouped per student per subject and give subject, classes held, present, absent, awaiting review (counted absent), and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
+- Downloads are Excel or PDF only. PDF output provides a printable summary; Excel provides row-level data.
 - Export files are generated only after authorization and downloaded directly; CollegeBox does not create public sharing links.
 
 ## 10. In-app workflow updates and email
@@ -394,16 +399,16 @@ When email is configured, CollegeBox also sends transactional email through Rese
 The MVP is ready for launch when all of the following are demonstrated:
 
 1. A student can mark attendance only after completing a valid registered-catalog profile for the exact class.
-2. A teacher can start only active offerings in their college and cannot inspect another teacher's sessions.
+2. A teacher can start only active offerings in their college and cannot inspect another teacher's sessions, except through the audited class semester report.
 3. A nearby submission with acceptable location accuracy becomes verified present.
 4. An out-of-range, low-accuracy, or unavailable-location submission with a valid code becomes unverified.
 5. An invalid or expired code creates no attendance result.
 6. A session roster is fixed at session start, and non-submitters become absent at close.
-7. Unverified records do not distort attendance percentages before review.
+7. Check-ins awaiting review count as absent in attendance percentages until approved, and are shown separately as awaiting review.
 8. Network retries and repeated taps create only one student result.
 9. Manual attendance and all later review changes create complete audit events, as do regularization requests and their decisions.
 10. Teacher direct-review permissions expire seven days after session close; a teacher can still decide regularization requests for their sessions after that.
-11. CSV, Excel, and PDF exports enforce the same permissions as the dashboards.
+11. Excel and PDF downloads enforce the same permissions as the dashboards, and every class semester report download is audited.
 12. No report or export exposes raw coordinates.
 13. A user from one college cannot discover or access another college's data.
 14. Precise location evidence is automatically removed after 30 days.
