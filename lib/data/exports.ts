@@ -6,12 +6,13 @@ import { getDatabase } from "@/lib/db/mongodb";
 import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument } from "@/lib/db/models";
 import type { AttendanceExportFilters, AttendanceExportOption, AttendanceExportOptions } from "@/lib/domain/report-filters";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
+import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { countAttendance, emptyTotals, institutionDayBoundary, summaryPercentage, type AttendanceTotals } from "@/lib/domain/reports";
 
 export type { AttendanceExportFilters, AttendanceExportOptions } from "@/lib/domain/report-filters";
 
-export const attendanceExportHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Domain", "Class", "Subject", "Session date", "Attendance result", "Regularized", "Verification note", "Teacher", "Checked in at", "Reviewed at"];
-export const attendanceSummaryHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Class", "Subject", "Classes held", "Present", "Absent", "Awaiting review (counted absent)", "Attendance %"];
+export const attendanceExportHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Domain", "Class", "Subject", "Type", "Lab group", "Session date", "Attendance result", "Regularized", "Verification note", "Teacher", "Checked in at", "Reviewed at"];
+export const attendanceSummaryHeaders = ["Roll number", "Student", "Program", "Batch", "Semester", "Class", "Subject", "Type", "Classes held", "Present", "Absent", "Awaiting review (counted absent)", "Attendance %"];
 
 export async function getReportContext(user: AppUser) {
   const institution = user.activeInstitutionId ? await collections(await getDatabase()).institutions.findOne({ _id: new ObjectId(user.activeInstitutionId), status: "ACTIVE", registrationStatus: "APPROVED" }) : null;
@@ -118,7 +119,7 @@ export async function* iterateAttendanceExportRows(user: AppUser, filters: Atten
   for await (const { entry, timezone } of attendanceEntries(user, filters)) {
     const session = entry.session;
     const formatDate = (value?: Date) => value?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }) ?? "";
-    yield [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, session.domainName, session.className, subjectLabel(session),
+    yield [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, session.domainName, session.className, subjectLabel(session), sessionTypeLabel(session.sessionType ?? "LECTURE"), session.labGroupName ?? "",
       formatDate(session.openedAt), entry.status, entry.regularizedAt ? "Yes" : "", entry.reason ?? "", session.teacherName, formatDate(entry.checkedInAt), formatDate(entry.reviewedAt)];
   }
 }
@@ -127,8 +128,8 @@ export async function getAttendanceSummaryRows(user: AppUser, filters: Attendanc
   const groups = new Map<string, { labels: string[]; totals: AttendanceTotals }>();
   for await (const { entry } of attendanceEntries(user, filters)) {
     const session = entry.session;
-    const key = [entry.studentId, session.programId, session.batchId, session.termId, session.classId, session.subjectId ?? "none"].join(":");
-    const group = groups.get(key) ?? { labels: [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, `${session.domainName} / ${session.className}`, subjectLabel(session)], totals: emptyTotals() };
+    const key = [entry.studentId, session.programId, session.batchId, session.termId, session.classId, session.subjectId ?? "none", session.sessionType ?? "LECTURE"].join(":");
+    const group = groups.get(key) ?? { labels: [entry.rollNumber, entry.studentName, session.programName, session.batchLabel, session.termName, `${session.domainName} / ${session.className}`, subjectLabel(session), sessionTypeLabel(session.sessionType ?? "LECTURE")], totals: emptyTotals() };
     countAttendance(entry.status, group.totals);
     groups.set(key, group);
   }

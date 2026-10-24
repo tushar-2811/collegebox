@@ -3,7 +3,7 @@ import "server-only";
 import { ObjectId } from "mongodb";
 import type { AppUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
-import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument, type RegularizationRequestDocument, type RegularizationStatus } from "@/lib/db/models";
+import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument, type RegularizationRequestDocument, type RegularizationStatus, type SessionType } from "@/lib/db/models";
 
 export type TeacherRegularizationRow = {
   id: string;
@@ -17,6 +17,8 @@ export type TeacherRegularizationRow = {
   className: string;
   classCode: string;
   subjectName: string | null;
+  sessionType: SessionType;
+  labGroupName: string | null;
   programName: string;
   batchLabel: string;
   sessionDate: string;
@@ -75,6 +77,8 @@ export async function getTeacherRegularizationRequests(user: AppUser, { decidedL
     className: request.session?.className ?? "Class",
     classCode: request.session?.classCode ?? "",
     subjectName: request.session?.subjectName ?? null,
+    sessionType: request.session?.sessionType ?? "LECTURE",
+    labGroupName: request.session?.labGroupName ?? null,
     programName: request.session?.programName ?? "",
     batchLabel: request.session?.batchLabel ?? "",
     sessionDate: request.session ? format(request.session.openedAt, true) : "",

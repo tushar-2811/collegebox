@@ -1,3 +1,4 @@
+import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import type { LiveAttendanceRow } from "@/lib/data/live";
 import { RequestRegularization } from "./request-regularization";
@@ -10,7 +11,7 @@ export function HistoryRecord({ record }: { record: LiveAttendanceRow }) {
     <article className="history-record">
       <div className="history-record-main">
         <div className="history-record-heading">
-          <h3 className="record-title">{record.subjectName ?? record.className}</h3>
+          <h3 className="record-title">{record.subjectName ?? record.className} <KindChip sessionType={record.sessionType} labGroupName={record.labGroupName} /></h3>
           <span className="history-record-date">{record.date}</span>
         </div>
         <p className="record-subtitle">

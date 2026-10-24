@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import type { AttendanceStatus } from "@/lib/domain/types";
 
@@ -29,6 +30,8 @@ type SessionData = {
   className: string;
   classCode: string;
   subject: string | null;
+  sessionType: "LECTURE" | "LAB";
+  labGroupName: string | null;
   teacher: string;
   code: string;
   state: "OPEN" | "CLOSED" | "CANCELLED";
@@ -198,7 +201,7 @@ export function SessionClient({
                   : "Session complete"}
               </span>
               <h1>{session.className}</h1>
-              {session.subject ? <p className="session-subject">{session.subject}</p> : null}
+              <p className="session-subject">{session.subject ? `${session.subject} ` : ""}<KindChip sessionType={session.sessionType} labGroupName={session.labGroupName} /></p>
               <p>
                 {[
                   session.classCode,

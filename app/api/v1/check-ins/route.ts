@@ -60,7 +60,7 @@ async function findSession(request: Request) {
   if (!codeSchema.safeParse(code).success) return NextResponse.json({ error: "Enter a valid six-digit code." }, { status: 400 });
   const result = await findEligibleSession(code, new ObjectId(user.id), new ObjectId(user.activeInstitutionId));
   if ("error" in result) return NextResponse.json({ error: result.error }, { status: 404 });
-  return NextResponse.json({ session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, subject: result.session.subjectName ?? null, teacher: result.session.teacherName, closesAt: result.session.closesAt } });
+  return NextResponse.json({ session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ?? null, teacher: result.session.teacherName, closesAt: result.session.closesAt } });
 }
 
 async function submitCheckIn(request: Request) {

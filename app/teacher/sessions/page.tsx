@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, CalendarCheck, Inbox, Play } from "lucide-react";
+import { KindChip } from "@/components/kind-chip";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { requireRole } from "@/lib/auth/session";
@@ -52,7 +53,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
                 <div className="record-row" key={session._id.toString()}>
                   <div>
                     <div className="record-title">
-                      {[session.subjectName, session.className ?? "Class"].filter(Boolean).join(" · ")}
+                      {[session.subjectName, session.className ?? "Class"].filter(Boolean).join(" · ")} <KindChip sessionType={session.sessionType} labGroupName={session.labGroupName} />
                     </div>
                     <div className="record-subtitle">
                       {[

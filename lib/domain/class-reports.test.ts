@@ -42,7 +42,7 @@ describe("class semester report", () => {
     const records = [record("a", "1", "PRESENT_VERIFIED"), record("b", "1", "ABSENT"), record("c", "1", "PRESENT_VERIFIED"), record("d", "1", "PRESENT_VERIFIED"), record("b", "2", "PRESENT_VERIFIED")];
     const report = buildClassSemesterReport(sessions, records);
     expect(report.subjects.map((subject) => subject.name)).toEqual(["Databases", "Operating Systems", "Subject not recorded"]);
-    expect(report.subjects[1]).toMatchObject({ classes: 2, teachers: ["Teacher A", "Teacher C"] });
+    expect(report.subjects[1]).toMatchObject({ classes: 2, teachers: ["Teacher A", "Teacher C"], sessionType: "LECTURE" });
     const first = report.rows.find((row) => row.student.id === "1")!;
     expect(first.subjects.map((totals) => `${totals.present}/${totals.total}`)).toEqual(["0/1", "2/2", "1/1"]);
     expect(first.overall).toMatchObject({ present: 3, total: 4 });

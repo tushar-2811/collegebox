@@ -27,7 +27,7 @@ async function completeInvitedStudent(request: Request) {
       const claimed = await data.memberships.findOneAndUpdate({ institutionId, userId, role: "student", status: "APPROVED", studentInviteId: invite._id, studentProfile: { $exists: false } }, { $set: { studentProfile: { ...invite.studentPlacement, dateOfBirth: new Date(`${parsed.data.dateOfBirth}T00:00:00Z`), gender: parsed.data.gender ?? null }, updatedAt: now } }, { session, returnDocument: "after" });
       if (!claimed) return false;
       const placement = invite.studentPlacement;
-      await data.studentEnrollments.updateOne({ institutionId, userId, termId: placement.termId }, { $set: { programId: placement.programId, batchId: placement.batchId, domainId: placement.domainId, classId: placement.classId, status: "APPROVED", updatedAt: now }, $setOnInsert: { createdAt: now } }, { upsert: true, session });
+      await data.studentEnrollments.updateOne({ institutionId, userId, termId: placement.termId }, { $set: { programId: placement.programId, batchId: placement.batchId, domainId: placement.domainId, classId: placement.classId, labGroupId: placement.labGroupId ?? null, status: "APPROVED", updatedAt: now }, $setOnInsert: { createdAt: now } }, { upsert: true, session });
       await data.users.updateOne({ _id: userId, status: "ACTIVE" }, { $set: { displayName: invite.studentPlacement.fullName, activeInstitutionId: institutionId, updatedAt: now } }, { session });
       await data.auditEvents.insertOne({ institutionId, actorId: userId, action: "INVITED_STUDENT_ONBOARDING_COMPLETED", resourceType: "membership", resourceId: claimed._id, after: { inviteId: invite._id, termId: invite.studentPlacement.termId }, createdAt: now }, { session });
       return true;

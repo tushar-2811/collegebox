@@ -29,8 +29,11 @@ async function importRoster(request: Request) {
   const batch = await data.batches.findOne({ _id: new ObjectId(input.batchId), institutionId, programId: new ObjectId(input.programId), status: "ACTIVE" });
   if (!institution || !batch) return NextResponse.json({ error: "The college or batch is unavailable." }, { status: 409 });
   const base = { programId: new ObjectId(input.programId), batchId: batch._id, termId: batch.activeTermId, domainId: new ObjectId(input.domainId), classId: new ObjectId(input.classId) };
-  try { await validateStudentPlacement(database, institutionId, { ...base, fullName: "Roster", rollNumber: "roster", normalizedRollNumber: "roster" }); }
+  let labGroups: { _id: ObjectId; code: string }[] = [];
+  try { labGroups = (await validateStudentPlacement(database, institutionId, { ...base, fullName: "Roster", rollNumber: "roster", normalizedRollNumber: "roster" })).classOption.labGroups ?? []; }
   catch (error) { if (error instanceof StaffInviteError) return NextResponse.json({ error: error.message }, { status: error.status }); throw error; }
+  // Optional labGroup column: a group code of this class (e.g. G1).
+  const labGroupFor = (code?: string) => (code ? labGroups.find((group) => group.code.toUpperCase() === code)?._id ?? null : null);
   const emails = students.map((student) => student.email);
   const users = await data.users.find({ normalizedEmail: { $in: emails } }, { projection: { normalizedEmail: 1 } }).toArray();
   const userMap = new Map(users.map((person) => [person.normalizedEmail, person._id]));
@@ -47,6 +50,7 @@ async function importRoster(request: Request) {
     else if (membership?.status === "APPROVED") status = "ALREADY_REGISTERED";
     else if (membership?.studentProfile && (membership.studentProfile.normalizedRollNumber !== student.rollNumber.toLowerCase() || !membership.studentProfile.classId.equals(base.classId) || !membership.studentProfile.batchId.equals(base.batchId))) status = "PLACEMENT_CONFLICT";
     else if (invite) status = invite.normalizedEmail === student.email && invite.role === "student" && invite.studentPlacement?.normalizedRollNumber === student.rollNumber.toLowerCase() && invite.studentPlacement.classId.equals(base.classId) && invite.studentPlacement.batchId.equals(base.batchId) ? "ALREADY_INVITED" : "INVITATION_CONFLICT";
+    if (status === "READY" && student.labGroup && !labGroupFor(student.labGroup)) status = "LAB_GROUP_CONFLICT";
     return { ...student, status };
   });
   if (input.dryRun) return NextResponse.json({ rows: preview, ready: preview.filter((student) => student.status === "READY").length });
@@ -56,7 +60,7 @@ async function importRoster(request: Request) {
     await transactionData.staffInvites.updateMany({ institutionId, normalizedEmail: { $in: emails }, status: "ACTIVE", expiresAt: { $lte: new Date() } }, { $set: { status: "REVOKED", updatedAt: new Date() } }, { session });
     const results = [];
     for (const student of preview.filter((candidate) => candidate.status === "READY")) {
-      const placement: StudentPlacement = { ...base, fullName: student.fullName, rollNumber: student.rollNumber, normalizedRollNumber: student.rollNumber.toLowerCase() };
+      const placement: StudentPlacement = { ...base, fullName: student.fullName, rollNumber: student.rollNumber, normalizedRollNumber: student.rollNumber.toLowerCase(), labGroupId: labGroupFor(student.labGroup) };
       const invitation = await issueCollegeInvite(transactionDatabase, session, { institutionId, actorId: new ObjectId(user.id), collegeName: institution.name, email: student.email, role: "student", sendEmail: input.sendEmail, studentPlacement: placement });
       results.push({ ...student, ...invitation });
     }

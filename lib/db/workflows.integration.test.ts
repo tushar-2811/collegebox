@@ -40,6 +40,8 @@ import { GET as studentSemesterDownload } from "@/app/api/v1/reports/student-sem
 import { GET as classSemesterDownload } from "@/app/api/v1/reports/class-semester/route";
 import { GET as registerDownload } from "@/app/api/v1/reports/register/route";
 import { GET as exportAttendance } from "@/app/api/v1/exports/attendance/route";
+import { POST as manageLabGroups } from "@/app/api/v1/lab-groups/route";
+import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
 import ExcelJS from "exceljs";
@@ -87,7 +89,7 @@ function decide(id: string, body: unknown, user = actor(teacherId, "teacher")) {
 }
 
 async function createSession(key = crypto.randomUUID(), overrides: Record<string, unknown> = {}) {
-  return startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: subjectId.toString(), durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable", ...overrides }, key));
+  return startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: subjectId.toString(), sessionType: "LECTURE", durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable", ...overrides }, key));
 }
 
 describe("isolated MongoDB workflows", () => {
@@ -201,7 +203,7 @@ describe("isolated MongoDB workflows", () => {
     const teacher = actor(teacherId, "teacher");
     expect(await getAttendanceExportCount(teacher)).toBe(10_001);
     let exported = 0;
-    for await (const row of iterateAttendanceExportRows(teacher)) { expect(row[7]).toBe("Operating Systems (OS-2212)"); expect(row[9]).toBe("ABSENT"); exported += 1; }
+    for await (const row of iterateAttendanceExportRows(teacher)) { expect(row[7]).toBe("Operating Systems (OS-2212)"); expect(row[8]).toBe("Lecture"); expect(row[11]).toBe("ABSENT"); exported += 1; }
     expect(exported).toBe(10_001);
     expect(await getAttendanceExportCount(actor(new ObjectId(), "teacher"))).toBe(0);
     expect(await getAttendanceExportCount(actor(teacherId, "teacher", foreignInstitutionId))).toBe(0);
@@ -452,7 +454,7 @@ describe("isolated MongoDB workflows", () => {
     const response = await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=xlsx`)));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("spreadsheetml");
-    expect((await sheetRows(response, "Semester attendance"))[1]).toEqual(["Operating Systems", "OS-2212", "0", "2", "0.0%"]);
+    expect((await sheetRows(response, "Semester attendance"))[1]).toEqual(["Operating Systems", "OS-2212", "Lecture", "0", "2", "0.0%"]);
     expect((await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}&format=pdf`)))).status).toBe(400);
     expect((await requestUsers.run(actor(studentId, "student"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${nextTermId}`)))).status).toBe(404);
     expect((await requestUsers.run(actor(teacherId, "teacher"), () => studentSemesterDownload(get(`/api/v1/reports/student-semester?termId=${termId}`)))).status).toBe(403);
@@ -471,13 +473,13 @@ describe("isolated MongoDB workflows", () => {
     const response = await requestUsers.run(actor(teacherId, "teacher"), () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}&format=xlsx`)));
     expect(response.status).toBe(200);
     const rows = await sheetRows(response, "Semester summary");
-    expect(rows[0]).toEqual(["Roll number", "Student", "Databases (DB-2204)", "Operating Systems (OS-2212)", "Overall present", "Overall total", "Attendance %"]);
+    expect(rows[0]).toEqual(["Roll number", "Student", "Databases (DB-2204) · Lecture", "Operating Systems (OS-2212) · Lecture", "Overall present", "Overall total", "Attendance %"]);
     expect(rows[1]).toEqual(["R0", "Student 0", "0/1", "0/1", "0", "2", "0.0%"]);
     expect(await data.auditEvents.countDocuments({ institutionId, action: "CLASS_REPORT_EXPORTED", actorId: teacherId })).toBe(1);
     expect((await requestUsers.run(actor(teacherId, "teacher", foreignInstitutionId), () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}`)))).status).toBe(403);
     expect((await requestUsers.run(actor(studentId, "student"), () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}`)))).status).toBe(403);
     // The personal register stays limited to the teacher's own sessions.
-    const registerKey = { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: databasesId.toString() };
+    const registerKey = { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: databasesId.toString(), sessionType: "LECTURE" as const, labGroupId: null };
     expect((await getTeacherRegister(actor(teacherId, "teacher"), registerKey))?.rows).toHaveLength(0);
     expect((await getTeacherRegister(actor(otherTeacher, "teacher"), registerKey))?.rows[0]).toMatchObject({ cells: ["R"], totals: { present: 0, total: 1 } });
     const register = await requestUsers.run(actor(otherTeacher, "teacher"), () => registerDownload(get(`/api/v1/reports/register?class=${encodeKey(registerKey)}&format=xlsx`)));
@@ -496,5 +498,80 @@ describe("isolated MongoDB workflows", () => {
     expect((await requestUsers.run(teacher, () => exportAttendance(get("/api/v1/exports/attendance?format=pdf")))).status).toBe(400);
     const classParam = encodeKey({ programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString() });
     expect((await requestUsers.run(teacher, () => classSemesterDownload(get(`/api/v1/reports/class-semester?class=${classParam}&format=pdf`)))).status).toBe(400);
+  });
+
+  async function seedStudents(count: number) {
+    const data = collections(state.database!);
+    const now = new Date();
+    const ids = Array.from({ length: count }, () => new ObjectId());
+    await data.memberships.insertMany(ids.map((id, index) => ({ institutionId, userId: id, role: "student" as const, status: "APPROVED" as const, studentProfile: { fullName: `Lab student ${index}`, dateOfBirth: new Date("2000-01-01"), gender: null, rollNumber: `L${String(index + 1).padStart(3, "0")}`, normalizedRollNumber: `l${String(index + 1).padStart(3, "0")}`, programId, batchId, domainId, classId, termId }, createdAt: now, updatedAt: now })));
+    await data.studentEnrollments.insertMany(ids.map((id) => ({ institutionId, userId: id, programId, batchId, domainId, classId, termId, status: "APPROVED" as const, createdAt: now, updatedAt: now })));
+    return ids;
+  }
+
+  const labGroups = (body: Record<string, unknown>) => requestUsers.run(actor(adminId, "admin"), () => manageLabGroups(request("/api/v1/lab-groups", "POST", { programId: programId.toString(), batchId: batchId.toString(), classId: classId.toString(), ...body })));
+
+  async function groupIds() {
+    const program = await collections(state.database!).programs.findOne({ _id: programId });
+    return program!.domains[0].classes[0].labGroups!.map((group) => group._id);
+  }
+
+  it("splits a class into lab groups and rosters only the chosen group for a lab", async () => {
+    await seedStudents(59); // 60 approved students with the existing one
+    expect((await labGroups({ action: "autoSplit" })).status).toBe(409); // no groups yet
+    expect((await labGroups({ action: "saveGroups", groups: [{ name: "G1", code: "G1" }, { name: "G2", code: "G2" }, { name: "G3", code: "G3" }] })).status).toBe(200);
+    expect((await labGroups({ action: "autoSplit" })).status).toBe(200);
+    const [g1, g2, g3] = await groupIds();
+    const data = collections(state.database!);
+    for (const group of [g1, g2, g3]) expect(await data.studentEnrollments.countDocuments({ institutionId, termId, classId, labGroupId: group })).toBe(20);
+    expect((await data.memberships.findOne({ institutionId, userId: studentId }))?.studentProfile?.labGroupId).toBeDefined();
+
+    const g1Lab = await (await createSession(crypto.randomUUID(), { sessionType: "LAB", labGroupId: g1.toString() })).json();
+    expect(await data.attendanceRecords.countDocuments({ institutionId, sessionId: new ObjectId(g1Lab.id) })).toBe(20);
+    expect(await data.attendanceSessions.findOne({ _id: new ObjectId(g1Lab.id) })).toMatchObject({ sessionType: "LAB", labGroupName: "G1" });
+    // A second teacher can run G2's lab at the same time.
+    const otherTeacher = new ObjectId();
+    await data.memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Lab Teacher", designation: "Assistant", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
+    const g2Lab = await requestUsers.run(actor(otherTeacher, "teacher"), () => createSession(crypto.randomUUID(), { sessionType: "LAB", labGroupId: g2.toString() }));
+    expect(g2Lab.status).toBe(201);
+    // A lecture still includes the whole class; a group from another class is refused.
+    await finalizeSession({ institutionId, sessionId: new ObjectId(g1Lab.id), actorId: teacherId });
+    const lecture = await (await createSession()).json();
+    expect(await data.attendanceRecords.countDocuments({ institutionId, sessionId: new ObjectId(lecture.id) })).toBe(60);
+    await finalizeSession({ institutionId, sessionId: new ObjectId(lecture.id), actorId: teacherId });
+    expect((await createSession(crypto.randomUUID(), { sessionType: "LAB", labGroupId: new ObjectId().toString() })).status).toBe(409);
+    expect((await createSession(crypto.randomUUID(), { sessionType: "LECTURE", labGroupId: g1.toString() })).status).toBe(400);
+    expect((await createSession(crypto.randomUUID(), { sessionType: undefined })).status).toBe(400);
+  });
+
+  it("counts each student's labs against their own group only, with no division", async () => {
+    await seedStudents(5);
+    await labGroups({ action: "saveGroups", groups: [{ name: "G1", code: "G1" }, { name: "G3", code: "G3" }] });
+    await labGroups({ action: "autoSplit" }); // 6 students → 3 + 3
+    const [g1, g3] = await groupIds();
+    for (const group of [g1, g1, g3]) {
+      const lab = await (await createSession(crypto.randomUUID(), { sessionType: "LAB", labGroupId: group.toString() })).json();
+      await finalizeSession({ institutionId, sessionId: new ObjectId(lab.id), actorId: teacherId });
+    }
+    const report = await getClassSemesterReport(actor(teacherId, "teacher"), { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString() });
+    const lab = report!.subjects.find((subject) => subject.sessionType === "LAB")!;
+    expect(lab.heldByGroup).toEqual({ G1: 2, G3: 1 });
+    const data = collections(state.database!);
+    const g1Student = (await data.studentEnrollments.findOne({ institutionId, labGroupId: g1 }))!.userId.toString();
+    const g3Student = (await data.studentEnrollments.findOne({ institutionId, labGroupId: g3 }))!.userId.toString();
+    const labIndex = report!.subjects.indexOf(lab);
+    expect(report!.rows.find((row) => row.student.id === g1Student)!.subjects[labIndex].total).toBe(2);
+    expect(report!.rows.find((row) => row.student.id === g3Student)!.subjects[labIndex].total).toBe(1);
+  });
+
+  it("refuses to remove a lab group in use and carries groups into the next semester", async () => {
+    await labGroups({ action: "saveGroups", groups: [{ name: "G1", code: "G1" }] });
+    const [g1] = await groupIds();
+    expect((await labGroups({ action: "assign", assignments: [{ userId: studentId.toString(), labGroupId: g1.toString() }] })).status).toBe(200);
+    expect((await labGroups({ action: "saveGroups", groups: [] })).status).toBe(409);
+    expect((await labGroups({ action: "assign", assignments: [{ userId: new ObjectId().toString(), labGroupId: g1.toString() }] })).status).toBe(409);
+    state.user = actor(adminId, "admin");
+    expect((await advanceBatch(request(`/api/v1/batches/${batchId}/advance`, "POST", { termId: nextTermId.toString() }), { params: Promise.resolve({ id: batchId.toString() }) })).status).toBe(200);
+    expect((await collections(state.database!).studentEnrollments.findOne({ institutionId, userId: studentId, termId: nextTermId }))?.labGroupId).toEqual(g1);
   });
 });

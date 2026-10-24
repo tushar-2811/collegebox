@@ -20,6 +20,7 @@ import {
 } from "@/lib/data/live";
 import { getStudentSemesterReport, getStudentSemesters } from "@/lib/data/student-report";
 import { percentageText } from "@/lib/domain/reports";
+import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
 
 export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ term?: string | string[] }> }) {
@@ -83,7 +84,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
             <>
               <AttendanceTable
                 firstColumn="Subject"
-                rows={report.subjects.map((subject) => ({ key: subject.key, label: subject.subject, detail: subject.code || undefined, present: subject.present, total: subject.total, percentage: subject.percentage }))}
+                rows={report.subjects.map((subject) => ({ key: subject.key, label: `${subject.subject} · ${sessionTypeLabel(subject.sessionType)}`, detail: subject.code || undefined, present: subject.present, total: subject.total, percentage: subject.percentage }))}
                 overall={{ key: "overall", label: "Overall", present: report.overall.present, total: report.overall.total, percentage: report.overall.percentage }}
               />
               <div className="surface-body semester-report-footer">

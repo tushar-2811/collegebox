@@ -1223,3 +1223,17 @@ textarea {
 .product-layout.is-signing-out .product-main, .product-layout.is-signing-out .product-sidebar nav { opacity: 0.55; pointer-events: none; transition: opacity 150ms ease; }
 .sign-out-toast { position: fixed; top: 16px; left: 50%; z-index: 60; display: inline-flex; align-items: center; gap: 8px; transform: translateX(-50%); border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); box-shadow: 0 8px 24px rgba(22, 32, 51, 0.14); padding: 10px 16px; font-size: 0.85rem; font-weight: 650; }
 .sign-out-toast.error { border-color: var(--color-danger); color: var(--color-danger); }
+
+/* Lecture / lab */
+.session-type-field { border: 0; margin: 0; padding: 0; }
+.session-type-field legend { margin-bottom: 6px; font-size: 0.8rem; font-weight: 700; }
+.segmented { display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(110px, 1fr); border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; }
+.segmented label { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-weight: 650; }
+.segmented label + label { border-left: 1px solid var(--color-border); }
+.segmented label.active { background: var(--color-indigo); color: #fff; }
+.segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.segmented label:focus-within { outline: 2px solid var(--color-indigo); outline-offset: -2px; }
+.kind-chip { display: inline-flex; align-items: center; min-height: 22px; border-radius: 999px; padding: 2px 8px; background: #eef0f4; color: var(--color-ink-muted); font-size: 0.68rem; font-weight: 700; white-space: nowrap; }
+.kind-chip.lab { background: #fff0e0; color: #9a4b00; }
+.lab-group-code { display: flex; gap: 6px; }
+.lab-group-code .input { flex: 1; }

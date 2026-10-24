@@ -3,13 +3,13 @@ import "server-only";
 import { ObjectId } from "mongodb";
 import type { AppUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
-import { collections } from "@/lib/db/models";
+import { collections, type SessionType } from "@/lib/db/models";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
 import { attendanceRate, countAttendance, emptyTotals, type AttendanceTotals } from "@/lib/domain/reports";
 import type { AttendanceStatus } from "@/lib/domain/types";
 
 export type StudentSemester = { id: string; name: string; sequenceNumber: number; current: boolean };
-export type SubjectAttendance = AttendanceTotals & { key: string; subject: string; code: string; percentage: number | null };
+export type SubjectAttendance = AttendanceTotals & { key: string; subjectId: string | null; subject: string; code: string; sessionType: SessionType; percentage: number | null };
 export type StudentSemesterReport = {
   semester: StudentSemester;
   student: { name: string; rollNumber: string; program: string; batch: string; className: string };
@@ -21,12 +21,14 @@ export type StudentSemesterReport = {
 export const UNRECORDED_SUBJECT = "Subject not recorded";
 
 // Groups one student's finalized records by subject. Pure so it can be unit-tested.
-export function groupBySubject(entries: { status: AttendanceStatus; subjectId?: string | null; subjectName?: string | null; subjectCode?: string | null }[]) {
+export function groupBySubject(entries: { status: AttendanceStatus; subjectId?: string | null; subjectName?: string | null; subjectCode?: string | null; sessionType?: SessionType | null }[]) {
   const groups = new Map<string, SubjectAttendance>();
   const overall = emptyTotals();
   for (const entry of entries) {
-    const key = entry.subjectId ?? "none";
-    const group = groups.get(key) ?? { key, subject: entry.subjectName ?? UNRECORDED_SUBJECT, code: entry.subjectCode ?? "", percentage: null, ...emptyTotals() };
+    // One row per subject and class type, so lectures and labs are counted separately.
+    const sessionType = entry.sessionType ?? "LECTURE";
+    const key = `${entry.subjectId ?? "none"}:${sessionType}`;
+    const group = groups.get(key) ?? { key, subjectId: entry.subjectId ?? null, subject: entry.subjectName ?? UNRECORDED_SUBJECT, code: entry.subjectCode ?? "", sessionType, percentage: null, ...emptyTotals() };
     countAttendance(entry.status, group);
     countAttendance(entry.status, overall);
     groups.set(key, group);
@@ -34,7 +36,10 @@ export function groupBySubject(entries: { status: AttendanceStatus; subjectId?: 
   const subjects = [...groups.values()]
     .filter((group) => group.total > 0)
     .map((group) => ({ ...group, percentage: attendanceRate(group) }))
-    .sort((first, second) => (first.key === "none" ? 1 : second.key === "none" ? -1 : first.subject.localeCompare(second.subject)));
+    .sort((first, second) => {
+      const unrecorded = Number(first.subjectId === null) - Number(second.subjectId === null);
+      return unrecorded || first.subject.localeCompare(second.subject) || first.sessionType.localeCompare(second.sessionType);
+    });
   return { subjects, overall: { ...overall, percentage: attendanceRate(overall) } };
 }
 
@@ -70,9 +75,9 @@ export async function getStudentSemesterReport(user: AppUser, termId?: string | 
   await finalizeExpiredSessions({ institutionId });
   const sessionTermId = new ObjectId(semester.id);
   const [records, institution, program, batch] = await Promise.all([
-    data.attendanceRecords.aggregate<{ status: AttendanceStatus; session: { subjectId?: ObjectId; subjectName?: string; subjectCode?: string; className: string; batchLabel: string; programName: string } }>([
+    data.attendanceRecords.aggregate<{ status: AttendanceStatus; session: { subjectId?: ObjectId; subjectName?: string; subjectCode?: string; sessionType?: SessionType; className: string; batchLabel: string; programName: string } }>([
       { $match: { institutionId, studentId: userId } },
-      { $lookup: { from: "attendanceSessions", let: { sessionId: "$sessionId" }, pipeline: [{ $match: { institutionId, termId: sessionTermId, state: "CLOSED", $expr: { $eq: ["$_id", "$$sessionId"] } } }, { $project: { subjectId: 1, subjectName: 1, subjectCode: 1, className: 1, batchLabel: 1, programName: 1 } }], as: "session" } },
+      { $lookup: { from: "attendanceSessions", let: { sessionId: "$sessionId" }, pipeline: [{ $match: { institutionId, termId: sessionTermId, state: "CLOSED", $expr: { $eq: ["$_id", "$$sessionId"] } } }, { $project: { subjectId: 1, subjectName: 1, subjectCode: 1, sessionType: 1, className: 1, batchLabel: 1, programName: 1 } }], as: "session" } },
       { $unwind: "$session" },
       { $project: { status: 1, session: 1 } },
     ]).toArray(),
@@ -83,7 +88,7 @@ export async function getStudentSemesterReport(user: AppUser, termId?: string | 
   // A past semester's class/batch comes from that semester's sessions; fall back to the current profile.
   const classOption = program?.domains.flatMap((domain) => domain.classes).find((candidate) => candidate._id.equals(profile.classId));
   const sample = records[0]?.session;
-  const grouped = groupBySubject(records.map((record) => ({ status: record.status, subjectId: record.session.subjectId?.toString() ?? null, subjectName: record.session.subjectName ?? null, subjectCode: record.session.subjectCode ?? null })));
+  const grouped = groupBySubject(records.map((record) => ({ status: record.status, subjectId: record.session.subjectId?.toString() ?? null, subjectName: record.session.subjectName ?? null, subjectCode: record.session.subjectCode ?? null, sessionType: record.session.sessionType ?? null })));
   return {
     semester,
     student: { name: profile.fullName, rollNumber: profile.rollNumber, program: sample?.programName ?? program?.name ?? "", batch: sample?.batchLabel ?? batch?.label ?? "", className: sample?.className ?? classOption?.name ?? "" },

@@ -8,6 +8,7 @@ import { requireRole } from "@/lib/auth/session";
 import { getUserContext, shellUser } from "@/lib/data/live";
 import { decodeKey, getClassReportOptions, getClassSemesterReport, getTeacherRegister, getTeacherRegisterOptions, type ClassKey, type RegisterKey } from "@/lib/data/teacher-register";
 import { percentageText } from "@/lib/domain/reports";
+import { labsHeldText, subjectColumnLabel } from "@/lib/domain/class-reports";
 import { cn } from "@/lib/utils";
 
 type Search = { tab?: string; class?: string; from?: string; to?: string };
@@ -90,7 +91,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
             <div className="data-table-wrap">
               <table className="data-table attendance-table">
                 <thead>
-                  <tr><th scope="col">Student</th>{classReport.subjects.map((subject) => <th scope="col" key={subject.key} title={subject.teachers.join(", ")}>{subject.code || subject.name}</th>)}<th scope="col">Overall</th></tr>
+                  <tr><th scope="col">Student</th>{classReport.subjects.map((subject) => <th scope="col" key={subject.key} title={subject.teachers.join(", ")}>{subject.code || subject.name} · {subject.sessionType === "LAB" ? "Lab" : "Lec"}</th>)}<th scope="col">Overall</th></tr>
                 </thead>
                 <tbody>
                   {classReport.rows.map((row) => (
@@ -105,7 +106,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
             </div>
           ) : <p className="surface-body record-note">No students were on the roster for this class and semester.</p>}
           <div className="surface-body form-grid">
-            <p className="record-note">Subjects: {classReport.subjects.map((subject) => `${subject.code ? `${subject.code} — ` : ""}${subject.name} (${subject.teachers.join(", ")})`).join(" · ")}</p>
+            <p className="record-note">Subjects: {classReport.subjects.map((subject) => `${subjectColumnLabel(subject)}${labsHeldText(subject.heldByGroup)} — ${subject.teachers.join(", ")}`).join(" · ")}. Each student&rsquo;s lab total counts only the labs held for their own lab group.</p>
             <div className="page-actions">
               <ButtonLink href={`${downloadPath}?${query}&format=xlsx`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Excel report</ButtonLink>
             </div>

@@ -36,7 +36,7 @@ async function advanceBatch(request: Request, { params }: { params: Promise<{ id
     const changed = await data.batches.updateOne({ _id: batchId, institutionId, activeTermId: batch.activeTermId }, { $set: { activeTermId: termId, updatedAt: now } }, { session });
     if (!changed.modifiedCount) return { error: "The batch changed. Refresh before advancing it.", status: 409 };
     if (students.length) {
-      await data.studentEnrollments.insertMany(students.map((student) => ({ institutionId, userId: student.userId, programId: batch.programId, batchId, termId, domainId: student.studentProfile!.domainId, classId: student.studentProfile!.classId, status: student.status, createdAt: now, updatedAt: now })), { session });
+      await data.studentEnrollments.insertMany(students.map((student) => ({ institutionId, userId: student.userId, programId: batch.programId, batchId, termId, domainId: student.studentProfile!.domainId, classId: student.studentProfile!.classId, labGroupId: student.studentProfile!.labGroupId ?? null, status: student.status, createdAt: now, updatedAt: now })), { session });
       await data.memberships.updateMany({ institutionId, role: "student", "studentProfile.batchId": batchId, "studentProfile.termId": batch.activeTermId }, { $set: { "studentProfile.termId": termId, updatedAt: now } }, { session });
     }
     await data.auditEvents.insertOne({ institutionId, actorId: new ObjectId(user.id), action: "BATCH_SEMESTER_ADVANCED", resourceType: "batch", resourceId: batchId, before: { termId: batch.activeTermId }, after: { termId, students: students.length }, createdAt: now }, { session });

@@ -4,7 +4,7 @@ import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
 import { ObjectId } from "mongodb";
 import type { AppUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
-import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument, type RegularizationRequestDocument } from "@/lib/db/models";
+import { collections, type AttendanceRecordDocument, type AttendanceSessionDocument, type RegularizationRequestDocument, type SessionType } from "@/lib/db/models";
 import { institutionDayBoundary } from "@/lib/domain/reports";
 import { canRequestRegularization, type RegularizationState } from "@/lib/domain/regularization";
 import type { AttendanceStatus } from "@/lib/domain/types";
@@ -77,6 +77,8 @@ export type LiveAttendanceRow = {
   className: string;
   classCode: string;
   subjectName: string | null;
+  sessionType: SessionType;
+  labGroupName: string | null;
   status: AttendanceStatus;
   time: string;
   verificationReason: string | null;
@@ -136,6 +138,8 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
       className: String(session?.className ?? "Class"),
       classCode: String(session?.classCode ?? ""),
       subjectName: session?.subjectName ?? null,
+      sessionType: session?.sessionType ?? "LECTURE",
+      labGroupName: session?.labGroupName ?? null,
       status: record.status as AttendanceStatus,
       time: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone }) : "—",
       verificationReason: typeof record.reason === "string" ? record.reason : null,
@@ -191,6 +195,9 @@ export type TeacherClassOption = {
   classId: string;
   className: string;
   classCode: string;
+  labGroups: { id: string; name: string }[];
+  // Approved students of this class and semester who have no lab group yet (left off group labs).
+  studentsWithoutGroup: number;
 };
 
 export type SubjectOption = { id: string; name: string; code: string };
@@ -222,6 +229,11 @@ export async function getTeacherClassOptions(user: AppUser): Promise<TeacherClas
     ? await data.academicTerms.find({ _id: { $in: termIds }, institutionId, status: "ACTIVE" }).toArray()
     : [];
   const termMap = new Map(terms.map((term) => [term._id.toString(), term]));
+  const ungrouped = termIds.length ? await data.studentEnrollments.aggregate<{ _id: { batchId: ObjectId; termId: ObjectId; classId: ObjectId }; count: number }>([
+    { $match: { institutionId, termId: { $in: termIds }, status: "APPROVED", $or: [{ labGroupId: null }, { labGroupId: { $exists: false } }] } },
+    { $group: { _id: { batchId: "$batchId", termId: "$termId", classId: "$classId" }, count: { $sum: 1 } } },
+  ]).toArray() : [];
+  const ungroupedMap = new Map(ungrouped.map((group) => [`${group._id.batchId}:${group._id.termId}:${group._id.classId}`, group.count]));
   return batches.flatMap((batch) => {
     const program = programMap.get(batch.programId.toString());
     const term = termMap.get(batch.activeTermId.toString());
@@ -238,6 +250,8 @@ export async function getTeacherClassOptions(user: AppUser): Promise<TeacherClas
       classId: classOption._id.toString(),
       className: classOption.name,
       classCode: classOption.code,
+      labGroups: (classOption.labGroups ?? []).map((group) => ({ id: group._id.toString(), name: group.name })),
+      studentsWithoutGroup: ungroupedMap.get(`${batch._id}:${term._id}:${classOption._id}`) ?? 0,
     })));
   });
 }
