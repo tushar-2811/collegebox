@@ -49,6 +49,7 @@ type RosterRow = {
   distanceMetres?: number;
   reason?: string;
   regularized?: boolean;
+  sharedWith?: string[];
 };
 
 export function SessionClient({
@@ -325,6 +326,7 @@ export function SessionClient({
                         {student.distanceMetres != null
                           ? ` · ${Math.round(student.distanceMetres)} m away`
                           : ""}
+                        {student.sharedWith?.length ? <span className="shared-device-note"> · Same phone as {student.sharedWith.join(", ")}</span> : null}
                       </span>
                     </div>
                     <div className="record-status">

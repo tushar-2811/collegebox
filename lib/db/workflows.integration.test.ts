@@ -43,6 +43,7 @@ import { GET as exportAttendance } from "@/app/api/v1/exports/attendance/route";
 import { POST as manageLabGroups } from "@/app/api/v1/lab-groups/route";
 import { POST as teacherRegularize } from "@/app/api/v1/attendance-records/regularize/route";
 import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/route";
+import { GET as readSession } from "@/app/api/v1/sessions/[id]/route";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
@@ -671,5 +672,36 @@ describe("isolated MongoDB workflows", () => {
     expect(blocked.status).toBe(409);
     expect((await blocked.json()).failures).toHaveLength(1);
     expect(await data.regularizationRequests.countDocuments({ institutionId, recordId: secondOs._id })).toBe(0);
+  });
+
+  it("flags a second student checking in from the same phone in a session", async () => {
+    const [friend, other] = await seedStudents(2);
+    const session = await (await createSession()).json();
+    const checkInWith = (id: ObjectId, cookie?: string) => {
+      const base = request("/api/v1/check-ins", "POST", { code: session.code, location: null });
+      const headers = new Headers(base.headers);
+      if (cookie) headers.set("cookie", cookie);
+      return requestUsers.run(actor(id, "student"), () => checkIn(new Request(base, { headers })));
+    };
+    const first = await checkInWith(studentId);
+    expect(first.status).toBe(201);
+    const setCookie = first.headers.get("set-cookie") ?? "";
+    expect(setCookie).toMatch(/^cb_device=[A-Za-z0-9_-]{43};/);
+    expect(setCookie.toLowerCase()).toContain("httponly");
+    const cookie = setCookie.split(";")[0];
+    const shared = await checkInWith(friend, cookie);
+    expect((await shared.json())).toMatchObject({ status: "PRESENT_UNVERIFIED", reason: "SHARED_DEVICE" });
+    expect(shared.headers.get("set-cookie")).toBeNull();
+    expect((await (await checkInWith(other)).json()).reason).not.toBe("SHARED_DEVICE");
+    const data = collections(state.database!);
+    expect((await data.attendanceRecords.findOne({ institutionId, studentId }))?.reason).toBe("TEACHER_LOCATION_UNAVAILABLE");
+    const stored = await data.attendanceRecords.findOne({ institutionId, studentId: friend });
+    expect(stored?.deviceHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(stored?.deviceHash).not.toContain(cookie.split("=")[1]);
+    // The roster names who shared the phone, without exposing the hash.
+    const roster = await requestUsers.run(actor(teacherId, "teacher"), async () => (await readSession(new Request(`https://collegebox.test/api/v1/sessions/${session.id}`), { params: Promise.resolve({ id: session.id }) })).json());
+    const friendRow = roster.roster.find((row: { rollNumber: string }) => row.rollNumber === "L001");
+    expect(friendRow.sharedWith).toEqual(["R0"]);
+    expect(JSON.stringify(roster)).not.toContain(stored!.deviceHash!);
   });
 });

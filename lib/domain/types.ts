@@ -17,7 +17,9 @@ export type VerificationReason =
   | "MANUAL_DEVICE_FAILURE"
   | "MANUAL_CONNECTIVITY_FAILURE"
   | "MANUAL_ACCESSIBILITY_NEED"
-  | "MANUAL_OTHER";
+  | "MANUAL_OTHER"
+  // Another student already checked in from the same phone in this session.
+  | "SHARED_DEVICE";
 
 export type GeoPoint = {
   latitude: number;

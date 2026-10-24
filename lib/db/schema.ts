@@ -336,6 +336,7 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, studentId: 1 }, options: { unique: true } },
   { collection: "attendanceRecords", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
   { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, status: 1 } },
+  { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, deviceHash: 1 }, options: { partialFilterExpression: { deviceHash: { $type: "string" } } } },
   { collection: "locationEvidence", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
   { collection: "locationEvidence", key: { institutionId: 1, sessionId: 1 } },
   { collection: "auditEvents", key: { institutionId: 1, resourceType: 1, resourceId: 1, createdAt: -1 } },
