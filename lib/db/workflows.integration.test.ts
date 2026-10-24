@@ -41,6 +41,7 @@ import { GET as classSemesterDownload } from "@/app/api/v1/reports/class-semeste
 import { GET as registerDownload } from "@/app/api/v1/reports/register/route";
 import { GET as exportAttendance } from "@/app/api/v1/exports/attendance/route";
 import { POST as manageLabGroups } from "@/app/api/v1/lab-groups/route";
+import { POST as teacherRegularize } from "@/app/api/v1/attendance-records/regularize/route";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
@@ -380,7 +381,8 @@ describe("isolated MongoDB workflows", () => {
     const data = collections(state.database!);
     expect((await data.regularizationRequests.findOne({ _id: new ObjectId(id) }))?.status).toBe("CLOSED");
     expect((await decide(id, { decision: "approve" })).status).toBe(409);
-    expect((await data.attendanceRecords.findOne({ _id: record._id }))?.regularizedAt).toBeUndefined();
+    // Marking present after the session closed counts as the teacher regularizing it.
+    expect((await data.attendanceRecords.findOne({ _id: record._id }))?.regularizedBy).toBe("TEACHER");
   });
 
   it("refuses an approval when the record changed after the request", async () => {
@@ -573,5 +575,34 @@ describe("isolated MongoDB workflows", () => {
     state.user = actor(adminId, "admin");
     expect((await advanceBatch(request(`/api/v1/batches/${batchId}/advance`, "POST", { termId: nextTermId.toString() }), { params: Promise.resolve({ id: batchId.toString() }) })).status).toBe(200);
     expect((await collections(state.database!).studentEnrollments.findOne({ institutionId, userId: studentId, termId: nextTermId }))?.labGroupId).toEqual(g1);
+  });
+
+  it("lets a teacher mark students present for their own sessions all semester, not after it", async () => {
+    const record = await absentRecord();
+    const data = collections(state.database!);
+    // Make the session 12 days old: beyond the old 7-day limit, still the current semester.
+    const twelveDaysAgo = new Date(Date.now() - 12 * 24 * 60 * 60_000);
+    await data.attendanceSessions.updateOne({ _id: record.sessionId }, { $set: { openedAt: twelveDaysAgo, closesAt: twelveDaysAgo, closedAt: twelveDaysAgo } });
+    const { id: requestId } = await (await raise(record._id)).json();
+    const mark = (user: ReturnType<typeof actor>, recordIds: string[]) => requestUsers.run(user, () => teacherRegularize(request("/api/v1/attendance-records/regularize", "POST", { recordIds, reason: "present, phone failed" })));
+    const otherTeacher = new ObjectId();
+    await data.memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Other", designation: "Professor", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
+    expect((await mark(actor(otherTeacher, "teacher"), [record._id.toString()])).status).toBe(403);
+    expect((await mark(actor(teacherId, "teacher"), [record._id.toString()])).status).toBe(200);
+    expect(await data.attendanceRecords.findOne({ _id: record._id })).toMatchObject({ status: "PRESENT_MANUAL", regularizedBy: "TEACHER", reason: "Regularized by teacher: present, phone failed" });
+    expect((await data.regularizationRequests.findOne({ _id: new ObjectId(requestId) }))?.status).toBe("CLOSED");
+    expect(await data.auditEvents.countDocuments({ institutionId, action: "ATTENDANCE_REGULARIZED_BY_TEACHER" })).toBe(1);
+    // Already present now, so a repeat is refused rather than silently rewritten.
+    expect((await mark(actor(teacherId, "teacher"), [record._id.toString()])).status).toBe(409);
+    // The single-record review also works beyond 7 days within the semester.
+    const second = await absentRecord();
+    await data.attendanceSessions.updateOne({ _id: second.sessionId }, { $set: { closedAt: twelveDaysAgo } });
+    expect((await requestUsers.run(actor(teacherId, "teacher"), () => reviewRecord(request(`/api/v1/attendance-records/${second._id}`, "PATCH", { status: "PRESENT_MANUAL", reason: "Confirmed later" }), { params: Promise.resolve({ id: second._id.toString() }) }))).status).toBe(200);
+    expect((await data.attendanceRecords.findOne({ _id: second._id }))?.regularizedBy).toBe("TEACHER");
+    // Once the batch moves to the next semester, the old sessions are locked for teachers.
+    const third = await absentRecord();
+    state.user = actor(adminId, "admin");
+    expect((await advanceBatch(request(`/api/v1/batches/${batchId}/advance`, "POST", { termId: nextTermId.toString() }), { params: Promise.resolve({ id: batchId.toString() }) })).status).toBe(200);
+    expect((await mark(actor(teacherId, "teacher"), [third._id.toString()])).status).toBe(403);
   });
 });

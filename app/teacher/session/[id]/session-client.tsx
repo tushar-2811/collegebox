@@ -69,6 +69,8 @@ export function SessionClient({
   const [reviewStatus, setReviewStatus] = useState<"PRESENT_MANUAL" | "ABSENT">("PRESENT_MANUAL");
   const [reviewReason, setReviewReason] = useState("");
   const [saving, setSaving] = useState(false);
+  // Server-computed: own session in the batch's current semester (or administrator).
+  const [canEdit, setCanEdit] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (review) dialog.current?.showModal(); }, [review]);
 
@@ -80,6 +82,7 @@ export function SessionClient({
       error?: string;
       session?: SessionData;
       roster?: RosterRow[];
+      canEdit?: boolean;
     } | null;
     if (!response.ok || !body?.session) {
       setError(body?.error ?? "Session could not be loaded.");
@@ -87,6 +90,7 @@ export function SessionClient({
     }
     setSession(body.session);
     setRoster(body.roster ?? []);
+    setCanEdit(Boolean(body.canEdit));
     setError(null);
   }, [id]);
 
@@ -327,7 +331,7 @@ export function SessionClient({
                       <StatusChip status={student.status} />
                       {student.regularized ? <StatusChip status="REGULARIZED" compact /> : null}
                     </div>
-                    <div className="roster-actions"><Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={session.state === "CANCELLED" || (role !== "admin" && now > new Date(session.closedAt ?? session.closesAt).getTime() + 7 * 24 * 60 * 60_000)} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
+                    <div className="roster-actions"><Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={!canEdit} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
                   </div>
                 ))}
               </div>

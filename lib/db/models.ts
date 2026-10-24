@@ -268,6 +268,10 @@ export type AttendanceRecordDocument = {
   reviewedBy?: ObjectId;
   reviewedAt?: Date;
   regularizedAt?: Date;
+  // Who regularized it: the student's approved request, or the teacher directly.
+  regularizedBy?: "STUDENT_REQUEST" | "TEACHER";
+  // Keyed hash of the device token used to check in (proxy detection); never the raw token.
+  deviceHash?: string;
   createdAt: Date;
   updatedAt: Date;
 };

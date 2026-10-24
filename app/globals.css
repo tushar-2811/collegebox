@@ -1237,3 +1237,7 @@ textarea {
 .kind-chip.lab { background: #fff0e0; color: #9a4b00; }
 .lab-group-code { display: flex; gap: 6px; }
 .lab-group-code .input { flex: 1; }
+.checkbox-row { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.checkbox-row input { width: 18px; height: 18px; accent-color: var(--color-indigo); }
+.session-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.session-check { font-size: 0.82rem; color: var(--color-ink-muted); }

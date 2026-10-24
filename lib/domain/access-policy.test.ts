@@ -15,12 +15,12 @@ describe("college access policy", () => {
     expect(membershipTransition("DEACTIVATED", "reactivate")).toBe("APPROVED");
   });
 
-  it("limits teachers to their own session and seven-day window", () => {
-    const close = new Date("2026-09-01T10:00:00Z");
-    expect(canReviewAttendance("teacher", "teacher", "teacher", close, close, new Date("2026-09-08T10:00:00Z"))).toBe(true);
-    expect(canReviewAttendance("teacher", "teacher", "teacher", close, close, new Date("2026-09-08T10:00:01Z"))).toBe(false);
-    expect(canReviewAttendance("teacher", "other", "teacher", close, close, close)).toBe(false);
-    expect(canReviewAttendance("student", "student", "student", close, close, close)).toBe(false);
-    expect(canReviewAttendance("admin", "other", "admin", close, close, new Date("2026-10-01"))).toBe(true);
+  it("lets teachers change their own sessions for the whole current semester only", () => {
+    expect(canReviewAttendance("teacher", "teacher", "teacher", "term-5", "term-5")).toBe(true);
+    expect(canReviewAttendance("teacher", "teacher", "teacher", "term-4", "term-5")).toBe(false);
+    expect(canReviewAttendance("teacher", "teacher", "teacher", "term-5", null)).toBe(false);
+    expect(canReviewAttendance("teacher", "other", "teacher", "term-5", "term-5")).toBe(false);
+    expect(canReviewAttendance("student", "student", "student", "term-5", "term-5")).toBe(false);
+    expect(canReviewAttendance("admin", "other", "admin", "term-4", "term-5")).toBe(true);
   });
 });

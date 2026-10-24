@@ -5,6 +5,8 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { finalizeSession } from "@/lib/data/session-lifecycle";
+import { currentTermId } from "@/lib/data/current-term";
+import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { withApiGuard } from "@/lib/security/api-guard";
 
 const actionSchema = z.object({ action: z.literal("close") });
@@ -43,6 +45,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const userMap = new Map(users.map((user) => [user._id.toString(), user]));
   const membershipMap = new Map(memberships.map((membership) => [membership.userId.toString(), membership]));
   return NextResponse.json({
+    canEdit: result.session.state !== "CANCELLED" && canReviewAttendance(result.user.role, result.session.teacherId.toString(), result.user.id, result.session.termId.toString(), await currentTermId(data, result.session.institutionId, result.session.batchId)),
     session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ? `${result.session.subjectName} (${result.session.subjectCode})` : null, teacher: result.session.teacherName, code: result.session.code, state: result.session.state, openedAt: result.session.openedAt, closesAt: result.session.closesAt },
     roster: records.map((record) => { const student = userMap.get(record.studentId.toString()); const profile = membershipMap.get(record.studentId.toString())?.studentProfile; const name = String(student?.displayName ?? profile?.fullName ?? "Student"); return { id: record._id.toString(), name, rollNumber: String(profile?.rollNumber ?? ""), avatar: name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase(), status: record.status, checkedInAt: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : undefined, distanceMetres: record.distanceMetres, reason: record.reason, regularized: record.regularizedAt instanceof Date }; }),
   });

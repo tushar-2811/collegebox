@@ -132,3 +132,33 @@ export async function getClassSemesterReport(user: AppUser, key: ClassKey) {
   const report = buildClassSemesterReport(toReportSessions(sessions), await loadRecords(scope, sessions));
   return { ...report, college: scope.college, label: sessions[0] ? classLabel(sessions[0]) : "", institutionId: scope.institutionId, actorId: scope.teacherId };
 }
+
+export type RegularizableStudent = { id: string; name: string; rollNumber: string; records: { recordId: string; date: string; status: "ABSENT" | "PRESENT_UNVERIFIED" }[] };
+
+// Absent or awaiting-review records in the teacher's own closed sessions for one register selection,
+// limited to the batch's current semester (the window in which teachers may regularize).
+export async function getRegularizableRecords(user: AppUser, key: RegisterKey) {
+  const scope = await staffScope(user);
+  if (!scope || user.role !== "teacher") return null;
+  const batch = await scope.data.batches.findOne({ _id: new ObjectId(key.batchId), institutionId: scope.institutionId }, { projection: { activeTermId: 1 } });
+  if (!batch || batch.activeTermId.toString() !== key.termId) return { currentSemester: false, students: [] as RegularizableStudent[] };
+  const filter: Filter<AttendanceSessionDocument> = { ...classFilter(scope.institutionId, key), teacherId: scope.teacherId, subjectId: new ObjectId(key.subjectId) };
+  if (key.sessionType === "LAB") Object.assign(filter, { sessionType: "LAB", labGroupId: key.labGroupId ? new ObjectId(key.labGroupId) : null });
+  else Object.assign(filter, { sessionType: { $in: ["LECTURE", null] } });
+  const sessions = await scope.data.attendanceSessions.find(filter).sort({ openedAt: 1 }).limit(500).toArray();
+  const sessionMap = new Map(sessions.map((session) => [session._id.toString(), session]));
+  const records = (await loadRecords(scope, sessions)).filter((record) => record.status === "ABSENT" || record.status === "PRESENT_UNVERIFIED");
+  const ids = await scope.data.attendanceRecords.find({ institutionId: scope.institutionId, sessionId: { $in: sessions.map((session) => session._id) }, status: { $in: ["ABSENT", "PRESENT_UNVERIFIED"] } }, { projection: { _id: 1, sessionId: 1, studentId: 1 } }).toArray();
+  const idFor = new Map(ids.map((record) => [`${record.sessionId}:${record.studentId}`, record._id.toString()]));
+  const format = (date: Date) => date.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: scope.college.timezone });
+  const students = new Map<string, RegularizableStudent>();
+  for (const record of records) {
+    const recordId = idFor.get(`${record.sessionId}:${record.studentId}`);
+    const session = sessionMap.get(record.sessionId);
+    if (!recordId || !session) continue;
+    const student = students.get(record.studentId) ?? { id: record.studentId, name: record.studentName, rollNumber: record.rollNumber, records: [] };
+    student.records.push({ recordId, date: format(session.openedAt), status: record.status as "ABSENT" | "PRESENT_UNVERIFIED" });
+    students.set(record.studentId, student);
+  }
+  return { currentSemester: true, students: [...students.values()].sort((first, second) => first.rollNumber.localeCompare(second.rollNumber, undefined, { numeric: true })) };
+}

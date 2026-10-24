@@ -49,7 +49,7 @@ async function decideRegularization(request: Request, { params }: { params: Prom
       if (approve) {
         const record = await transactionData.attendanceRecords.findOneAndUpdate(
           { _id: pending.recordId, institutionId, studentId: pending.studentId, status: "ABSENT" },
-          { $set: { status: "PRESENT_MANUAL", reason: regularizedReason(pending.reason), reviewedBy: teacherId, reviewedAt: now, regularizedAt: now, updatedAt: now } },
+          { $set: { status: "PRESENT_MANUAL", reason: regularizedReason(pending.reason), reviewedBy: teacherId, reviewedAt: now, regularizedAt: now, regularizedBy: "STUDENT_REQUEST", updatedAt: now } },
           { session: transaction, returnDocument: "after" },
         );
         if (!record) throw new DecisionConflict("This attendance record changed after the request was raised. Refresh and review it again.");

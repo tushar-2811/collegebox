@@ -233,6 +233,8 @@ export const collectionValidators: Record<CollectionName, Document> = {
       reviewedBy: objectId,
       reviewedAt: date,
       regularizedAt: date,
+      regularizedBy: { enum: ["STUDENT_REQUEST", "TEACHER"] },
+      deviceHash: string,
       ...timestamps,
     },
   ),
