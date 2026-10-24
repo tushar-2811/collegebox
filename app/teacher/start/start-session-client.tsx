@@ -22,6 +22,8 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
   const [termId, setTermId] = useState(initial?.termId ?? "");
   const [classId, setClassId] = useState(initial?.classId ?? "");
   const [subjectId, setSubjectId] = useState("");
+  const [sessionType, setSessionType] = useState<"LECTURE" | "LAB" | "">("");
+  const [labGroupId, setLabGroupId] = useState("");
   const [duration, setDuration] = useState(5);
   const [location, setLocation] = useState<LocationReading | null>(null);
   const [manualMode, setManualMode] = useState(false);
@@ -38,6 +40,8 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
   const selectedClass = classes.find((option) => option.classId === classId);
   const programSubjects = subjects[programId] ?? [];
   const selectedSubject = programSubjects.find((subject) => subject.id === subjectId);
+  const labGroups = selectedClass?.labGroups ?? [];
+  const chosenGroup = labGroups.find((group) => group.id === labGroupId);
 
   function chooseProgram(nextProgramId: string) {
     setRequestKey(null);
@@ -81,7 +85,7 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
   const weakLocation = !manualMode && location !== null && location.accuracyMetres > LOCATION_ACCURACY_LIMIT_METRES;
 
   async function start() {
-    if ((!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || !selectedSubject) return;
+    if ((!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || !selectedSubject || !sessionType) return;
     setState("starting");
     setError(null);
     const identifier = requestKey ?? crypto.randomUUID();
@@ -90,7 +94,7 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
     const response = await fetch("/api/v1/sessions", {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": identifier },
-      body: JSON.stringify({ programId, batchId, termId, classId, subjectId, durationMinutes: duration, location: manualMode ? null : location, ...(manualMode ? { manualReason } : {}) }),
+      body: JSON.stringify({ programId, batchId, termId, classId, subjectId, sessionType, labGroupId: sessionType === "LAB" && labGroupId ? labGroupId : null, durationMinutes: duration, location: manualMode ? null : location, ...(manualMode ? { manualReason } : {}) }),
     });
     const body = (await response.json().catch(() => null)) as { error?: string; id?: string } | null;
     if (!response.ok || !body?.id) {
@@ -115,7 +119,7 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
             <div className="field"><label htmlFor="program">Program</label><select className="select" id="program" value={programId} onChange={(event) => chooseProgram(event.target.value)}>{programs.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></div>
             <div className="field"><label htmlFor="batch">Batch</label><select className="select" id="batch" value={batchId} onChange={(event) => chooseBatch(event.target.value)}>{batches.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></div>
             <div className="field"><label htmlFor="term">Active semester</label><select className="select" id="term" value={termId} onChange={(event) => chooseTerm(event.target.value)}>{terms.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select><span className="field-hint">Controlled by the selected batch.</span></div>
-            <div className="field"><label htmlFor="class">Class</label><select className="select" id="class" value={classId} onChange={(event) => { setClassId(event.target.value); setRequestKey(null); }}>{classes.map((option) => <option value={option.classId} key={option.classId}>{[option.classCode, option.className !== option.classCode ? option.className : null, option.domainName].filter(Boolean).join(" · ")}</option>)}</select></div>
+            <div className="field"><label htmlFor="class">Class</label><select className="select" id="class" value={classId} onChange={(event) => { setClassId(event.target.value); setLabGroupId(""); setRequestKey(null); }}>{classes.map((option) => <option value={option.classId} key={option.classId}>{[option.classCode, option.className !== option.classCode ? option.className : null, option.domainName].filter(Boolean).join(" · ")}</option>)}</select></div>
           </div>
           <div className="field">
             <label htmlFor="subject">Subject</label>
@@ -128,12 +132,34 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
               <p className="form-error" role="status">This program has no active subjects yet. Ask your college administrator to add subjects to the academic catalog.</p>
             )}
           </div>
+          <fieldset className="field session-type-field">
+            <legend>Class type</legend>
+            <div className="segmented" role="radiogroup" aria-label="Class type">
+              {(["LECTURE", "LAB"] as const).map((type) => (
+                <label key={type} className={sessionType === type ? "active" : undefined}>
+                  <input type="radio" name="sessionType" value={type} checked={sessionType === type} onChange={() => { setSessionType(type); setRequestKey(null); }} />
+                  {type === "LECTURE" ? "Lecture" : "Lab"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {sessionType === "LAB" ? (
+            <div className="field">
+              <label htmlFor="labGroup">Lab group</label>
+              <select className="select" id="labGroup" value={labGroupId} onChange={(event) => { setLabGroupId(event.target.value); setRequestKey(null); }}>
+                <option value="">Whole class</option>
+                {labGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+              </select>
+              {!labGroups.length ? <span className="field-hint">This class has no lab groups yet, so the lab includes the whole class. Your administrator can add groups in Academics.</span> : null}
+              {chosenGroup && selectedClass && selectedClass.studentsWithoutGroup > 0 ? <p className="form-error" role="status">{selectedClass.studentsWithoutGroup} {selectedClass.studentsWithoutGroup === 1 ? "student" : "students"} in {selectedClass.className} {selectedClass.studentsWithoutGroup === 1 ? "isn't" : "aren't"} in a lab group yet and won&rsquo;t be on this {chosenGroup.name} roster.</p> : null}
+            </div>
+          ) : null}
           <div className="field session-duration-field"><label htmlFor="duration">Check-in window</label><select className="select" id="duration" value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value={5}>5 minutes</option><option value={8}>8 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option></select></div>
           <label className="field"><span><input type="checkbox" checked={manualMode} onChange={(event) => { setManualMode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> Manual attendance</span></label>
           {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><Button variant={location ? "secondary" : "primary"} onClick={() => void captureLocation()} disabled={state !== "idle"}>{state === "locating" ? <LoaderCircle className="spin" size={18} /> : location ? <CheckCircle2 size={18} /> : <Crosshair size={18} />}{state === "locating" ? (locatingAccuracy ? `Improving accuracy · ±${Math.round(locatingAccuracy)} m` : "Finding location…") : location ? `Captured · ±${Math.round(location.accuracyMetres)} m` : "Capture location"}</Button></div>}
           {weakLocation ? <div className="info-panel warning" role="status"><h3>Location too imprecise to verify students</h3><p>Your reading is accurate to ±{Math.round(location!.accuracyMetres)} m. Students are verified only when readings are within ±{LOCATION_ACCURACY_LIMIT_METRES} m, so every check-in would go to your review. Move near a window or open area and capture again, or use a phone instead of a laptop.</p><Button variant="secondary" onClick={() => void captureLocation()} disabled={state !== "idle"}><RotateCw size={17} /> Capture again</Button></div> : null}
           {error ? <div className="info-panel danger" role="alert"><h3>Session not ready</h3><p>{error}</p></div> : null}
-          <Button size="large" disabled={(!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || !selectedSubject || state !== "idle"} onClick={start}>{state === "starting" ? <LoaderCircle className="spin" size={19} /> : <Play size={19} />} Start attendance session</Button>
+          <Button size="large" disabled={(!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || !selectedSubject || !sessionType || state !== "idle"} onClick={start}>{state === "starting" ? <LoaderCircle className="spin" size={19} /> : <Play size={19} />} Start attendance session</Button>
         </div>
       </section>}
       <div className="info-panel"><h3><MapPin size={15} /> Exact-class attendance</h3><p>Only approved students enrolled in the selected program, batch, semester, and class are added to this session.</p></div>

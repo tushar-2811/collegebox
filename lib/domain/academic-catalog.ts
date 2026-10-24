@@ -1,8 +1,10 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import type { ProgramDomain } from "@/lib/db/models";
+import type { LabGroup, ProgramDomain } from "@/lib/db/models";
 
-const classSchema = z.object({ name: z.string().trim().min(1).max(80), code: z.string().trim().min(1).max(30) });
+const labGroupSchema = z.object({ name: z.string().trim().min(1).max(40), code: z.string().trim().min(1).max(20) });
+const classSchema = z.object({ name: z.string().trim().min(1).max(80), code: z.string().trim().min(1).max(30), labGroups: z.array(labGroupSchema).max(12).optional() })
+  .refine((classOption) => !classOption.labGroups || new Set(classOption.labGroups.map((group) => group.code.toUpperCase())).size === classOption.labGroups.length, "Lab group codes must be unique within a class.");
 const domainSchema = z.object({ name: z.string().trim().min(2).max(120), code: z.string().trim().min(1).max(30), classes: z.array(classSchema).min(1).max(50) });
 const programSchema = z.object({
   name: z.string().trim().min(2).max(120), code: z.string().trim().min(1).max(30), legacyNames: z.array(z.string().trim()).default([]), durationYears: z.number().int().min(1).max(10),
@@ -34,8 +36,21 @@ export function mergeDomains(existingDomains: ProgramDomain[], inputDomains: Col
     const existingClasses = existing?.classes ?? [];
     const classCodes = new Set(domain.classes.map((classOption) => classOption.code.toUpperCase()));
     return { _id: existing?._id instanceof ObjectId ? existing._id : new ObjectId(), name: domain.name, normalizedName: domain.name.toLowerCase(), code: domain.code.toUpperCase(), classes: [
-      ...domain.classes.map((classOption) => ({ _id: existingClasses.find((candidate) => String(candidate.code).toUpperCase() === classOption.code.toUpperCase())?._id ?? new ObjectId(), name: classOption.name, normalizedName: classOption.name.toLowerCase(), code: classOption.code.toUpperCase() })),
+      ...domain.classes.map((classOption) => {
+        const existingClass = existingClasses.find((candidate) => String(candidate.code).toUpperCase() === classOption.code.toUpperCase());
+        const labGroups = mergeLabGroups(existingClass?.labGroups ?? [], classOption.labGroups);
+        return { _id: existingClass?._id ?? new ObjectId(), name: classOption.name, normalizedName: classOption.name.toLowerCase(), code: classOption.code.toUpperCase(), ...(labGroups.length ? { labGroups } : {}) };
+      }),
       ...existingClasses.filter((classOption) => !classCodes.has(String(classOption.code).toUpperCase())),
     ] };
   }), ...existingDomains.filter((domain) => !importedCodes.has(String(domain.code).toUpperCase()))];
+}
+// Keeps lab group ids stable by code; groups not in the import are kept so historical sessions still resolve.
+export function mergeLabGroups(existing: LabGroup[], imported?: { name: string; code: string }[]): LabGroup[] {
+  if (!imported) return existing;
+  const codes = new Set(imported.map((group) => group.code.toUpperCase()));
+  return [
+    ...imported.map((group) => ({ _id: existing.find((candidate) => candidate.code.toUpperCase() === group.code.toUpperCase())?._id ?? new ObjectId(), name: group.name, code: group.code.toUpperCase() })),
+    ...existing.filter((group) => !codes.has(group.code.toUpperCase())),
+  ];
 }

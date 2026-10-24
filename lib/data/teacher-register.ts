@@ -3,26 +3,36 @@ import "server-only";
 import { ObjectId, type Filter, type WithId } from "mongodb";
 import type { AppUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
-import { collections, type AttendanceSessionDocument } from "@/lib/db/models";
+import { collections, type AttendanceSessionDocument, type SessionType } from "@/lib/db/models";
+import { sessionKindLabel } from "@/lib/domain/lab-groups";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
 import { buildClassSemesterReport, buildRegister, type ReportRecord, type ReportSession } from "@/lib/domain/class-reports";
 import { institutionDayBoundary } from "@/lib/domain/reports";
 
 export type ClassKey = { programId: string; batchId: string; termId: string; classId: string };
-export type RegisterKey = ClassKey & { subjectId: string };
+// A register covers one subject and class type; labs may also be limited to one lab group ("class" = whole class).
+export type RegisterKey = ClassKey & { subjectId: string; sessionType: SessionType; labGroupId: string | null };
 export type ReportOption<T> = { value: string; label: string; key: T };
 
 const classFields = ["programId", "batchId", "termId", "classId"] as const;
 
 export function encodeKey(key: ClassKey | RegisterKey) {
-  return [...classFields.map((field) => key[field]), "subjectId" in key ? key.subjectId : null].filter(Boolean).join(".");
+  const base = classFields.map((field) => key[field]);
+  return ("subjectId" in key ? [...base, key.subjectId, key.sessionType, key.labGroupId ?? "class"] : base).join(".");
 }
 
 export function decodeKey(value: string | null | undefined, withSubject: boolean): RegisterKey | ClassKey | null {
   const parts = (value ?? "").split(".");
-  if (parts.length !== (withSubject ? 5 : 4) || !parts.every((part) => ObjectId.isValid(part))) return null;
-  const [programId, batchId, termId, classId, subjectId] = parts;
-  return withSubject ? { programId, batchId, termId, classId, subjectId } : { programId, batchId, termId, classId };
+  if (!withSubject) {
+    if (parts.length !== 4 || !parts.every((part) => ObjectId.isValid(part))) return null;
+    const [programId, batchId, termId, classId] = parts;
+    return { programId, batchId, termId, classId };
+  }
+  if (parts.length !== 7) return null;
+  const [programId, batchId, termId, classId, subjectId, sessionType, group] = parts;
+  if (![programId, batchId, termId, classId, subjectId].every((part) => ObjectId.isValid(part)) || (sessionType !== "LECTURE" && sessionType !== "LAB")) return null;
+  if (group !== "class" && (sessionType !== "LAB" || !ObjectId.isValid(group))) return null;
+  return { programId, batchId, termId, classId, subjectId, sessionType, labGroupId: group === "class" ? null : group };
 }
 
 async function staffScope(user: AppUser) {
@@ -56,7 +66,7 @@ async function loadRecords(scope: NonNullable<Awaited<ReturnType<typeof staffSco
 }
 
 function toReportSessions(sessions: WithId<AttendanceSessionDocument>[]): ReportSession[] {
-  return sessions.map((session) => ({ id: session._id.toString(), openedAt: session.openedAt, subjectId: session.subjectId?.toString() ?? null, subjectName: session.subjectName ?? null, subjectCode: session.subjectCode ?? null, teacherName: session.teacherName }));
+  return sessions.map((session) => ({ id: session._id.toString(), openedAt: session.openedAt, subjectId: session.subjectId?.toString() ?? null, subjectName: session.subjectName ?? null, subjectCode: session.subjectCode ?? null, teacherName: session.teacherName, sessionType: session.sessionType ?? "LECTURE", labGroupName: session.labGroupName ?? null }));
 }
 
 // Class + subject combinations from sessions this teacher conducted.
@@ -66,9 +76,10 @@ export async function getTeacherRegisterOptions(user: AppUser): Promise<ReportOp
   const sessions = await scope.data.attendanceSessions.find({ institutionId: scope.institutionId, teacherId: scope.teacherId, state: "CLOSED", subjectId: { $exists: true } }).sort({ openedAt: -1 }).toArray();
   const options = new Map<string, ReportOption<RegisterKey>>();
   for (const session of sessions) {
-    const key = { programId: session.programId.toString(), batchId: session.batchId.toString(), termId: session.termId.toString(), classId: session.classId.toString(), subjectId: session.subjectId!.toString() };
+    const sessionType = session.sessionType ?? "LECTURE";
+    const key: RegisterKey = { programId: session.programId.toString(), batchId: session.batchId.toString(), termId: session.termId.toString(), classId: session.classId.toString(), subjectId: session.subjectId!.toString(), sessionType, labGroupId: sessionType === "LAB" ? session.labGroupId?.toString() ?? null : null };
     const value = encodeKey(key);
-    if (!options.has(value)) options.set(value, { value, key, label: `${classLabel(session)} — ${session.subjectName} (${session.subjectCode})` });
+    if (!options.has(value)) options.set(value, { value, key, label: `${classLabel(session)} — ${session.subjectName} (${session.subjectCode}) · ${sessionKindLabel(session)}` });
   }
   return [...options.values()];
 }
@@ -98,6 +109,9 @@ export async function getTeacherRegister(user: AppUser, key: RegisterKey, range:
   if (!scope || user.role !== "teacher") return null;
   await finalizeExpiredSessions({ institutionId: scope.institutionId, teacherId: scope.teacherId });
   const filter: Filter<AttendanceSessionDocument> = { ...classFilter(scope.institutionId, key), teacherId: scope.teacherId, subjectId: new ObjectId(key.subjectId) };
+  // Lectures include sessions saved before types existed (no sessionType); labs match their group exactly.
+  if (key.sessionType === "LAB") Object.assign(filter, { sessionType: "LAB", labGroupId: key.labGroupId ? new ObjectId(key.labGroupId) : null });
+  else Object.assign(filter, { sessionType: { $in: ["LECTURE", null] } });
   if (range.from || range.to) {
     filter.openedAt = {};
     if (range.from) filter.openedAt.$gte = institutionDayBoundary(range.from, scope.college.timezone);
@@ -106,7 +120,7 @@ export async function getTeacherRegister(user: AppUser, key: RegisterKey, range:
   const sessions = await scope.data.attendanceSessions.find(filter).sort({ openedAt: 1 }).limit(500).toArray();
   const register = buildRegister(toReportSessions(sessions), await loadRecords(scope, sessions));
   const first = sessions[0];
-  return { ...register, college: scope.college, label: first ? classLabel(first) : "", subject: first ? `${first.subjectName} (${first.subjectCode})` : "", teacher: user.name };
+  return { ...register, college: scope.college, label: first ? classLabel(first) : "", subject: first ? `${first.subjectName} (${first.subjectCode}) · ${sessionKindLabel(first)}` : "", teacher: user.name };
 }
 
 export async function getClassSemesterReport(user: AppUser, key: ClassKey) {
@@ -117,4 +131,34 @@ export async function getClassSemesterReport(user: AppUser, key: ClassKey) {
   const sessions = await scope.data.attendanceSessions.find(classFilter(scope.institutionId, key)).sort({ openedAt: 1 }).limit(5000).toArray();
   const report = buildClassSemesterReport(toReportSessions(sessions), await loadRecords(scope, sessions));
   return { ...report, college: scope.college, label: sessions[0] ? classLabel(sessions[0]) : "", institutionId: scope.institutionId, actorId: scope.teacherId };
+}
+
+export type RegularizableStudent = { id: string; name: string; rollNumber: string; records: { recordId: string; date: string; status: "ABSENT" | "PRESENT_UNVERIFIED" }[] };
+
+// Absent or awaiting-review records in the teacher's own closed sessions for one register selection,
+// limited to the batch's current semester (the window in which teachers may regularize).
+export async function getRegularizableRecords(user: AppUser, key: RegisterKey) {
+  const scope = await staffScope(user);
+  if (!scope || user.role !== "teacher") return null;
+  const batch = await scope.data.batches.findOne({ _id: new ObjectId(key.batchId), institutionId: scope.institutionId }, { projection: { activeTermId: 1 } });
+  if (!batch || batch.activeTermId.toString() !== key.termId) return { currentSemester: false, students: [] as RegularizableStudent[] };
+  const filter: Filter<AttendanceSessionDocument> = { ...classFilter(scope.institutionId, key), teacherId: scope.teacherId, subjectId: new ObjectId(key.subjectId) };
+  if (key.sessionType === "LAB") Object.assign(filter, { sessionType: "LAB", labGroupId: key.labGroupId ? new ObjectId(key.labGroupId) : null });
+  else Object.assign(filter, { sessionType: { $in: ["LECTURE", null] } });
+  const sessions = await scope.data.attendanceSessions.find(filter).sort({ openedAt: 1 }).limit(500).toArray();
+  const sessionMap = new Map(sessions.map((session) => [session._id.toString(), session]));
+  const records = (await loadRecords(scope, sessions)).filter((record) => record.status === "ABSENT" || record.status === "PRESENT_UNVERIFIED");
+  const ids = await scope.data.attendanceRecords.find({ institutionId: scope.institutionId, sessionId: { $in: sessions.map((session) => session._id) }, status: { $in: ["ABSENT", "PRESENT_UNVERIFIED"] } }, { projection: { _id: 1, sessionId: 1, studentId: 1 } }).toArray();
+  const idFor = new Map(ids.map((record) => [`${record.sessionId}:${record.studentId}`, record._id.toString()]));
+  const format = (date: Date) => date.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: scope.college.timezone });
+  const students = new Map<string, RegularizableStudent>();
+  for (const record of records) {
+    const recordId = idFor.get(`${record.sessionId}:${record.studentId}`);
+    const session = sessionMap.get(record.sessionId);
+    if (!recordId || !session) continue;
+    const student = students.get(record.studentId) ?? { id: record.studentId, name: record.studentName, rollNumber: record.rollNumber, records: [] };
+    student.records.push({ recordId, date: format(session.openedAt), status: record.status as "ABSENT" | "PRESENT_UNVERIFIED" });
+    students.set(record.studentId, student);
+  }
+  return { currentSemester: true, students: [...students.values()].sort((first, second) => first.rollNumber.localeCompare(second.rollNumber, undefined, { numeric: true })) };
 }

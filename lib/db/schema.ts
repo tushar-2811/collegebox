@@ -31,6 +31,7 @@ const studentProfile = objectSchema(
     domainId: objectId,
     classId: objectId,
     termId: objectId,
+    labGroupId: { bsonType: ["objectId", "null"] },
   },
 );
 delete studentProfile.properties._id;
@@ -46,9 +47,11 @@ const staffProfile = objectSchema(
 );
 delete staffProfile.properties._id;
 
+const labGroup = objectSchema(["_id", "name", "code"], { name: string, code: string });
+
 const programClass = objectSchema(
   ["_id", "name", "normalizedName", "code"],
-  { name: string, normalizedName: string, code: string },
+  { name: string, normalizedName: string, code: string, labGroups: { bsonType: "array", maxItems: 12, items: labGroup } },
 );
 
 const programDomain = objectSchema(
@@ -75,7 +78,7 @@ delete encryptedLocation.properties._id;
 
 const studentPlacement = objectSchema(
   ["fullName", "rollNumber", "normalizedRollNumber", "programId", "batchId", "termId", "domainId", "classId"],
-  { fullName: string, rollNumber: string, normalizedRollNumber: string, programId: objectId, batchId: objectId, termId: objectId, domainId: objectId, classId: objectId },
+  { fullName: string, rollNumber: string, normalizedRollNumber: string, programId: objectId, batchId: objectId, termId: objectId, domainId: objectId, classId: objectId, labGroupId: { bsonType: ["objectId", "null"] } },
 );
 delete studentPlacement.properties._id;
 
@@ -173,6 +176,7 @@ export const collectionValidators: Record<CollectionName, Document> = {
       classId: objectId,
       userId: objectId,
       status: { enum: ["INVITED", "PENDING", "APPROVED", "REJECTED", "DEACTIVATED"] },
+      labGroupId: { bsonType: ["objectId", "null"] },
       ...timestamps,
     },
   ),
@@ -194,6 +198,9 @@ export const collectionValidators: Record<CollectionName, Document> = {
       subjectId: objectId,
       subjectName: string,
       subjectCode: string,
+      sessionType: { enum: ["LECTURE", "LAB"] },
+      labGroupId: { bsonType: ["objectId", "null"] },
+      labGroupName: nullableString,
       teacherId: objectId,
       teacherName: string,
       teacherLocationEvidenceId: { bsonType: ["objectId", "null"] },
@@ -226,6 +233,8 @@ export const collectionValidators: Record<CollectionName, Document> = {
       reviewedBy: objectId,
       reviewedAt: date,
       regularizedAt: date,
+      regularizedBy: { enum: ["STUDENT_REQUEST", "TEACHER"] },
+      deviceHash: string,
       ...timestamps,
     },
   ),
@@ -240,6 +249,9 @@ export const collectionValidators: Record<CollectionName, Document> = {
       termId: objectId,
       attempt: { bsonType: ["int", "long", "double"], minimum: 1, maximum: 2 },
       reason: string,
+      groupId: objectId,
+      subjectId: { bsonType: ["objectId", "null"] },
+      sessionType: { enum: ["LECTURE", "LAB"] },
       status: { enum: ["PENDING", "APPROVED", "REJECTED", "CLOSED"] },
       decidedBy: objectId,
       decidedAt: date,
@@ -313,6 +325,7 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "subjects", key: { institutionId: 1, programId: 1, status: 1, name: 1 } },
   { collection: "studentEnrollments", key: { institutionId: 1, termId: 1, userId: 1 }, options: { unique: true } },
   { collection: "studentEnrollments", key: { institutionId: 1, termId: 1, batchId: 1, classId: 1, status: 1 } },
+  { collection: "studentEnrollments", key: { institutionId: 1, termId: 1, batchId: 1, classId: 1, labGroupId: 1 } },
   { collection: "attendanceSessions", key: { code: 1, state: 1 }, options: { unique: true, partialFilterExpression: { state: "OPEN" } } },
   { collection: "attendanceSessions", key: { openSlotKey: 1 }, options: { unique: true, partialFilterExpression: { state: "OPEN", openSlotKey: { $type: "string" } } } },
   { collection: "attendanceSessions", key: { institutionId: 1, teacherId: 1, requestKey: 1 }, options: { unique: true, partialFilterExpression: { requestKey: { $type: "string" } } } },
@@ -323,6 +336,7 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, studentId: 1 }, options: { unique: true } },
   { collection: "attendanceRecords", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
   { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, status: 1 } },
+  { collection: "attendanceRecords", key: { institutionId: 1, sessionId: 1, deviceHash: 1 }, options: { partialFilterExpression: { deviceHash: { $type: "string" } } } },
   { collection: "locationEvidence", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
   { collection: "locationEvidence", key: { institutionId: 1, sessionId: 1 } },
   { collection: "auditEvents", key: { institutionId: 1, resourceType: 1, resourceId: 1, createdAt: -1 } },
@@ -330,6 +344,7 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "regularizationRequests", key: { institutionId: 1, recordId: 1, attempt: 1 }, options: { unique: true } },
   { collection: "regularizationRequests", key: { institutionId: 1, teacherId: 1, status: 1, createdAt: -1 } },
   { collection: "regularizationRequests", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
+  { collection: "regularizationRequests", key: { institutionId: 1, groupId: 1 } },
 ];
 
 export const obsoleteIndexes: Partial<Record<CollectionName, string[]>> = {

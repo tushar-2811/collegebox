@@ -9,6 +9,7 @@ import type { GeoPoint } from "@/lib/domain/types";
 import { decryptLocation, encryptLocation } from "@/lib/security/location";
 import { claimOpenSession } from "@/lib/data/session-lifecycle";
 import { withApiGuard } from "@/lib/security/api-guard";
+import { deviceHash, readDeviceToken, rememberDevice } from "@/lib/security/device";
 
 const codeSchema = z.string().regex(/^\d{6}$/);
 const checkInSchema = z.object({
@@ -60,7 +61,7 @@ async function findSession(request: Request) {
   if (!codeSchema.safeParse(code).success) return NextResponse.json({ error: "Enter a valid six-digit code." }, { status: 400 });
   const result = await findEligibleSession(code, new ObjectId(user.id), new ObjectId(user.activeInstitutionId));
   if ("error" in result) return NextResponse.json({ error: result.error }, { status: 404 });
-  return NextResponse.json({ session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, subject: result.session.subjectName ?? null, teacher: result.session.teacherName, closesAt: result.session.closesAt } });
+  return NextResponse.json({ session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ?? null, teacher: result.session.teacherName, closesAt: result.session.closesAt } });
 }
 
 async function submitCheckIn(request: Request) {
@@ -83,14 +84,19 @@ async function submitCheckIn(request: Request) {
 
   const teacherEvidence = session.teacherLocationEvidenceId ? await data.locationEvidence.findOne({ _id: session.teacherLocationEvidenceId, institutionId, sessionId: session._id, evidenceType: "TEACHER_ANCHOR" }) : null;
   const teacherLocation = teacherEvidence ? decryptLocation(teacherEvidence.encryptedLocation) as GeoPoint : null;
-  const outcome = classifyCheckIn({ teacherLocation, studentLocation: parsed.data.location });
+  let outcome = classifyCheckIn({ teacherLocation, studentLocation: parsed.data.location });
+  const device = readDeviceToken(request);
+  const hash = deviceHash(device.token);
   const now = new Date();
   const record = await withTransaction(async (transactionDatabase, transaction) => {
     const transactionData = collections(transactionDatabase);
+    // Claiming the session serializes check-ins for it, so two check-ins from one phone cannot both pass this check.
     if (!await claimOpenSession(transactionDatabase, transaction, institutionId, session._id)) return null;
+    const sameDevice = await transactionData.attendanceRecords.findOne({ institutionId, sessionId: session._id, deviceHash: hash, studentId: { $ne: userId } }, { session: transaction, projection: { _id: 1 } });
+    if (sameDevice) outcome = { status: "PRESENT_UNVERIFIED", reason: "SHARED_DEVICE", distanceMetres: outcome.distanceMetres };
     const updatedRecord = await transactionData.attendanceRecords.findOneAndUpdate(
       { institutionId, sessionId: session._id, studentId: userId, status: "NOT_MARKED" },
-      { $set: { status: outcome.status, reason: outcome.reason, distanceMetres: outcome.distanceMetres, checkedInAt: now, updatedAt: now } },
+      { $set: { status: outcome.status, reason: outcome.reason, distanceMetres: outcome.distanceMetres, deviceHash: hash, checkedInAt: now, updatedAt: now } },
       { returnDocument: "after", session: transaction },
     );
     if (!updatedRecord) return null;
@@ -107,7 +113,7 @@ async function submitCheckIn(request: Request) {
     return updatedRecord;
   });
   if (!record) return NextResponse.json({ error: "Attendance was already recorded or the session has closed." }, { status: 409 });
-  return NextResponse.json(outcome, { status: 201 });
+  return rememberDevice(NextResponse.json(outcome, { status: 201 }), device);
 }
 
 export const GET = withApiGuard(findSession, { limit: 30 });

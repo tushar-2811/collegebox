@@ -46,6 +46,7 @@ export default async function AdminAcademicsPage() {
           </p>
         </div>
         <ButtonLink href="/admin/setup" variant="secondary">College setup</ButtonLink>
+        <ButtonLink href="/admin/academics/lab-groups" variant="secondary">Lab groups</ButtonLink>
       </div>
       {programs.length === 0 ? (
         <section className="surface empty-state">

@@ -6,6 +6,7 @@ import {
   Inbox,
   Play,
 } from "lucide-react";
+import { KindChip } from "@/components/kind-chip";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { MetricCard } from "@/components/ui/metric-card";
@@ -114,7 +115,7 @@ export default async function TeacherDashboard() {
                 <div className="record-row" key={session._id.toString()}>
                   <div>
                     <div className="record-title">
-                      {[session.subjectName, session.className ?? "Class"].filter(Boolean).join(" · ")}
+                      {[session.subjectName, session.className ?? "Class"].filter(Boolean).join(" · ")} <KindChip sessionType={session.sessionType} labGroupName={session.labGroupName} />
                     </div>
                     <div className="record-subtitle">
                       {[

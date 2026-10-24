@@ -14,9 +14,19 @@ Run `npm run check:deployment` against the intended deployment environment. It c
 2. Configure Google authentication and authorized domains (the production domain and, for staging, its own domain). Set all browser Firebase values before building; store Admin credentials and MongoDB/encryption secrets as Vercel environment variables. Local service-account paths are development-only.
 3. Set `APP_BASE_URL` to the canonical HTTPS origin, `CRON_SECRET` to a random secret of at least 32 characters, and `SUPPORT_EMAIL` to a monitored address. Obtain approval of the notices, minors policy and college data agreement.
 4. Every state-changing API request must send an `Origin` equal to `APP_BASE_URL`. Serve the app from that single origin and redirect any alias (for example `www.` or the `*.vercel.app` URL) to it, otherwise sign-in and other mutations return 403.
-5. Back up an existing database. Apply only migrations needed for its actual version on a restored staging copy first. Apply `npm run db:schema` before deploying this release; it creates all 17 collections, validators and indexes.
+5. Back up an existing database. Apply only migrations needed for its actual version on a restored staging copy first. Apply `npm run db:schema` before deploying this release; it creates all 18 collections, their validators and the 50 managed indexes, including the lab-group enrollment index, the regularization `groupId` index and the partial same-phone `deviceHash` index on attendance records. Existing sessions without a type are read as lectures; no data migration is needed.
 6. Before creating the open-slot index in an existing database, reconcile overlapping OPEN sessions through authorized closure; do not arbitrarily discard historical data. Expired sessions should be finalized.
 7. Onboard real colleges through the college application flow (`/college/register` reviewed at `/platform`) or the operator page `/internal/add-new-college`. Provision operators with `npm run db:create-platform-operator -- --email <address>` after they sign in once. Do not run the test-catalog seed script in production.
+
+## Setting Up Lab Groups
+
+Run `npm run db:schema` against the database first; the strict validators reject lab-group fields until it has been applied. Lab groups are optional: a class without groups runs lectures and whole-class labs as before.
+
+1. An administrator opens **Academics → Lab groups** (`/admin/academics/lab-groups`) and chooses a class of an active batch; groups apply to the batch's current semester.
+2. Add up to 12 groups per class, each with a name and a short code (for example `G1`, `G2`, `G3`). A group that students or past labs use cannot be removed; rename it instead.
+3. Assign students one by one, or use **Auto-split into N groups**, which divides the class evenly by roll number (60 students → 20/20/20; 61 → 21/20/20).
+4. Alternatively, add an optional fourth `labGroup` column (the group code) to the roster CSV import, or `labGroups` per class in the catalog import. An unknown code in the roster CSV blocks the import (`LAB_GROUP_CONFLICT`).
+5. Groups carry into the next semester when the batch advances. Before the pilot, check that every student has a group; the teacher's start screen warns when some students of a class have none, because they are left out of group-lab rosters.
 
 ## Optional Email Delivery
 
@@ -78,8 +88,8 @@ All downloads are Excel (XLSX) only; PDF downloads were removed, and any other `
 - Test a backup restore and deployment rollback before collecting routine attendance. Record the release/schema version, incident owner and support response procedure.
 - The current location encryption implementation uses one key/version. Preserve its secret securely for recovery. Rotating it without a compatible key-ring migration makes existing location evidence unreadable; do not rotate blindly during active sessions. Versioned key rotation remains a follow-up.
 - Review log redaction: never record ID/session tokens, invitation links, private keys or raw locations. Confirm backup deletion and attendance retention in the college agreement.
-- Semester advancement is available in Academics. Close the batch's sessions first; only its next active semester is allowed. Historical enrollments/results are retained. Outstanding student invitations still point at the old semester and must be reissued after advancing. Catalog changes and student class/roll corrections remain operator-assisted and require an audited procedure.
+- Semester advancement is available in Academics. Close the batch's sessions first; only its next active semester is allowed. Historical enrollments/results are retained, and students' lab groups are copied to the new semester. Teachers can change their own sessions' records only until the batch advances; after that, corrections need an administrator. Outstanding student invitations still point at the old semester and must be reissued after advancing. Catalog changes and student class/roll corrections remain operator-assisted and require an audited procedure.
 
 ## Pilot Sign-Off
 
-Complete real Android/iPhone Google sign-in and GPS tests, low-accuracy/denied-location fallback, two-college permission checks, rollover, actual report comparison and the agreed peak class load. The disposable integration tests do not replace these checks. Keep a fallback register and a named support operator. Obtain college and privacy approval before public enrollment; do not enable minors without an approved process.
+Complete real Android/iPhone Google sign-in and GPS tests, a same-phone check-in test (a second student on one phone must go to review), low-accuracy/denied-location fallback, two-college permission checks, rollover, actual report comparison and the agreed peak class load. The disposable integration tests do not replace these checks. Keep a fallback register and a named support operator. Obtain college and privacy approval before public enrollment; do not enable minors without an approved process.

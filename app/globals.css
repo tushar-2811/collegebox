@@ -1218,3 +1218,35 @@ textarea {
 @keyframes nav-pending { 0% { transform: scaleX(0); } 60% { transform: scaleX(1); } 100% { transform: scaleX(1); opacity: 0; } }
 .is-updating { opacity: 0.6; transition: opacity 120ms ease; }
 .pending-label { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink-muted); font-size: 0.75rem; font-weight: 600; }
+
+/* Sign-out progress */
+.product-layout.is-signing-out .product-main, .product-layout.is-signing-out .product-sidebar nav { opacity: 0.55; pointer-events: none; transition: opacity 150ms ease; }
+.sign-out-toast { position: fixed; top: 16px; left: 50%; z-index: 60; display: inline-flex; align-items: center; gap: 8px; transform: translateX(-50%); border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); box-shadow: 0 8px 24px rgba(22, 32, 51, 0.14); padding: 10px 16px; font-size: 0.85rem; font-weight: 650; }
+.sign-out-toast.error { border-color: var(--color-danger); color: var(--color-danger); }
+
+/* Lecture / lab */
+.session-type-field { border: 0; margin: 0; padding: 0; }
+.session-type-field legend { margin-bottom: 6px; font-size: 0.8rem; font-weight: 700; }
+.segmented { display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(110px, 1fr); border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; }
+.segmented label { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-weight: 650; }
+.segmented label + label { border-left: 1px solid var(--color-border); }
+.segmented label.active { background: var(--color-indigo); color: #fff; }
+.segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.segmented label:focus-within { outline: 2px solid var(--color-indigo); outline-offset: -2px; }
+.kind-chip { display: inline-flex; align-items: center; min-height: 22px; border-radius: 999px; padding: 2px 8px; background: #eef0f4; color: var(--color-ink-muted); font-size: 0.68rem; font-weight: 700; white-space: nowrap; }
+.kind-chip.lab { background: #fff0e0; color: #9a4b00; }
+.lab-group-code { display: flex; gap: 6px; }
+.lab-group-code .input { flex: 1; }
+.checkbox-row { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.checkbox-row input { width: 18px; height: 18px; accent-color: var(--color-indigo); }
+.session-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.session-check { font-size: 0.82rem; color: var(--color-ink-muted); }
+.regularize-list { display: grid; gap: 2px; max-height: 280px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 12px; margin: 0; padding: 8px 12px; }
+.shared-device-note { color: var(--color-danger); font-weight: 650; }
+/* Row actions: a column on wide screens, under the row label on phones (keeps the table within the screen). */
+.attendance-action-inline { display: none; }
+@media (max-width: 767px) {
+  .attendance-action-col { display: none; }
+  .attendance-action-inline { display: block; margin-top: 8px; }
+  .attendance-action-inline .button { min-height: 40px; padding: 8px 12px; font-size: 0.8rem; }
+}

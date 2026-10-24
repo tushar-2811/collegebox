@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
 
@@ -32,6 +33,8 @@ type SessionSummary = {
   className: string;
   classCode: string;
   subject: string | null;
+  sessionType: "LECTURE" | "LAB";
+  labGroupName: string | null;
   teacher: string;
   closesAt: string;
 };
@@ -193,7 +196,7 @@ export function CheckInClient({
               <div className="session-mini-card">
                 <span className="mono-type">{session.classCode}</span>
                 <h3>{session.subject ?? session.className}</h3>
-                {session.subject ? <p className="session-subject">{session.className}</p> : null}
+                <p className="session-subject">{session.subject ? `${session.className} ` : ""}<KindChip sessionType={session.sessionType} labGroupName={session.labGroupName} /></p>
                 <p>
                   {[
                     session.program,

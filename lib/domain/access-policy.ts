@@ -13,6 +13,9 @@ export function canSelfEnroll(status: MembershipStatus | null | undefined) {
   return status == null;
 }
 
-export function canReviewAttendance(role: UserRole, teacherId: string, userId: string, closesAt: Date, closedAt?: Date, now = new Date()) {
-  return role === "admin" || (role === "teacher" && teacherId === userId && now.getTime() <= (closedAt ?? closesAt).getTime() + 7 * 24 * 60 * 60_000);
+// Teachers may change (regularize) records of their own sessions for the whole current semester:
+// the session's semester must still be the batch's active semester. Administrators may change any record.
+export function canReviewAttendance(role: UserRole, sessionTeacherId: string, userId: string, sessionTermId: string, currentTermId: string | null) {
+  if (role === "admin") return true;
+  return role === "teacher" && sessionTeacherId === userId && currentTermId !== null && sessionTermId === currentTermId;
 }

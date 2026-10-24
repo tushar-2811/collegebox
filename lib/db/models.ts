@@ -16,6 +16,8 @@ export type StudentProfile = {
   domainId: ObjectId;
   classId: ObjectId;
   termId: ObjectId;
+  // Lab group for the current semester; unset until the administrator assigns one.
+  labGroupId?: ObjectId | null;
 };
 
 export type StaffProfile = {
@@ -25,11 +27,15 @@ export type StaffProfile = {
   phoneNumber: string | null;
 };
 
+export type LabGroup = { _id: ObjectId; name: string; code: string };
+
 export type ProgramClass = {
   _id: ObjectId;
   name: string;
   normalizedName: string;
   code: string;
+  // Labs are held in groups (e.g. G1/G2/G3) because lab seating holds only part of the class.
+  labGroups?: LabGroup[];
 };
 
 export type ProgramDomain = {
@@ -101,6 +107,7 @@ export type StudentPlacement = {
   termId: ObjectId;
   domainId: ObjectId;
   classId: ObjectId;
+  labGroupId?: ObjectId | null;
 };
 
 export type EmailOutboxDocument = {
@@ -201,9 +208,12 @@ export type StudentEnrollmentDocument = {
   classId: ObjectId;
   userId: ObjectId;
   status: MembershipStatus;
+  labGroupId?: ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
 };
+
+export type SessionType = "LECTURE" | "LAB";
 
 export type AttendanceSessionDocument = {
   institutionId: ObjectId;
@@ -222,6 +232,11 @@ export type AttendanceSessionDocument = {
   subjectId?: ObjectId;
   subjectName?: string;
   subjectCode?: string;
+  // Missing on sessions created before lectures and labs were distinguished: read as LECTURE.
+  sessionType?: SessionType;
+  // Set for labs held for one lab group; absent for lectures and whole-class labs.
+  labGroupId?: ObjectId | null;
+  labGroupName?: string | null;
   teacherId: ObjectId;
   teacherName: string;
   teacherLocationEvidenceId: ObjectId | null;
@@ -253,6 +268,10 @@ export type AttendanceRecordDocument = {
   reviewedBy?: ObjectId;
   reviewedAt?: Date;
   regularizedAt?: Date;
+  // Who regularized it: the student's approved request, or the teacher directly.
+  regularizedBy?: "STUDENT_REQUEST" | "TEACHER";
+  // Keyed hash of the device token used to check in (proxy detection); never the raw token.
+  deviceHash?: string;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -268,6 +287,10 @@ export type RegularizationRequestDocument = {
   termId: ObjectId;
   attempt: number;
   reason: string;
+  // Records submitted together in one subject-wise request share a groupId.
+  groupId?: ObjectId;
+  subjectId?: ObjectId | null;
+  sessionType?: SessionType;
   status: RegularizationStatus;
   decidedBy?: ObjectId;
   decidedAt?: Date;

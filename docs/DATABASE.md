@@ -5,7 +5,7 @@
 | Database | MongoDB Atlas |
 | Tenancy model | Shared database, shared collections |
 | Tenant key | `institutionId` |
-| Active collections | 18 (47 managed indexes) |
+| Active collections | 18 (50 managed indexes) |
 | Runtime validation | Zod at the API boundary and MongoDB `$jsonSchema` at persistence |
 | Referential model | `ObjectId` references with application-level parent validation |
 | Sensitive location retention | Encrypted and automatically deleted after 30 days |
@@ -42,18 +42,21 @@ erDiagram
     INSTITUTIONS ||--o{ PROGRAMS : offers
     PROGRAMS ||--|{ DOMAINS : embeds
     DOMAINS ||--|{ CLASSES : embeds
+    CLASSES ||--o{ LAB_GROUPS : embeds
     PROGRAMS ||--o{ SUBJECTS : defines
     PROGRAMS ||--o{ ACADEMIC_TERMS : contains
     PROGRAMS ||--o{ BATCHES : admits
     ACADEMIC_TERMS ||--o{ BATCHES : active_for
     USERS ||--o{ STUDENT_ENROLLMENTS : enrolls
     CLASSES ||--o{ STUDENT_ENROLLMENTS : contains
+    LAB_GROUPS ||--o{ STUDENT_ENROLLMENTS : groups
     ACADEMIC_TERMS ||--o{ STUDENT_ENROLLMENTS : covers
     PROGRAMS ||--o{ ATTENDANCE_SESSIONS : scopes
     BATCHES ||--o{ ATTENDANCE_SESSIONS : scopes
     ACADEMIC_TERMS ||--o{ ATTENDANCE_SESSIONS : scopes
     CLASSES ||--o{ ATTENDANCE_SESSIONS : scopes
     SUBJECTS ||--o{ ATTENDANCE_SESSIONS : scopes
+    LAB_GROUPS ||--o{ ATTENDANCE_SESSIONS : scopes
     ATTENDANCE_SESSIONS ||--o{ ATTENDANCE_RECORDS : snapshots
     USERS ||--o{ ATTENDANCE_RECORDS : receives
     ATTENDANCE_SESSIONS ||--o{ LOCATION_EVIDENCE : supports
@@ -63,9 +66,9 @@ erDiagram
 
 The previous standalone `studentProfiles` collection has been removed. Student-only fields now live in the student's college membership as the bounded `studentProfile` subdocument. This removes a one-to-one collection and a repeated lookup while keeping profile data correctly scoped to the college.
 
-The previous standalone `sections` collection has also been removed. A program embeds its bounded list of domains, and each domain embeds its bounded list of classes. Classes such as `CSE-1` are program-level catalog options shared by all batches of that program; a student's batch remains a separate reference. Embedded domains and classes retain stable `ObjectId` values so enrollments and sessions can reference them without storing duplicate class documents.
+The previous standalone `sections` collection has also been removed. A program embeds its bounded list of domains, and each domain embeds its bounded list of classes. Classes such as `CSE-1` are program-level catalog options shared by all batches of that program; a student's batch remains a separate reference. Embedded domains and classes retain stable `ObjectId` values so enrollments and sessions can reference them without storing duplicate class documents. A class may also embed up to 12 lab groups (`labGroups: [{ _id, name, code }]`); a catalog import keeps each group's `_id` stable by its code.
 
-`teacherAssignments` and `courseOfferings` are intentionally absent. Any approved teacher membership may select an active program, batch, the batch's active semester, and an exact embedded class in its own institution. The teacher also chooses one `ACTIVE` subject of the selected program. The attendance session stores those catalog IDs, immutable display-name snapshots, the subject snapshot (`subjectId`, `subjectName`, `subjectCode`), and the teacher ID. Subjects remain a program-owned academic catalog with no semester or class link; the subject fields are optional in the validator so sessions created before subjects were required stay valid, while the API requires a subject for every new session.
+`teacherAssignments` and `courseOfferings` are intentionally absent. Any approved teacher membership may select an active program, batch, the batch's active semester, and an exact embedded class in its own institution. The teacher also chooses one `ACTIVE` subject of the selected program. The attendance session stores those catalog IDs, immutable display-name snapshots, the subject snapshot (`subjectId`, `subjectName`, `subjectCode`), and the teacher ID. Subjects remain a program-owned academic catalog with no semester or class link; the subject fields are optional in the validator so sessions created before subjects were required stay valid, while the API requires a subject for every new session. Each session also stores `sessionType` (`LECTURE` or `LAB`) and, for a lab held for one group, `labGroupId` with a `labGroupName` snapshot; these fields are optional in the validator, sessions without `sessionType` read as lectures, and the API requires the type for every new session.
 
 Global identity fields no longer duplicate `role` or `onboardingComplete`. Those values are derived from the active approved membership:
 
@@ -73,7 +76,7 @@ Global identity fields no longer duplicate `role` or `onboardingComplete`. Those
 - Approved student membership with `studentProfile`: onboarded student.
 - Approved teacher or admin membership with `staffProfile`: onboarded staff member.
 
-Historical semester participation remains separate in `studentEnrollments`; it must not be embedded in the current profile because it grows over time.
+Historical semester participation remains separate in `studentEnrollments`; it must not be embedded in the current profile because it grows over time. A student's lab group is stored per semester as `studentEnrollments.labGroupId`, mirrored for the current semester in `memberships.studentProfile.labGroupId`, and carried into the new enrollment when the batch advances. Roster invitations may carry it in `staffInvites.studentPlacement.labGroupId`.
 
 ## 3. Active collections
 
@@ -84,7 +87,7 @@ Historical semester participation remains separate in `studentEnrollments`; it m
 | `users` | Global Firebase-linked identity | Firebase UID; normalized email |
 | `institutions` | Registered college tenant | Slug |
 | `memberships` | User role and status inside one college; embeds bounded student or staff profile | Institution + user; institution + student roll number |
-| `staffInvites` | Hashed one-time provisioning links for first admins, teachers, additional admins, and roster-imported students (role `student` with a `studentPlacement`) | Unique token hash; one active invite per institution and email; one active student invite per institution and roll number |
+| `staffInvites` | Hashed one-time provisioning links for first admins, teachers, additional admins, and roster-imported students (role `student` with a `studentPlacement`, optionally including `labGroupId`) | Unique token hash; one active invite per institution and email; one active student invite per institution and roll number |
 | `institutionApplications` | College registration request submitted from `/college/register` and reviewed by a platform operator | One `PENDING` application per applicant; one application per institution |
 | `platformOperators` | CollegeBox staff allowed to review applications and create colleges; provisioned with `npm run db:create-platform-operator` | User |
 
@@ -92,19 +95,19 @@ Historical semester participation remains separate in `studentEnrollments`; it m
 
 | Collection | Purpose | Primary uniqueness |
 | --- | --- | --- |
-| `programs` | Courses offered by a college, including duration and embedded domains/classes | Institution + normalized name |
+| `programs` | Courses offered by a college, including duration and embedded domains/classes, each class optionally embedding `labGroups` | Institution + normalized name |
 | `academicTerms` | Ordered semesters belonging to a course | Institution + program + sequence |
 | `batches` | Start/end-year cohort with one active semester | Institution + program + year range |
 | `subjects` | Program subject catalog, reusable across that program's domains/classes; each new attendance session snapshots one active subject | Institution + program + code |
-| `studentEnrollments` | Semester-specific student enrollment | Institution + term + student |
+| `studentEnrollments` | Semester-specific student enrollment, with an optional `labGroupId` for that semester | Institution + term + student; institution + term + batch + class + lab group index |
 
 ### Attendance and accountability
 
 | Collection | Purpose | Primary uniqueness or retention |
 | --- | --- | --- |
-| `attendanceSessions` | One teacher-led class attendance window for one subject, with catalog, subject, and display snapshots | Open six-digit code; exact-class history index; institution + subject + `openedAt` index |
-| `attendanceRecords` | One student's result in one session; optional `regularizedAt` when a regularization request was approved | Institution + session + student |
-| `regularizationRequests` | A student's request to have an absent record marked present, decided by the session's teacher (`attempt` 1–2; status `PENDING`, `APPROVED`, `REJECTED`, or `CLOSED`) | One `PENDING` request per institution + record; institution + record + attempt |
+| `attendanceSessions` | One teacher-led class attendance window for one subject, with catalog, subject, and display snapshots, a `sessionType` (`LECTURE`/`LAB`), and an optional `labGroupId`/`labGroupName` for group labs | Open six-digit code; exact-class history index; institution + subject + `openedAt` index |
+| `attendanceRecords` | One student's result in one session; optional `regularizedAt` and `regularizedBy` (`STUDENT_REQUEST` when a request was approved, `TEACHER` when the teacher marked the student present after close); optional `deviceHash`, a SHA-256 hash of the check-in browser's random token (never the raw token) | Institution + session + student; partial institution + session + `deviceHash` index |
+| `regularizationRequests` | A student's request to have an absent record marked present, decided by the session's teacher (`attempt` 1–2; status `PENDING`, `APPROVED`, `REJECTED`, or `CLOSED`). One document per record; records requested together share a `groupId` and carry `subjectId` and `sessionType` | One `PENDING` request per institution + record; institution + record + attempt; institution + `groupId` index |
 | `locationEvidence` | Encrypted teacher/student coordinates | TTL deletion at `expiresAt` |
 | `auditEvents` | Append-only record of material mutations, plus a `CLASS_REPORT_EXPORTED` event for every class semester report download | Resource timeline index |
 
@@ -145,11 +148,13 @@ The workflows that create or change several documents use MongoDB transactions:
 - Student onboarding: membership profile, semester enrollment, active institution, and audit event.
 - Institution application: pending institution, application, and audit event; approval activates the institution and issues a first-admin invite.
 - Semester advancement: batch active term, current student profiles, new-term enrollments, and audit event.
-- Attendance start: teacher evidence, session (with subject snapshot), roster snapshot, and audit event.
-- Student check-in: conditional attendance update, location evidence, and audit event.
+- Attendance start: teacher evidence, session (with subject, type, and lab group snapshot), roster snapshot (only the chosen lab group's enrollments for a group lab), and audit event.
+- Student check-in: same-device lookup in the session, conditional attendance update (with `deviceHash`), location evidence, and audit event. Claiming the open session first serializes check-ins, so the same-device check cannot race.
 - Session close: session state, absent conversion, and audit event.
-- Manual review: attendance result, closing any pending regularization request, and audit event.
-- Regularization request: request and audit event; teacher approval: request decision, conditional `ABSENT` → `PRESENT_MANUAL` record update with `regularizedAt`, and audit events; rejection: request decision and audit event.
+- Manual review: attendance result (with `regularizedBy: "TEACHER"` when marking present on a closed session), closing any pending regularization request, and audit event.
+- Teacher regularization: conditional `ABSENT`/`PRESENT_UNVERIFIED` → `PRESENT_MANUAL` update of up to 200 records with `regularizedBy: "TEACHER"`, closing their pending requests, and one audit event per record; all or nothing.
+- Regularization request: one request per record with a shared `groupId`, and one audit event each, all or nothing; teacher decisions (one or several in one transaction): request decision, conditional `ABSENT` → `PRESENT_MANUAL` record update with `regularizedAt` and `regularizedBy: "STUDENT_REQUEST"`, and audit events; rejection: request decision and audit event.
+- Lab groups: class lab-group list or student assignments (enrollment and current profile together) and audit event.
 
 Unique indexes remain the final concurrency guard. In particular, only one attendance record can exist for a student in a session and only a `NOT_MARKED` record can accept the first check-in transition. A partial unique index allows only one `PENDING` regularization request per record, and a unique `(institutionId, recordId, attempt)` index with a validator-limited `attempt` of 1–2 caps each record at two requests.
 
@@ -172,7 +177,7 @@ Validators cannot enforce that an `ObjectId` points to a document in the same co
 
 ## 7. Schema operations
 
-For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 47 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the four regularization-request indexes, the `(institutionId, subjectId, openedAt desc)` session index, and the rate-limit unique-key and TTL indexes; the optional `attendanceSessions` subject snapshot fields, the optional `attendanceRecords.regularizedAt` field, new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment. The semester-wise student, class register, and class semester reports read existing collections and indexes; they add no collections, indexes, or validator changes.
+For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 50 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the five regularization-request indexes (including `(institutionId, groupId)`), the `(institutionId, termId, batchId, classId, labGroupId)` enrollment index, the partial `(institutionId, sessionId, deviceHash)` attendance-record index, the `(institutionId, subjectId, openedAt desc)` session index, and the rate-limit unique-key and TTL indexes; the optional `attendanceSessions` subject snapshot fields, the optional `attendanceRecords.regularizedAt`, `regularizedBy`, and `deviceHash` fields, the optional `attendanceSessions.sessionType`, `labGroupId`, and `labGroupName` fields, the optional `regularizationRequests.groupId`, `subjectId`, and `sessionType` fields, the optional lab-group fields (`programs` `classes[].labGroups`, `studentEnrollments.labGroupId`, `memberships.studentProfile.labGroupId`, `staffInvites.studentPlacement.labGroupId`), new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment. The semester-wise student, class register, and class semester reports read existing collections and indexes; they add no collections, indexes, or validator changes.
 
 Run in this order when upgrading an existing environment:
 

@@ -1,7 +1,9 @@
 import { attendanceRate, countAttendance, emptyTotals, isPresent, type AttendanceTotals } from "./reports";
 import type { AttendanceStatus } from "./types";
+import type { SessionType } from "@/lib/db/models";
+import { sessionTypeLabel } from "./lab-groups";
 
-export type ReportSession = { id: string; openedAt: Date; subjectId?: string | null; subjectName?: string | null; subjectCode?: string | null; teacherName: string };
+export type ReportSession = { id: string; openedAt: Date; subjectId?: string | null; subjectName?: string | null; subjectCode?: string | null; teacherName: string; sessionType?: SessionType | null; labGroupName?: string | null };
 export type ReportRecord = { sessionId: string; studentId: string; studentName: string; rollNumber: string; status: AttendanceStatus };
 export type RegisterCell = "P" | "A" | "R" | "–";
 
@@ -35,30 +37,47 @@ export function buildRegister(sessions: ReportSession[], records: ReportRecord[]
   return { sessions: ordered, rows };
 }
 
-export type ClassReportSubject = { key: string; name: string; code: string; teachers: string[]; classes: number };
+// One column per subject and class type, e.g. "Operating Systems · Lab". heldByGroup counts labs per lab group.
+export type ClassReportSubject = { key: string; name: string; code: string; sessionType: SessionType; teachers: string[]; classes: number; heldByGroup: Record<string, number> };
+
+export function subjectColumnLabel(subject: Pick<ClassReportSubject, "name" | "code" | "sessionType">) {
+  return `${subject.code ? `${subject.name} (${subject.code})` : subject.name} · ${sessionTypeLabel(subject.sessionType)}`;
+}
+
+function subjectKey(session: ReportSession) {
+  return `${session.subjectId ?? "none"}:${session.sessionType ?? "LECTURE"}`;
+}
 
 // Every subject of one class in one semester, across all teachers: students × subjects (present/total).
 export function buildClassSemesterReport(sessions: ReportSession[], records: ReportRecord[]) {
   const sessionMap = new Map(sessions.map((session) => [session.id, session]));
   const subjects = new Map<string, ClassReportSubject>();
   for (const session of sessions) {
-    const key = session.subjectId ?? "none";
-    const subject = subjects.get(key) ?? { key, name: session.subjectName ?? "Subject not recorded", code: session.subjectCode ?? "", teachers: [], classes: 0 };
+    const key = subjectKey(session);
+    const sessionType = session.sessionType ?? "LECTURE";
+    const subject = subjects.get(key) ?? { key, name: session.subjectName ?? "Subject not recorded", code: session.subjectCode ?? "", sessionType, teachers: [], classes: 0, heldByGroup: {} };
     subject.classes += 1;
+    if (sessionType === "LAB") {
+      const group = session.labGroupName ?? "Whole class";
+      subject.heldByGroup[group] = (subject.heldByGroup[group] ?? 0) + 1;
+    }
     if (!subject.teachers.includes(session.teacherName)) subject.teachers.push(session.teacherName);
     subjects.set(key, subject);
   }
-  const subjectList = [...subjects.values()].sort((first, second) => (first.key === "none" ? 1 : second.key === "none" ? -1 : first.name.localeCompare(second.name)));
+  const subjectList = [...subjects.values()].sort((first, second) => {
+    const unrecorded = Number(first.key.startsWith("none")) - Number(second.key.startsWith("none"));
+    return unrecorded || first.name.localeCompare(second.name) || first.sessionType.localeCompare(second.sessionType);
+  });
   const totalsByStudent = new Map<string, { overall: AttendanceTotals; bySubject: Map<string, AttendanceTotals> }>();
   for (const record of records) {
     const session = sessionMap.get(record.sessionId);
     if (!session) continue;
     const entry = totalsByStudent.get(record.studentId) ?? { overall: emptyTotals(), bySubject: new Map<string, AttendanceTotals>() };
-    const subjectKey = session.subjectId ?? "none";
-    const subjectTotals = entry.bySubject.get(subjectKey) ?? emptyTotals();
+    const key = subjectKey(session);
+    const subjectTotals = entry.bySubject.get(key) ?? emptyTotals();
     countAttendance(record.status, subjectTotals);
     countAttendance(record.status, entry.overall);
-    entry.bySubject.set(subjectKey, subjectTotals);
+    entry.bySubject.set(key, subjectTotals);
     totalsByStudent.set(record.studentId, entry);
   }
   const rows = studentsIn(records).map((student) => {
@@ -71,4 +90,10 @@ export function buildClassSemesterReport(sessions: ReportSession[], records: Rep
     };
   });
   return { subjects: subjectList, rows };
+}
+
+// " (held: G1 8 · G2 8 · G3 7)" for lab columns, so an imbalance between groups is visible.
+export function labsHeldText(heldByGroup: Record<string, number>) {
+  const entries = Object.entries(heldByGroup).sort(([first], [second]) => first.localeCompare(second, undefined, { numeric: true }));
+  return entries.length ? ` (held: ${entries.map(([group, count]) => `${group} ${count}`).join(" · ")})` : "";
 }

@@ -16,10 +16,14 @@ const createSessionSchema = z.object({
   termId: z.string().refine(ObjectId.isValid),
   classId: z.string().refine(ObjectId.isValid),
   subjectId: z.string({ error: "Choose the subject for this session." }).refine(ObjectId.isValid, "Choose the subject for this session."),
+  sessionType: z.enum(["LECTURE", "LAB"], { error: "Choose whether this is a lecture or a lab." }),
+  // Only for labs: one lab group, or omitted/null for a whole-class lab.
+  labGroupId: z.string().refine(ObjectId.isValid).nullable().optional(),
   durationMinutes: z.number().int().min(1).max(15),
   location: locationSchema.nullable(),
   manualReason: z.string().trim().min(2).max(200).optional(),
-}).refine((input) => input.location !== null || Boolean(input.manualReason), "A reason is required for manual attendance.");
+}).refine((input) => input.location !== null || Boolean(input.manualReason), "A reason is required for manual attendance.")
+  .refine((input) => input.sessionType === "LAB" || !input.labGroupId, { message: "Lab groups apply to labs only.", path: ["labGroupId"] });
 
 async function uniqueCode(database: Awaited<ReturnType<typeof getDatabase>>) {
   const { attendanceSessions } = collections(database);
@@ -37,7 +41,7 @@ async function createAttendanceSession(request: Request) {
   if (user.role !== "teacher" || !user.onboardingComplete) return NextResponse.json({ error: "Only onboarded approved teachers can start a session." }, { status: 403 });
   if (!user.activeInstitutionId) return NextResponse.json({ error: "Your account is not connected to an active college." }, { status: 403 });
   const parsed = createSessionSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues.find((issue) => issue.path[0] === "subjectId")?.message ?? "Check the session details." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues.find((issue) => ["subjectId", "sessionType", "labGroupId"].includes(String(issue.path[0])))?.message ?? "Check the session details." }, { status: 400 });
   const requestKey = z.uuid().safeParse(request.headers.get("idempotency-key"));
   if (!requestKey.success) return NextResponse.json({ error: "A valid request identifier is required." }, { status: 400 });
 
@@ -50,9 +54,11 @@ async function createAttendanceSession(request: Request) {
   const termId = new ObjectId(parsed.data.termId);
   const classId = new ObjectId(parsed.data.classId);
   const subjectId = new ObjectId(parsed.data.subjectId);
+  const sessionType = parsed.data.sessionType;
+  const labGroupId = parsed.data.labGroupId ? new ObjectId(parsed.data.labGroupId) : null;
   const replay = await data.attendanceSessions.findOne({ institutionId, teacherId, requestKey: requestKey.data });
   if (replay) {
-    if (!replay.programId.equals(programId) || !replay.batchId.equals(batchId) || !replay.termId.equals(termId) || !replay.classId.equals(classId) || !replay.subjectId?.equals(subjectId) || replay.durationMinutes !== parsed.data.durationMinutes) {
+    if (!replay.programId.equals(programId) || !replay.batchId.equals(batchId) || !replay.termId.equals(termId) || !replay.classId.equals(classId) || !replay.subjectId?.equals(subjectId) || (replay.sessionType ?? "LECTURE") !== sessionType || String(replay.labGroupId ?? "") !== String(labGroupId ?? "") || replay.durationMinutes !== parsed.data.durationMinutes) {
       return NextResponse.json({ error: "That request identifier belongs to a different session." }, { status: 409 });
     }
     return NextResponse.json({ id: replay._id.toString(), code: replay.code, closesAt: replay.closesAt });
@@ -70,13 +76,16 @@ async function createAttendanceSession(request: Request) {
   const classOption = domain?.classes.find((candidate) => candidate._id.equals(classId));
   if (!program || !batch || !term || !domain || !classOption) return NextResponse.json({ error: "Choose an active program, batch, semester, and class from your college catalog." }, { status: 409 });
   if (!subject) return NextResponse.json({ error: "Choose an active subject from this program's catalog." }, { status: 409 });
+  const labGroup = labGroupId ? classOption.labGroups?.find((group) => group._id.equals(labGroupId)) : null;
+  if (labGroupId && !labGroup) return NextResponse.json({ error: "Choose a lab group that belongs to this class." }, { status: 409 });
 
   const now = new Date();
   const closesAt = new Date(now.getTime() + parsed.data.durationMinutes * 60_000);
   const sessionId = new ObjectId();
   const evidenceId = new ObjectId();
   const location = parsed.data.location;
-  const openSlotKey = [institutionId, teacherId, programId, batchId, termId, classId].join(":");
+  // One open session per teacher and class; separate lab groups may run at the same time.
+  const openSlotKey = [institutionId, teacherId, programId, batchId, termId, classId, labGroupId ?? "class"].join(":");
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const code = await uniqueCode(database);
@@ -92,7 +101,7 @@ async function createAttendanceSession(request: Request) {
     );
     if (!currentBatch) throw new Error("The batch semester changed. Refresh the class options.");
     const enrollments = await transactionData.studentEnrollments.find(
-      { institutionId, programId, batchId, domainId: domain._id, classId, termId, status: "APPROVED" },
+      { institutionId, programId, batchId, domainId: domain._id, classId, termId, status: "APPROVED", ...(labGroupId ? { labGroupId } : {}) },
       { session: transaction },
     ).toArray();
     const enrollmentUserIds = enrollments.map((enrollment) => enrollment.userId);
@@ -118,7 +127,7 @@ async function createAttendanceSession(request: Request) {
       { session: transaction },
     );
     await transactionData.attendanceSessions.insertOne(
-      { _id: sessionId, institutionId, programId, programName: program.name, batchId, batchLabel: batch.label, termId, termName: term.name, domainId: domain._id, domainName: domain.name, classId, className: classOption.name, classCode: classOption.code, subjectId, subjectName: subject.name, subjectCode: subject.code, teacherId, teacherName: user.name, teacherLocationEvidenceId: location ? evidenceId : null, locationMode: location ? "GPS" : "MANUAL", manualReason: parsed.data.manualReason ?? null, requestKey: requestKey.data, openSlotKey, code, state: "OPEN", durationMinutes: parsed.data.durationMinutes, openedAt: now, closesAt, createdAt: now, updatedAt: now },
+      { _id: sessionId, institutionId, programId, programName: program.name, batchId, batchLabel: batch.label, termId, termName: term.name, domainId: domain._id, domainName: domain.name, classId, className: classOption.name, classCode: classOption.code, subjectId, subjectName: subject.name, subjectCode: subject.code, sessionType, labGroupId, labGroupName: labGroup?.name ?? null, teacherId, teacherName: user.name, teacherLocationEvidenceId: location ? evidenceId : null, locationMode: location ? "GPS" : "MANUAL", manualReason: parsed.data.manualReason ?? null, requestKey: requestKey.data, openSlotKey, code, state: "OPEN", durationMinutes: parsed.data.durationMinutes, openedAt: now, closesAt, createdAt: now, updatedAt: now },
       { session: transaction },
     );
     if (eligibleEnrollments.length > 0) {

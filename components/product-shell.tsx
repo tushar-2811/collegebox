@@ -9,6 +9,7 @@ import {
   History,
   Home,
   Inbox,
+  LoaderCircle,
   LogOut,
   Play,
   ScanLine,
@@ -19,12 +20,11 @@ import {
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { UserRole } from "@/lib/domain/types";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "@/components/wordmark";
-import { clearFirebaseIdentity } from "@/lib/firebase/client";
+import { useSignOut } from "@/lib/auth/use-sign-out";
 
 type NavItem = {
   label: string;
@@ -117,19 +117,16 @@ export function ProductShell({
   user: { name: string; detail: string; initials: string } | null;
   children: ReactNode;
 }) {
-  const router = useRouter();
   const pending = usePendingRequests(role);
-
-  async function signOut() {
-    const response = await fetch("/api/v1/auth/session", { method: "DELETE" });
-    if (!response.ok) return;
-    await clearFirebaseIdentity();
-    router.replace("/sign-in");
-    router.refresh();
-  }
+  const { signOut, signingOut, error: signOutError } = useSignOut();
 
   return (
-    <div className="product-layout">
+    <div className={cn("product-layout", signingOut && "is-signing-out")} aria-busy={signingOut || undefined}>
+      {signingOut || signOutError ? (
+        <div className={cn("sign-out-toast", signOutError && "error")} role={signOutError ? "alert" : "status"}>
+          {signOutError ? signOutError : <><LoaderCircle aria-hidden="true" className="spin" size={16} /> Signing out…</>}
+        </div>
+      ) : null}
       <aside className="product-sidebar">
         <Wordmark />
         <nav className="nav-list" aria-label={`${role} navigation`}>
@@ -146,9 +143,9 @@ export function ProductShell({
                 {user ? <><strong>{user.name}</strong><span>{user.detail}</span></> : <><span className="skeleton skeleton-line" style={{ width: 110 }} /><span className="skeleton skeleton-line short" style={{ width: 80 }} /></>}
               </span>
             </Link>
-            <button className="button button-secondary sidebar-signout" onClick={signOut}>
-              <LogOut aria-hidden="true" size={17} />
-              <span>Sign out</span>
+            <button className="button button-secondary sidebar-signout" onClick={() => void signOut()} disabled={signingOut}>
+              {signingOut ? <LoaderCircle aria-hidden="true" className="spin" size={17} /> : <LogOut aria-hidden="true" size={17} />}
+              <span>{signingOut ? "Signing out…" : "Sign out"}</span>
             </button>
           </div>
         </div>
@@ -162,8 +159,8 @@ export function ProductShell({
             <Link className="button button-ghost button-icon" href={`/${role}/profile`} aria-label="Open profile">
               <UserRound aria-hidden="true" size={21} />
             </Link>
-            <button className="button button-ghost button-icon" onClick={signOut} aria-label="Sign out">
-              <LogOut aria-hidden="true" size={20} />
+            <button className="button button-ghost button-icon" onClick={() => void signOut()} aria-label={signingOut ? "Signing out" : "Sign out"} disabled={signingOut}>
+              {signingOut ? <LoaderCircle aria-hidden="true" className="spin" size={20} /> : <LogOut aria-hidden="true" size={20} />}
             </button>
           </div>
         </header>

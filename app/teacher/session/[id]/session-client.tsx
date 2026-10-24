@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import type { AttendanceStatus } from "@/lib/domain/types";
 
@@ -29,6 +30,8 @@ type SessionData = {
   className: string;
   classCode: string;
   subject: string | null;
+  sessionType: "LECTURE" | "LAB";
+  labGroupName: string | null;
   teacher: string;
   code: string;
   state: "OPEN" | "CLOSED" | "CANCELLED";
@@ -46,6 +49,7 @@ type RosterRow = {
   distanceMetres?: number;
   reason?: string;
   regularized?: boolean;
+  sharedWith?: string[];
 };
 
 export function SessionClient({
@@ -66,6 +70,8 @@ export function SessionClient({
   const [reviewStatus, setReviewStatus] = useState<"PRESENT_MANUAL" | "ABSENT">("PRESENT_MANUAL");
   const [reviewReason, setReviewReason] = useState("");
   const [saving, setSaving] = useState(false);
+  // Server-computed: own session in the batch's current semester (or administrator).
+  const [canEdit, setCanEdit] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (review) dialog.current?.showModal(); }, [review]);
 
@@ -77,6 +83,7 @@ export function SessionClient({
       error?: string;
       session?: SessionData;
       roster?: RosterRow[];
+      canEdit?: boolean;
     } | null;
     if (!response.ok || !body?.session) {
       setError(body?.error ?? "Session could not be loaded.");
@@ -84,6 +91,7 @@ export function SessionClient({
     }
     setSession(body.session);
     setRoster(body.roster ?? []);
+    setCanEdit(Boolean(body.canEdit));
     setError(null);
   }, [id]);
 
@@ -198,7 +206,7 @@ export function SessionClient({
                   : "Session complete"}
               </span>
               <h1>{session.className}</h1>
-              {session.subject ? <p className="session-subject">{session.subject}</p> : null}
+              <p className="session-subject">{session.subject ? `${session.subject} ` : ""}<KindChip sessionType={session.sessionType} labGroupName={session.labGroupName} /></p>
               <p>
                 {[
                   session.classCode,
@@ -318,13 +326,14 @@ export function SessionClient({
                         {student.distanceMetres != null
                           ? ` · ${Math.round(student.distanceMetres)} m away`
                           : ""}
+                        {student.sharedWith?.length ? <span className="shared-device-note"> · Same phone as {student.sharedWith.join(", ")}</span> : null}
                       </span>
                     </div>
                     <div className="record-status">
                       <StatusChip status={student.status} />
                       {student.regularized ? <StatusChip status="REGULARIZED" compact /> : null}
                     </div>
-                    <div className="roster-actions"><Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={session.state === "CANCELLED" || (role !== "admin" && now > new Date(session.closedAt ?? session.closesAt).getTime() + 7 * 24 * 60 * 60_000)} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
+                    <div className="roster-actions"><Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={!canEdit} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
                   </div>
                 ))}
               </div>

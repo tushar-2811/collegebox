@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { canReviewAttendance } from "@/lib/domain/access-policy";
+import { currentTermId } from "@/lib/data/current-term";
 import { withApiGuard } from "@/lib/security/api-guard";
 
 const updateSchema = z.object({ status: z.enum(["PRESENT_MANUAL", "ABSENT"]), reason: z.string().trim().min(2).max(200) });
@@ -23,14 +24,17 @@ async function reviewRecord(request: Request, { params }: { params: Promise<{ id
   const record = await data.attendanceRecords.findOne({ _id: recordId, institutionId });
   if (!record) return NextResponse.json({ error: "Record not found" }, { status: 404 });
   const session = await data.attendanceSessions.findOne({ _id: record.sessionId, institutionId });
-  const allowed = session && session.state !== "CANCELLED" && canReviewAttendance(user.role, session.teacherId.toString(), user.id, session.closesAt, session.closedAt);
+  const allowed = session && session.state !== "CANCELLED" && canReviewAttendance(user.role, session.teacherId.toString(), user.id, session.termId.toString(), await currentTermId(data, institutionId, session.batchId));
   if (!allowed) return NextResponse.json({ error: "Not authorized" }, { status: 403 });
   const now = new Date();
   const changed = await withTransaction(async (transactionDatabase, transaction) => {
     const transactionData = collections(transactionDatabase);
     const updated = await transactionData.attendanceRecords.findOneAndUpdate(
       { _id: recordId, institutionId, updatedAt: record.updatedAt },
-      { $set: { status: parsed.data.status, reason: parsed.data.reason, reviewedBy: new ObjectId(user.id), reviewedAt: now, updatedAt: now }, $unset: { regularizedAt: "" } },
+      // Marking present after the session closed is a teacher regularization and is tagged as such.
+      parsed.data.status === "PRESENT_MANUAL" && session.state === "CLOSED"
+        ? { $set: { status: parsed.data.status, reason: parsed.data.reason, reviewedBy: new ObjectId(user.id), reviewedAt: now, regularizedAt: now, regularizedBy: "TEACHER", updatedAt: now } }
+        : { $set: { status: parsed.data.status, reason: parsed.data.reason, reviewedBy: new ObjectId(user.id), reviewedAt: now, updatedAt: now }, $unset: { regularizedAt: "", regularizedBy: "" } },
       { session: transaction, returnDocument: "after" },
     );
     if (!updated) return false;
