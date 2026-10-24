@@ -1218,3 +1218,8 @@ textarea {
 @keyframes nav-pending { 0% { transform: scaleX(0); } 60% { transform: scaleX(1); } 100% { transform: scaleX(1); opacity: 0; } }
 .is-updating { opacity: 0.6; transition: opacity 120ms ease; }
 .pending-label { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink-muted); font-size: 0.75rem; font-weight: 600; }
+
+/* Sign-out progress */
+.product-layout.is-signing-out .product-main, .product-layout.is-signing-out .product-sidebar nav { opacity: 0.55; pointer-events: none; transition: opacity 150ms ease; }
+.sign-out-toast { position: fixed; top: 16px; left: 50%; z-index: 60; display: inline-flex; align-items: center; gap: 8px; transform: translateX(-50%); border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); box-shadow: 0 8px 24px rgba(22, 32, 51, 0.14); padding: 10px 16px; font-size: 0.85rem; font-weight: 650; }
+.sign-out-toast.error { border-color: var(--color-danger); color: var(--color-danger); }
