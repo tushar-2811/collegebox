@@ -1,6 +1,6 @@
 # CollegeBox.com Technical Requirements Document
 
-> Status (23 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 47 managed indexes, a required subject on every new attendance session, best-of-several-readings location capture with a 50 m accuracy limit, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, teacher-decided student regularization requests, and semester-wise student, teacher-register, and class-semester reports downloaded as Excel (xlsx) only; PDF downloads were removed. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
+> Status (24 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 50 managed indexes, a required subject and Lecture/Lab type on every new attendance session, class lab groups with group-scoped lab rosters, a one-phone-per-check-in device check, best-of-several-readings location capture with a 50 m accuracy limit, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, subject-wise student regularization requests decided in batches by the session's teacher, teacher regularization of their own sessions for the whole active semester (the seven-day teacher limit was removed), and semester-wise student, teacher-register, and class-semester reports downloaded as Excel (xlsx) only; PDF downloads were removed. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes and saved room locations (see [Geofencing options](GEOFENCING.md)), the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -8,9 +8,9 @@
 | Product | CollegeBox.com |
 | Release | MVP |
 | Revision | 0.5 — staff invitations and filtered exports |
-| Related documents | [Product Requirements Document](./PRD.md) · [Database architecture](./DATABASE.md) · [Design consistency guide](./DESIGN.md) |
+| Related documents | [Product Requirements Document](./PRD.md) · [Database architecture](./DATABASE.md) · [Design consistency guide](./DESIGN.md) · [Geofencing options](./GEOFENCING.md) |
 | Primary data region | AWS `ap-south-1` (Mumbai) |
-| Last updated | 23 October 2026 |
+| Last updated | 24 October 2026 |
 
 ## 1. Purpose
 
@@ -102,7 +102,7 @@ app/
   onboarding/         One-time student details
   student/            Semester report dashboard, check-in, history, regularization requests
   teacher/            Session start, roster, review, regularization requests, class register and class semester reports
-  admin/              Academic setup, people/approvals, roster import, semester advancement
+  admin/              Academic setup, lab groups, people/approvals, roster import, semester advancement
   college/register/   Institution application form
   platform/           Platform-operator application review
   internal/           Platform-operator direct college creation
@@ -115,7 +115,7 @@ lib/
   firebase/           Firebase client and Admin initialization
   db/                 Cached MongoDB client
   domain/             Attendance types, distance, status rules, and unit tests
-  security/           AES-256-GCM location encryption and API guard
+  security/           AES-256-GCM location encryption, API guard, and check-in device token
   email/              Encrypted email outbox and Resend delivery
 scripts/
   ensure-indexes.ts   Idempotent collection and index setup
@@ -163,6 +163,7 @@ Returning users are not asked to sign in again while the cookie is valid: the la
 ### 4.2 Sign-out and revocation
 
 - `DELETE /api/v1/auth/session` clears the cookie.
+- Every sign-out button uses the shared `useSignOut` hook (`lib/auth/use-sign-out.ts`), used by `components/product-shell.tsx` and `app/get-started/account-actions.tsx`. While signing out, the buttons are disabled with a spinner and "Signing out…", the app is dimmed with `aria-busy` and shows a "Signing out…" banner until the sign-in page loads. On failure it shows "Couldn't sign out. Check your connection and try again." and re-enables the buttons.
 - Deactivating a compromised or privileged account deactivates the MongoDB membership. Revoking Firebase refresh tokens at the same time is Planned.
 - Administrator and platform-operator mutations require a Google sign-in within the previous 30 minutes (`withApiGuard` `recentAdmin`).
 - The API checks the current MongoDB membership status even when the Firebase session remains valid.
@@ -192,9 +193,9 @@ Returning users are not asked to sign in again while the cookie is valid: the la
 - The onboarding mutation accepts only catalog ObjectIds and reloads every selected document with all parent IDs and `ACTIVE` status in its database predicate.
 - Student requests cannot insert or update institutions, programs, embedded domains/classes, batches, or academic terms.
 - A valid submission creates a `PENDING` membership and enrollment. A college administrator approves or rejects it in `/admin/people` (`PATCH /api/v1/staff-memberships/{id}` with `approve`, `reject`, `deactivate`, or `reactivate`). Deactivated or rejected users cannot self-re-enrol (`canSelfEnroll`).
-- Roster import: an administrator uploads a CSV (at most 25 KB and 100 students) for an exact program, batch, domain, and class to `POST /api/v1/student-invites`. A dry run classifies each row as `READY`, `ROLL_CONFLICT`, `ACCESS_CONFLICT`, `ALREADY_REGISTERED`, `PLACEMENT_CONFLICT`, `ALREADY_INVITED`, or `INVITATION_CONFLICT`; the commit issues exact-email student invitations (role `student` with a `studentPlacement`). After accepting, the student supplies only date of birth and gender at `/onboarding/invited-student` (`POST /api/v1/student-onboarding`) and becomes `APPROVED`.
+- Roster import: an administrator uploads a CSV (at most 25 KB and 100 students) for an exact program, batch, domain, and class to `POST /api/v1/student-invites`. A dry run classifies each row as `READY`, `ROLL_CONFLICT`, `ACCESS_CONFLICT`, `ALREADY_REGISTERED`, `PLACEMENT_CONFLICT`, `ALREADY_INVITED`, `INVITATION_CONFLICT`, or `LAB_GROUP_CONFLICT`; an optional fourth CSV column `labGroup` holds a lab group code of the class, stored as `studentPlacement.labGroupId`, and an unknown code is a `LAB_GROUP_CONFLICT` that blocks the import; the commit issues exact-email student invitations (role `student` with a `studentPlacement`). After accepting, the student supplies only date of birth and gender at `/onboarding/invited-student` (`POST /api/v1/student-onboarding`) and becomes `APPROVED`.
 - A college may provide a nested registration payload for administration. Program domains and classes stay embedded because these arrays are bounded and read together; semesters and batches remain separate collections with stable identifiers.
-- The payload can be imported by a college administrator at `/admin/setup` (`POST /api/v1/academic-catalog`), by a platform operator at `/internal/add-new-college`, or with the `db:import-catalog` CLI; the CLI also approves the college, upserts each program's duration and embedded domain/class arrays, upserts its semesters, derives batch end years from duration, and sets each batch's active semester without deleting historical IDs.
+- The payload can be imported by a college administrator at `/admin/setup` (`POST /api/v1/academic-catalog`), by a platform operator at `/internal/add-new-college`, or with the `db:import-catalog` CLI; the CLI also approves the college, upserts each program's duration and embedded domain/class arrays (each class may carry optional `labGroups` with `name` and `code`, at most 12, whose IDs stay stable by code), upserts its semesters, derives batch end years from duration, and sets each batch's active semester without deleting historical IDs.
 
 ## 5. Authorization and tenant isolation
 
@@ -242,8 +243,8 @@ Protected pages use `requireUser`, `requireOnboardedUser`, and `requireRole`. Mu
 | --- | --- |
 | `users` | `_id`, Firebase UID, normalized email, display name, avatar URL, active institution, account status |
 | `institutions` | Name, slug, timezone, registration status, operational status; unique slug |
-| `memberships` | Institution, user, role, status, bounded student profile, or bounded staff profile; unique institution/user |
-| `staffInvites` | Institution, optional normalized email, one-way token hash, role (`admin`, `teacher`, or `student` with a `studentPlacement`), expiry, creator, and acceptance metadata; one active invite per email and per student roll number |
+| `memberships` | Institution, user, role, status, bounded student profile (with optional current-semester `labGroupId`), or bounded staff profile; unique institution/user |
+| `staffInvites` | Institution, optional normalized email, one-way token hash, role (`admin`, `teacher`, or `student` with a `studentPlacement`, which may carry an optional `labGroupId`), expiry, creator, and acceptance metadata; one active invite per email and per student roll number |
 | `institutionApplications` | Applicant user, created institution, college name, website, contact name and phone, address, status, review reason; one pending application per applicant |
 | `platformOperators` | Global list of CollegeBox operator user IDs |
 
@@ -254,18 +255,18 @@ Membership states are `INVITED`, `PENDING`, `APPROVED`, `REJECTED`, and `DEACTIV
 | Collection | Important fields and constraints |
 | --- | --- |
 | `academicTerms` | Institution, program, sequence number, name, status |
-| `programs` | Institution, code, name, duration in years, embedded domains with stable-ID class arrays, status |
+| `programs` | Institution, code, name, duration in years, embedded domains with stable-ID class arrays (each class may embed up to 12 `labGroups` `{_id, name, code}`), status |
 | `batches` | Institution, program, label, required start year, required end year, active term ID, status |
 | `subjects` | Institution, program, code, name, status; no domain, semester, or class reference |
-| `studentEnrollments` | Institution, program, term, batch, embedded domain/class IDs, approved student user, status |
+| `studentEnrollments` | Institution, program, term, batch, embedded domain/class IDs, optional `labGroupId` for that semester, approved student user, status |
 
 #### Attendance
 
 | Collection | Important fields and constraints |
 | --- | --- |
-| `attendanceSessions` | Institution, program/batch/term/domain/class IDs and name snapshots, subject snapshots (`subjectId`, `subjectName`, `subjectCode`; optional in the validator so pre-subject sessions stay valid, required by the API for new sessions), teacher, six-digit code, state, open/close times, and teacher evidence reference |
-| `attendanceRecords` | Institution, session, student, enrolment, status, check-in time, distance, verification reason, optional review fields, and optional `regularizedAt` |
-| `regularizationRequests` | Institution, record, session, student, teacher, term, attempt (1–2), reason, status, optional decision actor/time/note; one `PENDING` request per record; unique attempt per record |
+| `attendanceSessions` | Institution, program/batch/term/domain/class IDs and name snapshots, subject snapshots (`subjectId`, `subjectName`, `subjectCode`; optional in the validator so pre-subject sessions stay valid, required by the API for new sessions), optional `sessionType` (`LECTURE` or `LAB`; required by the API, and sessions without it read as lectures), optional `labGroupId` and `labGroupName` snapshot (group labs only), teacher, six-digit code, state, open/close times, and teacher evidence reference |
+| `attendanceRecords` | Institution, session, student, enrolment, status, check-in time, distance, verification reason, optional review fields, optional `regularizedAt` and `regularizedBy` (`STUDENT_REQUEST` or `TEACHER`), and optional `deviceHash` (SHA-256 of the check-in device token, never the raw token) |
+| `regularizationRequests` | Institution, record, session, student, teacher, term, attempt (1–2), reason, status, optional decision actor/time/note, optional `groupId` shared by the requests created together, and optional `subjectId` and `sessionType`; one `PENDING` request per record; unique attempt per record |
 | `locationEvidence` | Institution, session, optional attendance record, actor, evidence type, encrypted coordinates, key version, accuracy, and `expiresAt` |
 | `auditEvents` | Institution, actor, action, resource type/ID, before/after values, reason, request ID, timestamp |
 
@@ -293,6 +294,7 @@ Verification reasons are:
 - `MANUAL_CONNECTIVITY_FAILURE`
 - `MANUAL_ACCESSIBILITY_NEED`
 - `MANUAL_OTHER`
+- `SHARED_DEVICE` (another student already checked in to the session from the same browser; always `PRESENT_UNVERIFIED`)
 
 #### Operations
 
@@ -305,7 +307,7 @@ The schema has 18 collections. It intentionally does not provision idempotency r
 
 ### 6.3 Indexes
 
-The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 47 managed indexes; the most important are:
+The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 50 managed indexes; the most important are:
 
 - Unique `users.firebaseUid`.
 - Unique normalized `users.email`.
@@ -316,16 +318,16 @@ The index setup script (`npm run db:schema`) is idempotent and runs during deplo
 - Unique `(institutionId, normalizedName)` on `programs`; unique `(institutionId, programId, code)` on `subjects` so codes may overlap between programs.
 - Unique `(institutionId, programId, sequenceNumber)` on `academicTerms`.
 - Unique `(institutionId, programId, startYear, endYear)` on `batches`.
-- Unique `(institutionId, termId, userId)` on `studentEnrollments`.
+- Unique `(institutionId, termId, userId)` on `studentEnrollments`; compound `(institutionId, termId, batchId, classId, labGroupId)` for group-lab rosters and lab-group pages.
 - Partial unique `(code, state)` for documents whose state is `OPEN`.
-- Partial unique `openSlotKey` on `OPEN` sessions (one open session per teacher, program, batch, term, and class) and partial unique `(institutionId, teacherId, requestKey)` for start retries.
+- Partial unique `openSlotKey` on `OPEN` sessions (one open session per teacher, program, batch, term, class, and lab group, where lectures and whole-class labs share the slot `class`, so different teachers can run labs for different groups of one class at the same time; a separate check still allows each teacher only one open session per class) and partial unique `(institutionId, teacherId, requestKey)` for start retries.
 - `closesAt` on `attendanceSessions` for the finalization job.
 - Partial unique active `staffInvites` per `(institutionId, normalizedEmail)` and per `(institutionId, studentPlacement.normalizedRollNumber)`; unique `tokenHash`.
 - Unique `platformOperators.userId`; partial unique pending `institutionApplications.applicantUserId`; unique `institutionApplications.institutionId`.
 - Unique `rateLimitBuckets.key` and unique `emailOutbox.providerMessageId` when present.
 - Unique `(institutionId, sessionId, studentId)` on `attendanceRecords`.
-- Compound `(institutionId, sessionId, status)` for roster reads.
-- Partial unique `(institutionId, recordId)` on `PENDING` regularization requests and unique `(institutionId, recordId, attempt)`; compound `(institutionId, teacherId, status, createdAt desc)` for the teacher queue and `(institutionId, studentId, createdAt desc)` for student history.
+- Compound `(institutionId, sessionId, status)` for roster reads; partial `(institutionId, sessionId, deviceHash)` where `deviceHash` is a string, for the same-phone check.
+- Partial unique `(institutionId, recordId)` on `PENDING` regularization requests and unique `(institutionId, recordId, attempt)`; compound `(institutionId, teacherId, status, createdAt desc)` for the teacher queue, `(institutionId, studentId, createdAt desc)` for student history, and `(institutionId, groupId)` for subject-wise request groups.
 - Compound `(institutionId, programId, batchId, termId, classId, openedAt desc)` for exact-class session history.
 - Compound `(institutionId, subjectId, openedAt desc)` on `attendanceSessions` for subject-filtered reports.
 - Compound `(institutionId, resourceType, resourceId, createdAt desc)` on `auditEvents`.
@@ -342,12 +344,12 @@ All 18 active collections use strict MongoDB `$jsonSchema` validators with `vali
 The server performs the following inside a MongoDB transaction:
 
 1. Verify the Firebase session and active teacher membership, and require an `Idempotency-Key` header containing a UUID. A replay with the same key returns the already-created session.
-2. Lazily finalize any of the teacher's sessions that are past `closesAt`, then reload the selected program, batch, semester, class, and subject inside the teacher's institution; require the semester to equal the batch's active semester and the subject to be an `ACTIVE` subject of the same program (otherwise `409`). An idempotent replay must match the original program, batch, semester, class, subject, and window.
+2. Lazily finalize any of the teacher's sessions that are past `closesAt`, then reload the selected program, batch, semester, class, and subject inside the teacher's institution; require the semester to equal the batch's active semester and the subject to be an `ACTIVE` subject of the same program (otherwise `409`). Require `sessionType` (`LECTURE` or `LAB`; `400` when missing). An optional `labGroupId` is allowed only for labs (`400` for a lecture) and must be a lab group embedded in the selected class (`409` otherwise). An idempotent replay must match the original program, batch, semester, class, subject, type, lab group, and window.
 3. Validate a window from one to 15 minutes.
 4. Require valid teacher location evidence, or a `manualReason` when location is unavailable (`locationMode = MANUAL`, no teacher evidence).
 5. Generate a random six-digit code (`crypto.randomInt`) that is unique among open sessions.
-6. Insert encrypted teacher evidence (when present) and the `OPEN` session, with its `subjectId`, `subjectName`, and `subjectCode` snapshots and its `openSlotKey`; the partial unique index rejects a second open session for the same teacher, program, batch, term, and class.
-7. Snapshot students whose approved membership and approved enrollment both exactly match the program, batch, semester, domain, and class into `attendanceRecords` with `NOT_MARKED`.
+6. Insert encrypted teacher evidence (when present) and the `OPEN` session, with its `subjectId`, `subjectName`, and `subjectCode` snapshots, `sessionType`, `labGroupId` and `labGroupName` (group labs only), and its `openSlotKey` (`institution:teacher:program:batch:term:class:<labGroupId or "class">`); the partial unique index rejects a second open session for the same teacher, class, and lab group, while labs of different groups of one class may run at the same time.
+7. Snapshot students whose approved membership and approved enrollment both exactly match the program, batch, semester, domain, and class into `attendanceRecords` with `NOT_MARKED`. For a group lab, only enrollments of the current semester whose `labGroupId` equals the session's group are included; lectures and whole-class labs include the whole class.
 8. Insert an append-only session-start audit event.
 
 The roster snapshot never changes when a student later joins, changes class, or is deactivated.
@@ -401,8 +403,13 @@ The server:
 5. Confirms the student was included in the roster snapshot and the record is still `NOT_MARKED`.
 6. Validates and classifies optional location evidence.
 7. Encrypts precise coordinates when present.
-8. Conditionally updates the tenant-scoped attendance record from `NOT_MARKED`.
-9. Inserts location evidence and an audit event in the same transaction.
+8. Reads the `cb_device` cookie, or creates a new token (32 random bytes, base64url) when it is missing or malformed, and computes `deviceHash = SHA-256("collegebox-device:" + token)` (`lib/security/device.ts`).
+9. Inside the transaction, which first claims the open session and so serializes check-ins for it, looks for another student's record in the same session with the same `deviceHash`. If one exists, the result becomes `PRESENT_UNVERIFIED` with reason `SHARED_DEVICE` (the distance is kept); the first student's record is unchanged.
+10. Conditionally updates the tenant-scoped attendance record from `NOT_MARKED`, storing `deviceHash`.
+11. Inserts location evidence and an audit event in the same transaction.
+12. On a new token, sets the `cb_device` cookie on the response: `HttpOnly`, `SameSite=Lax`, `Secure` in production, path `/`, 400-day lifetime.
+
+The raw token is never stored. The session roster returns `sharedWith` on `SHARED_DEVICE` rows (the roll numbers of the other students who checked in from the same device), shown as "Same phone as <roll>"; the hash itself is never returned. The token is not tied to an account, and a private window, cleared cookies, or another browser produces a new one, so the check catches casual proxying, not determined cheating. The privacy page describes it under "Device check".
 
 The unique roster index and conditional update from `NOT_MARKED` allow only one accepted result; check-ins do not use an `Idempotency-Key`. A valid code with unavailable student location creates `PRESENT_UNVERIFIED`. An invalid or expired code creates no attendance mutation.
 
@@ -414,14 +421,25 @@ The unique roster index and conditional update from `NOT_MARKED` allow only one 
 
 ### 7.7 Review and regularization
 
-- `PATCH /api/v1/attendance-records/{id}` lets the session-owning teacher (until seven days after close) or an institution administrator change a record to `PRESENT_MANUAL` or `ABSENT` with a free-text reason of 2–200 characters.
+- `canReviewAttendance` (`lib/domain/access-policy.ts`) decides who may change a record: an institution administrator may change any record; a teacher may change records of sessions they conducted while the session's `termId` is still the batch's `activeTermId`. The former seven-day teacher window has been removed. The session `GET` returns a server-computed `canEdit` flag, and the live roster shows its edit button only when it is true.
+- `PATCH /api/v1/attendance-records/{id}` lets an allowed user change a record to `PRESENT_MANUAL` or `ABSENT` with a free-text reason of 2–200 characters.
 - The update is conditional on the record's `updatedAt` as read by the server (optimistic concurrency), so a concurrent change is not silently overwritten.
 - Administrator changes require a sign-in within the last 30 minutes.
-- The attendance update and audit event commit in one MongoDB transaction. The same transaction sets any `PENDING` regularization request for the record to `CLOSED` (decision note "Closed by a direct attendance review.") and removes `regularizedAt` from the record.
-- Students request regularization with `POST /api/v1/regularization-requests`. `canRequestRegularization` (`lib/domain/regularization.ts`) allows it only when the record is `ABSENT`, the session is `CLOSED`, the session `termId` equals the student's current membership `studentProfile.termId`, no request for the record is `PENDING` or `APPROVED`, and fewer than two attempts exist (`REJECTED` and `CLOSED` requests each use an attempt). There is no day limit. Creation writes a `REGULARIZATION_REQUESTED` audit event.
-- Only the session's teacher (`request.teacherId = session.teacherId`) with an approved teacher membership decides, through `PATCH /api/v1/regularization-requests/{id}`; the seven-day review limit does not apply. Approval runs in one transaction: the request becomes `APPROVED` with `decidedBy`, `decidedAt`, and `decisionNote`; the record, only if still `ABSENT`, becomes `PRESENT_MANUAL` with reason `Regularized: <student reason>` (at most 200 characters), `reviewedBy`, `reviewedAt`, and `regularizedAt`; audit events `REGULARIZATION_APPROVED` and `ATTENDANCE_RECORD_UPDATED` are written. Rejection sets the request to `REJECTED`, leaves the record unchanged, and writes `REGULARIZATION_REJECTED`.
+- The attendance update and audit event commit in one MongoDB transaction. The same transaction sets any `PENDING` regularization request for the record to `CLOSED` (decision note "Closed by a direct attendance review."). Marking a record `PRESENT_MANUAL` on a `CLOSED` session is a teacher regularization: it sets `regularizedAt` and `regularizedBy: "TEACHER"`. Any other change removes `regularizedAt` and `regularizedBy`.
+- **Teacher regularization.** `POST /api/v1/attendance-records/regularize` with `{ recordIds (1–200), reason (2–160) }` marks several records present at once. Every record must belong to a `CLOSED` session that `canReviewAttendance` allows (`403` "You can only regularize closed sessions you took in the current semester." otherwise) and be `ABSENT` or `PRESENT_UNVERIFIED` (`409` otherwise). One transaction sets each record to `PRESENT_MANUAL` with reason `Regularized by teacher: <reason>`, `reviewedBy`, `reviewedAt`, `regularizedAt`, and `regularizedBy: "TEACHER"`; the update is conditional on the status, and a record that changed meanwhile aborts the whole transaction with `409`. The same transaction closes any `PENDING` student request for those records and writes one `ATTENDANCE_REGULARIZED_BY_TEACHER` audit event per record. The **Mark present** tab of `/teacher/requests` builds its list with `getRegularizableRecords` (`lib/data/teacher-register.ts`): the teacher's own sessions of one class, subject, type, and lab group in the batch's active semester, with their `ABSENT` and `PRESENT_UNVERIFIED` records grouped by student.
+- **Student requests.** `POST /api/v1/regularization-requests` accepts `{ recordIds: string[] (1–60), reason }`, or the legacy `{ recordId, reason }` still used by `/student/history`; the reason is 10–500 characters. All records must be the student's own and come from sessions of one subject and one type (`409` "Request one subject at a time (lectures and labs separately)."). `canRequestRegularization` (`lib/domain/regularization.ts`) allows each record only when it is `ABSENT`, the session is `CLOSED`, the session `termId` equals the student's current membership `studentProfile.termId`, no request for the record is `PENDING` or `APPROVED`, and fewer than two attempts exist (`REJECTED` and `CLOSED` requests each use an attempt). There is no day limit. The request is all-or-nothing: if any record is ineligible, nothing is created and the `409` response lists `failures` (`recordId`, `error`). Otherwise one transaction inserts one `regularizationRequests` document per record, all sharing a new `groupId` and carrying `subjectId` and `sessionType`, plus one `REGULARIZATION_REQUESTED` audit event per document. The per-record limit of two attempts is unchanged.
+- The student dashboard's semester table (`lib/data/student-report.ts`) has one row per subject and type; rows with eligible absences show **Regularize (n)**, which opens `app/student/regularize-subject.tsx` with that row's absent classes ticked by default.
+- **Teacher decisions.** Only the session's teacher (`request.teacherId = session.teacherId`) with an approved teacher membership decides. The **Student requests** tab of `/teacher/requests` shows one card per `groupId` with a checkbox per session. `POST /api/v1/regularization-requests/decide` with `{ approve: ids[], reject: ids[], note? }` (each list at most 60; a note of 2–200 characters is required when anything is rejected) decides several requests in one transaction; it returns `403` if any request belongs to another teacher and `409` if a request was already decided or its record changed. The single `PATCH /api/v1/regularization-requests/{id}` still exists. Both share `applyRegularizationDecision` (`lib/data/regularization-decisions.ts`): approval sets the request to `APPROVED` with `decidedBy`, `decidedAt`, and `decisionNote`, and the record, only if still `ABSENT`, to `PRESENT_MANUAL` with reason `Regularized: <student reason>` (at most 200 characters), `reviewedBy`, `reviewedAt`, `regularizedAt`, and `regularizedBy: "STUDENT_REQUEST"`, writing `REGULARIZATION_APPROVED` and `ATTENDANCE_RECORD_UPDATED`; rejection sets the request to `REJECTED`, leaves the record unchanged, and writes `REGULARIZATION_REJECTED`.
 - Percentages need no special handling because `PRESENT_MANUAL` already counts as present.
 - Administrator decisions on regularization requests, student withdrawal, and email notifications are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+
+### 7.8 Lab groups
+
+- `lib/domain/lab-groups.ts` holds the lab-group rules. A class embeds at most 12 `labGroups` (`{_id, name, code}`), codes unique within the class.
+- `POST /api/v1/lab-groups` (administrator, recent sign-in) takes `programId`, `batchId`, and `classId` (the semester is always the batch's active semester) and an `action`: `saveGroups` adds, renames, or removes groups (removing a group used by any enrollment or session is refused) and writes `LAB_GROUPS_UPDATED`; `assign` sets `labGroupId` (or `null`) for up to 500 students; `autoSplit` splits the class's students evenly by roll number (60 → 20/20/20, 61 → 21/20/20). `assign` and `autoSplit` update both the student's `studentEnrollments` row for the semester and `memberships.studentProfile.labGroupId`, and write `LAB_GROUP_ASSIGNED`.
+- The administrator page is `/admin/academics/lab-groups`, linked as **Lab groups** from Academics.
+- The roster CSV `labGroup` column and the catalog import's per-class `labGroups` (§4.4) are the other ways to set groups. Semester advancement (`POST /api/v1/batches/{id}/advance`) copies each student's `labGroupId` into the new-term enrollment.
+- **Lab totals.** A student's lab total for a subject is the number of finalized records they have in that subject's lab sessions, that is, the labs they were rostered for (their own group's labs and whole-class labs). There is no division by the number of groups, so unequal group counts (for example G1 8 labs, G3 7 labs), make-up labs, mid-semester group changes, and whole-class labs all give each student the correct denominator. The class semester report and its Excel details show the labs held per group for each lab subject (for example "held: G1 8 · G2 8 · G3 7").
 
 ## 8. HTTP API
 
@@ -493,7 +511,8 @@ Creating an invite returns a copyable URL exactly once and, when email is config
 ### 8.4 Academic endpoints
 
 - `POST /api/v1/academic-catalog` — administrator bulk import of the nested catalog.
-- `POST /api/v1/batches/{id}/advance` — move a batch to the next semester only; rejected while the batch has an `OPEN` session; inserts new-term enrollments, updates current student profiles, and writes an audit event.
+- `POST /api/v1/batches/{id}/advance` — move a batch to the next semester only; rejected while the batch has an `OPEN` session; inserts new-term enrollments (copying each student's `labGroupId`), updates current student profiles, and writes an audit event.
+- `POST /api/v1/lab-groups` — administrator (recent sign-in) lab-group management with `action` `saveGroups`, `assign`, or `autoSplit` (§7.8).
 - CRUD endpoints for terms, programs with embedded domains/classes, batches, and subjects are Planned.
 
 Delete operations will deactivate entities that already have attendance history.
@@ -502,18 +521,20 @@ Delete operations will deactivate entities that already have attendance history.
 
 Current MVP endpoints:
 
-- `POST /sessions` — start a teacher session; `subjectId` is required (`400` "Choose the subject for this session." when missing, `409` when it is not an `ACTIVE` subject of the same program in the same college).
+- `POST /sessions` — start a teacher session; `subjectId` is required (`400` "Choose the subject for this session." when missing, `409` when it is not an `ACTIVE` subject of the same program in the same college); `sessionType` `LECTURE` or `LAB` is required (`400` when missing); optional `labGroupId` for labs only (`409` when it is not a group of the class).
 - `GET /sessions/{sessionId}` — read the authorized session and roster.
 - `PATCH /sessions/{sessionId}` — close the session.
 - `GET /cron/finalize-sessions` — finalize due sessions (bearer `CRON_SECRET`).
 - `GET /check-ins?code=...` — preview an eligible open session.
-- `POST /check-ins` — submit a student check-in.
-- `PATCH /attendance-records/{recordId}` — manually review a record.
+- `POST /check-ins` — submit a student check-in; sets the `cb_device` cookie on the first check-in from a browser (§7.5).
+- `PATCH /attendance-records/{recordId}` — manually review a record (§7.7).
+- `POST /attendance-records/regularize` — a teacher marks several records of their own current-semester sessions present, body `{ recordIds, reason }` (at most 200 records; reason 2–160 characters); `403` for other teachers' sessions or past semesters, `409` if a record is no longer absent or awaiting review.
 - `GET /regularization-requests` — the calling teacher's pending regularization count, `{ "pending": n }`.
-- `POST /regularization-requests` — a student requests regularization, body `{ recordId, reason }` (reason 10–500 characters); returns `201 { id, attempt, status: "PENDING" }` or `409` with a message when the record is ineligible.
+- `POST /regularization-requests` — a student requests regularization, body `{ recordIds, reason }` (1–60 records of one subject and type) or the legacy `{ recordId, reason }` (reason 10–500 characters); returns `201 { groupId, requested, status: "PENDING" }`, or `409` with a message (and `failures` per record) when a record is ineligible or the records mix subjects or types.
 - `PATCH /regularization-requests/{requestId}` — the session's teacher decides, body `{ decision: "approve" | "reject", note? }` (note 2–200 characters, required for reject); returns `403` for other teachers, `404` for unknown or other-college requests, and `409` if already decided or the record is no longer `ABSENT`.
+- `POST /regularization-requests/decide` — the session's teacher decides several requests in one transaction, body `{ approve: ids[], reject: ids[], note? }` (note 2–200 characters, required when rejecting); `403` if any request is not the teacher's own, `409` if a record changed.
 
-Manual mode uses `POST /sessions` with `location: null` and a `manualReason`. Rotating-code and paginated roster endpoints are Planned. The session `GET` roster includes a `regularized` flag per row.
+Manual mode uses `POST /sessions` with `location: null` and a `manualReason`. Rotating-code and paginated roster endpoints are Planned. The session `GET` response includes `canEdit`, `sessionType`, and `labGroupName`, and its roster includes a `regularized` flag and, on `SHARED_DEVICE` rows, `sharedWith` (roll numbers of the other students who checked in from the same device).
 
 Session start request:
 
@@ -524,6 +545,8 @@ Session start request:
   "termId": "object-id",
   "classId": "object-id",
   "subjectId": "object-id",
+  "sessionType": "LAB",
+  "labGroupId": "object-id",
   "durationMinutes": 5,
   "location": {
     "latitude": 28.6139,
@@ -554,22 +577,22 @@ Student check-in request:
 
 - `GET /api/v1/exports/attendance?format=xlsx&view=detail|summary&programId=&batchId=&termId=&classId=&subjectId=&sessionId=&from=&to=&status=&student=` — `format` defaults to `xlsx`.
 - `GET /api/v1/reports/student-semester?termId=&format=xlsx` — students only (`403` otherwise); always the signed-in student's own records; `404` for a semester the student was never enrolled in.
-- `GET /api/v1/reports/register?class=<programId.batchId.termId.classId.subjectId>&from=&to=&format=xlsx` — teachers only, scoped to the teacher's own sessions for that class and subject.
+- `GET /api/v1/reports/register?class=<programId.batchId.termId.classId.subjectId.sessionType.labGroupId|class>&from=&to=&format=xlsx` — teachers only, scoped to the teacher's own sessions for that class, subject, type, and lab group.
 - `GET /api/v1/reports/class-semester?class=<programId.batchId.termId.classId>&format=xlsx` — an approved teacher or administrator of that college (`403` for students or staff of another college); `404` when the class has no closed sessions in that semester; every download writes a `CLASS_REPORT_EXPORTED` audit event.
 
 Every download endpoint returns Excel only. `format` defaults to `xlsx`; any other value, including `pdf` or `csv`, returns `400` "Downloads are available as Excel (xlsx) only."
 
 Dashboards compute their figures in server components through `lib/data/live.ts`; separate `/student|teacher|admin/attendance-summary` endpoints are Planned.
 
-The export route validates every filter and authorizes student, teacher, or institution scope before applying it. XLSX streams from a MongoDB cursor with no row cap. Spreadsheet cells that start with formula characters are neutralized. Dates use the institution timezone. The `detail` view includes a Subject column ("Name (CODE)") after Class. The `summary` view is grouped per student per subject and returns Subject, Classes held, Present, Absent, Awaiting review (counted absent), and Attendance %, so it produces per-subject percentages. The teacher session page has only **Excel summary** for that session; the student dashboard has only **Download Excel**, `/teacher/reports` offers **Excel register** and **Excel report**, and administrator `/reports` has only the Excel button. The student history page has no download; it links back to the semester report on `/student`. The report preview and download links use the same filter object. No export file or public download link is stored.
+The export route validates every filter and authorizes student, teacher, or institution scope before applying it. XLSX streams from a MongoDB cursor with no row cap. Spreadsheet cells that start with formula characters are neutralized. Dates use the institution timezone. The `detail` view includes a Subject column ("Name (CODE)") after Class, followed by Type (Lecture or Lab) and Lab group. The `summary` view is grouped per student per subject and type and returns Subject, Type, Classes held, Present, Absent, Awaiting review (counted absent), and Attendance %, so it produces per-subject percentages. The teacher session page has only **Excel summary** for that session; the student dashboard has only **Download Excel**, `/teacher/reports` offers **Excel register** and **Excel report**, and administrator `/reports` has only the Excel button. The student history page has no download; it links back to the semester report on `/student`. The report preview and download links use the same filter object. No export file or public download link is stored.
 
 The report routes share `lib/data/report-files.ts`, which builds Excel workbooks only: each file has the full table and a "Report details" sheet whose first row is "Report" with the report title. Printing is done from Excel.
 
-- **Student semester report** — the same Subject, Present, Total classes, and Attendance table as `/student`, with an Overall row, plus the student's name, roll number, program, batch, class, semester, and awaiting-review count.
+- **Student semester report** — the same Subject, Type, Present, Total classes, and Attendance table as `/student` (one row per subject and type), with an Overall row, plus the student's name, roll number, program, batch, class, semester, and awaiting-review count.
 - **Class register** (`lib/data/teacher-register.ts`, `lib/domain/class-reports.ts`) — Excel sheet "Register": Roll number, Student, one column per class date/time (college timezone), then Present, Total classes, and Attendance %. Cells are `P` (present: verified, manual, or regularized), `A` (absent), `R` (awaiting review, counted absent), and `–` (not on the roster for that session). Report details include the teacher, classes held, and the legend.
-- **Class semester report** — Excel sheet "Semester summary": Roll number, Student, one "present/total" column per subject ("–" if the student had no classes of it), then Overall present, Overall total, and Attendance %; report details list each subject with its code, number of classes, and teacher(s).
+- **Class semester report** — Excel sheet "Semester summary": Roll number, Student, one "present/total" column per subject and type ("Name (CODE) · Lecture" or "· Lab"; "–" if the student had no classes of it), then Overall present, Overall total, and Attendance %; report details list each subject and type with its code, number of classes (for labs, per group, for example "held: G1 8 · G2 8 · G3 7"), and teacher(s), and note that each student's lab total counts only their group's labs.
 
-The teacher reports page (`/teacher/reports`) builds register options from the teacher's own closed sessions and class-semester options from any class and semester in the college with closed sessions; teachers who open `/reports` are redirected there. Administrators keep the filter-based `/reports`.
+The teacher reports page (`/teacher/reports`) builds register options per subject, type, and lab group from the teacher's own closed sessions and class-semester options from any class and semester in the college with closed sessions; teachers who open `/reports` are redirected there. Administrators keep the filter-based `/reports`.
 
 ### 8.7 Rate limits
 
@@ -586,7 +609,10 @@ Implemented limits are per caller per route per minute, stored in `rateLimitBuck
 | Export downloads (`/exports/attendance`) | 10 per minute |
 | Report downloads (`/reports/student-semester`, `/reports/register`, `/reports/class-semester`) | 20 per minute |
 | Attendance record review | 120 per minute |
+| Teacher regularization (`POST /attendance-records/regularize`) | 30 per minute |
 | Regularization request creation | 10 per minute |
+| Regularization decisions (`PATCH /regularization-requests/{id}` 120, `POST /regularization-requests/decide` 60) | 120 / 60 per minute |
+| Lab-group management (`POST /lab-groups`) | 30 per minute |
 | Rotating-code validation | Planned with that feature |
 
 ## 9. Reporting and exports
@@ -603,6 +629,7 @@ percentage = present / total * 100
 
 - `countAttendance` and `attendanceRate` (`lib/domain/reports.ts`) implement the rule for exports and reports; the dashboard aggregation in `lib/data/live.ts` applies the same rule.
 - `PRESENT_MANUAL` includes regularized records.
+- Lectures and labs are counted separately per subject; sessions without `sessionType` count as lectures. A lab total is the student's own finalized lab records, with no division by the number of groups (§7.8).
 - `total` (classes held) is the student's finalized records, that is, sessions they were on the roster for; late joiners are not penalised for earlier sessions.
 - Check-ins awaiting teacher review (`PRESENT_UNVERIFIED`) count as absent until approved and are also reported separately as awaiting review.
 - Open sessions (`NOT_MARKED`) are not counted.
@@ -614,7 +641,7 @@ percentage = present / total * 100
 
 - Student reports begin with the authenticated student's approved membership ID.
 - Teacher reports begin with sessions they conducted. The exception is the class semester report (`lib/data/teacher-register.ts`), which begins with the teacher's `institutionId` and one class and semester and includes every teacher's closed sessions for it; each download is audited.
-- The student semester report (`lib/data/student-report.ts`) lists semesters from the student's `studentEnrollments`, newest first, and groups records by subject; sessions without a subject group under "Subject not recorded".
+- The student semester report (`lib/data/student-report.ts`) lists semesters from the student's `studentEnrollments`, newest first, and groups records by subject and type; sessions without a subject group under "Subject not recorded".
 - Institution administrator reports always begin with their authorized `institutionId`.
 - `$lookup` pipelines include matching institution predicates.
 - Implemented filters are program, batch, term, class, subject, session, student name or roll number, date range, and attendance status.
@@ -665,14 +692,16 @@ A teacher may export only sessions they personally conducted. Active teacher mem
 - Mutations enforce the same-origin, content-type, and body-size checks in §8.1; there is no separate CSRF token.
 - `next.config.ts` sets `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, a limited Content Security Policy (`base-uri`, `object-src`, `frame-ancestors`, `form-action`), and HSTS in production. A fuller script/style CSP is Planned.
 - Secrets, session cookies, codes, dates of birth, and exact locations are excluded from browser errors and server logs.
+- The `cb_device` check-in cookie is `HttpOnly` and random; only its salted SHA-256 hash is stored, and it is never exposed in API responses, exports, or logs.
 - CI runs `npm audit` at high severity; secret and static security scans are Planned.
 - India privacy and legal review remains a launch dependency.
 
 ### 10.4 Known anti-fraud limitations
 
-The MVP reduces casual remote check-ins through approved identities, a short session window, a per-session code, rate limits, and proximity comparison. Rotating codes are Planned. It does not guarantee detection of:
+The MVP reduces casual remote check-ins through approved identities, a short session window, a per-session code, rate limits, proximity comparison, and the one-phone-per-check-in device check (§7.5). Rotating codes and saved room locations are Planned; the options are compared in [Geofencing options](GEOFENCING.md). It does not guarantee detection of:
 
 - Operating-system GPS spoofing.
+- One phone checking in several students after clearing cookies, using a private window, or switching browser (the device check sees each as a new phone).
 - A student handing an authenticated phone to another person.
 - Live sharing of the classroom code.
 - A compromised Google account.
@@ -727,7 +756,8 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Six-digit code generation and uniqueness (rotating-code slot tests are Planned with rotating codes).
 - Server-time window enforcement.
 - Percentage calculation with awaiting-review records counted absent, open unmarked sessions ignored, and no classes held.
-- Seven-day teacher review boundary.
+- Teacher review permission: own sessions only, and only while the session's semester is the batch's active semester; administrators may change any record.
+- Session-type and lab-group helpers: sessions without a type read as lectures, group and whole-class lab labels, and even auto-split in natural roll-number order (60 → 20/20/20, 61 → 21/20/20).
 - Regularization eligibility, attempt limit, and regularized-reason formatting.
 - Attendance-state transition rejection.
 - Institution scope derivation.
@@ -741,7 +771,10 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Concurrent duplicate check-ins accept exactly one result.
 - Lazy finalization closes the session and marks remaining students absent once.
 - Review always creates an audit event.
-- Regularization: a request and approval mark the record present with audit events; one resubmission after a rejection, then refusal; concurrent submissions create one request; other students, teachers, and colleges are refused; a direct record review closes the pending request; approval is refused when the record changed after the request; only current-semester sessions are eligible.
+- Regularization: a request and approval mark the record present with audit events; one resubmission after a rejection, then refusal; concurrent submissions create one request; other students, teachers, and colleges are refused; a direct record review closes the pending request; approval is refused when the record changed after the request; only current-semester sessions are eligible; a subject-wise request creates one request per record with a shared `groupId` and the teacher decides each; mixed-subject requests are refused and a request with any ineligible record creates nothing.
+- Teacher regularization: a teacher marks students present for their own sessions all semester, and is refused after the batch advances.
+- Lab groups: auto-split and group-lab rosters contain only the chosen group; each student's lab total counts only their own group's labs with no division; a lab group in use cannot be removed, and groups carry into the next semester.
+- Device check: a second student checking in from the same phone in a session becomes `PRESENT_UNVERIFIED` with `SHARED_DEVICE`.
 - Invalid codes create no database mutation.
 - TTL configuration targets only raw location evidence.
 - MongoDB collection validators reject invalid enum and identity shapes.
@@ -766,9 +799,9 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 6. Out-of-range and denied-location students become unverified.
 7. Invalid and expired codes create no records.
 8. Lazy finalization marks non-submitters absent.
-9. Teacher resolves an unverified record within seven days of close.
-10. Administrator changes an older record.
-11. Student requests regularization of an absent session and the session's teacher approves it; after a rejection the student requests again once.
+9. Teacher resolves an unverified record and, with **Mark present**, regularizes several absences of their own sessions in the current semester.
+10. Administrator changes a record from a past semester.
+11. Student requests subject-wise regularization of several absent sessions and the session's teacher approves some and rejects others; after a rejection the student requests again once.
 12. Each authorized staff persona applies report filters and downloads matching XLSX reports.
 13. Other roles and institutions cannot access those reports.
 
@@ -802,7 +835,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 99 tests in 19 files, including 25 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 110 tests in 20 files, including 32 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 
@@ -834,7 +867,7 @@ Implementation is complete when:
 - Server session cookies and every protected endpoint are verified through Firebase Admin.
 - MongoDB is never accessed directly from a browser.
 - Every tenant query and mutation is institution-scoped and covered by isolation tests.
-- Session start, check-in, close, review, and regularization decisions are atomic and idempotent where required.
+- Session start, check-in, close, review, teacher regularization, and regularization decisions are atomic and idempotent where required.
 - The 30-metre distance and 50-metre accuracy rules are implemented and tested.
 - Server time controls code and attendance-window validity.
 - Five-second polling keeps the teacher roster current without realtime infrastructure.

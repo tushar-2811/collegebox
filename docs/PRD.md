@@ -1,6 +1,6 @@
 # CollegeBox.com Product Requirements Document
 
-> Status (23 October 2026): this document describes the product as built, including student attendance regularization requests (§7.7), a required subject on every attendance session, indoor-tolerant location verification (§8.1), and semester-wise student reports and teacher class reports with Excel (xlsx) downloads only — PDF downloads were removed (§9). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
+> Status (24 October 2026): this document describes the product as built, including subject-wise student regularization requests and teacher regularization of their own sessions all semester (§7.7), a required subject and a required Lecture/Lab type on every attendance session, lab groups (§7.8), one phone per check-in (§7.3), a progress state while signing out (§12), indoor-tolerant location verification (§8.1), and semester-wise student reports and teacher class reports with Excel (xlsx) downloads only — PDF downloads were removed (§9). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, saved room locations (see [Geofencing options](GEOFENCING.md)), an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -9,8 +9,8 @@
 | Release | MVP |
 | Market | India-first, multi-college |
 | Business model | Free product for MVP |
-| Related documents | [TRD](./TRD.md) · [Design consistency guide](./DESIGN.md) |
-| Last updated | 23 October 2026 |
+| Related documents | [TRD](./TRD.md) · [Design consistency guide](./DESIGN.md) · [Geofencing options](./GEOFENCING.md) |
+| Last updated | 24 October 2026 |
 
 ## 1. Executive summary
 
@@ -63,16 +63,18 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - Administrator roster import (CSV) that issues exact-email student invitations for a fixed program, batch, domain, and class.
 - One-time administrator and exact-email staff invitations with direct catalog-based class attendance.
 - Academic terms, programs, duration-based batches, embedded domains/classes, and subjects, imported as a catalog, plus semester advancement.
-- A required subject, chosen from the program's active subjects, on every attendance session.
+- A required subject, chosen from the program's active subjects, and a required type (Lecture or Lab) on every attendance session.
+- Lab groups within a class (for example G1, G2, G3), so a lab can be held for one group at a time.
 - Time-limited attendance sessions.
 - One fixed six-digit classroom code per session, also shown as a QR code that opens the check-in page. Rotating codes and an in-app QR scanner are Planned.
 - Teacher and student location capture.
+- One phone per check-in: a second student checking in from the same phone in a session goes to teacher review.
 - 30-metre proximity evaluation (with a 50-metre location-accuracy limit) and an unverified fallback.
 - Manual attendance and exception review.
 - Student, teacher, and administrator dashboards.
 - Excel (xlsx) report downloads only (PDF and CSV attendance downloads are not offered; CSV is used only for administrator roster import and invitation-link lists).
 - Audited teacher and administrator review changes.
-- Student regularization requests for sessions marked absent, decided by the session's teacher (administrator escalation is Planned — see [Corrections plan](CORRECTIONS_PLAN.md)).
+- Subject-wise student regularization requests for sessions marked absent, decided by the session's teacher, and teacher regularization of their own sessions during the current semester (administrator escalation is Planned — see [Corrections plan](CORRECTIONS_PLAN.md)).
 - Optional transactional email (Resend) for invitations and college-application updates, with a copyable-link fallback.
 - Automated 30-day deletion of precise location evidence.
 - A responsive CollegeBox design system shared by all roles and workflows.
@@ -82,7 +84,7 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - Native iOS and Android applications.
 - Subscription billing and payment collection.
 - Public attendance reports or anonymous sharing links.
-- Facial recognition, biometrics, Bluetooth, or device attestation.
+- Facial recognition, biometrics, Bluetooth, or device attestation (the one-phone check uses only a random browser cookie; see [Geofencing options](GEOFENCING.md)).
 - College ERP, LMS, timetable, payroll, or examination integrations.
 - Automated guardian-consent workflows.
 - Offline student self-check-in.
@@ -98,20 +100,21 @@ A student can:
 - Sign in with Google and complete registered-catalog enrolment.
 - Check in to an eligible, active attendance session.
 - View only their own attendance history.
-- Request regularization of a closed session in their current semester where they were marked absent (see §7.7).
+- Request regularization of absences in their current semester, one subject at a time, covering several absent classes in one request (see §7.7).
 - View a semester-wise attendance report for any semester they have been enrolled in, and download it (Excel) for their own records only.
 
 ### 5.2 Teacher
 
 A teacher can:
 
-- Start attendance for any active program, batch, active semester, and class in their college, for one of that program's active subjects.
+- Start attendance for any active program, batch, active semester, and class in their college, for one of that program's active subjects, as a lecture or as a lab (for the whole class or one lab group).
 - Start and close attendance sessions.
 - View a live session roster.
 - Review unverified check-ins.
 - Record manual attendance with a reason.
-- Change a record to manually present or absent, with a reason, until seven days after the session closes.
-- Approve or reject regularization requests for sessions they conducted, with no time limit (§7.7).
+- Change a record of a session they conducted to manually present or absent, with a reason, while that session's semester is still the batch's active semester (there is no seven-day limit).
+- Mark several absent students present at once for their own sessions of one class and subject (**Mark present**, §7.7).
+- Approve or reject regularization requests for sessions they conducted, several at a time (§7.7).
 - View and export only sessions they conducted, with one exception: the class semester report (§9.2) covers every subject of one class for one semester, including other teachers' sessions, and every download of it is audited.
 
 ### 5.3 College administrator
@@ -122,8 +125,9 @@ A college administrator can:
 - Invite and deactivate teachers and configure the academic catalog.
 - Approve, reject, deactivate, and reactivate student memberships, and import a student roster that issues invitations.
 - Advance a batch to its next semester.
+- Set up lab groups for a class and assign students to them (§7.8).
 - View all institution attendance reports.
-- Change attendance results after the teacher review window; administrator actions require a sign-in within the last 30 minutes.
+- Change any attendance result, including records from past semesters; administrator actions require a sign-in within the last 30 minutes.
 - Decide student regularization requests (Planned; today only the session's teacher decides them, and an administrator can change the record directly).
 - Access the institution's audit history (Planned; audit events are recorded but there is no admin view yet).
 - Export institution-level records.
@@ -147,7 +151,7 @@ CollegeBox uses the following hierarchy:
 
 `Institution -> Program -> Domains -> Classes`, with program-owned semesters, duration-based batches, and subjects.
 
-Each program defines its duration in years, complete semester sequence, domain list, the classes available under each domain, and its subject catalog. A subject has a name and code—for example, `Operating Systems (OS-2212)`—and belongs to the program rather than a domain, semester, or class. Every attendance session records the one active program subject the teacher chose, so attendance is reported per subject as well as per class. A batch derives its end year as `startYear + program.durationYears` and points to exactly one current semester.
+Each program defines its duration in years, complete semester sequence, domain list, the classes available under each domain, and its subject catalog. A subject has a name and code—for example, `Operating Systems (OS-2212)`—and belongs to the program rather than a domain, semester, or class. Every attendance session records the one active program subject the teacher chose, so attendance is reported per subject as well as per class. Every new session is also either a **Lecture** or a **Lab**; a class may be split into up to 12 lab groups (for example G1, G2, G3) so a lab can run for one group (§7.8). Sessions recorded before the type existed are treated as lectures. A batch derives its end year as `startYear + program.durationYears` and points to exactly one current semester.
 
 ### 6.2 Account and membership rules
 
@@ -189,7 +193,7 @@ College and academic fields are catalog selections, not free text. A single sear
 - **Rejected:** An administrator rejected the submission.
 - **Deactivated:** Historical records remain subject to the college's retention policy, but new participation is blocked.
 
-Roster invitations come from an administrator CSV import (up to 100 students, 25 KB) for an exact program, batch, domain, and class. A dry run flags each row (ready, roll-number conflict, access conflict, already registered, placement conflict, already invited, invitation conflict) before invitations are issued by email or as copyable links. Approval does not weaken server-side catalog validation, roll-number uniqueness, exact-class checks, or tenant isolation.
+Roster invitations come from an administrator CSV import (up to 100 students, 25 KB) for an exact program, batch, domain, and class. An optional fourth column, `labGroup`, gives the student's lab group code; an unknown code blocks the import. A dry run flags each row (ready, roll-number conflict, access conflict, already registered, placement conflict, already invited, invitation conflict, lab group conflict) before invitations are issued by email or as copyable links. Approval does not weaken server-side catalog validation, roll-number uniqueness, exact-class checks, or tenant isolation.
 
 ## 7. Core product flows
 
@@ -211,13 +215,14 @@ The institution provides its academic catalog as a nested setup payload containi
 3. Today's date and the institution timezone are selected automatically.
 4. The teacher selects a program, active batch, the batch's active semester, and an exact class; the class's domain is derived automatically.
 5. The teacher chooses the subject from the program's active subjects. There is no default; a program without active subjects shows "This program has no active subjects yet. Ask your college administrator to add subjects to the academic catalog." and cannot start a session.
-6. The teacher chooses an attendance window between one and 15 minutes; the default is five minutes.
-7. CollegeBox watches the teacher's location for up to eight seconds, shows live "Improving accuracy · ±X m" progress, and keeps the most accurate reading. If the captured reading is weaker than ±50 m, CollegeBox warns that students cannot be verified and offers **Capture again**; the teacher may still start (check-ins then go to review) or use manual mode.
-8. The teacher starts the session. A retried start returns the same session, and a teacher cannot have two open sessions for the same class.
-9. CollegeBox snapshots the currently approved class roster.
-10. CollegeBox displays the session's fixed six-digit code and a QR code that opens the check-in page with the code filled in. Rotating codes are Planned.
-11. The live session page shows the subject under the class name, and the live roster updates as students submit check-ins.
-12. The teacher closes the session early or it closes automatically when the window ends.
+6. The teacher chooses **Lecture** or **Lab**; there is no default. For a lab, the teacher also chooses a lab group of the class or **Whole class**. If some students of the class have no lab group, the screen warns that they will not be on a group lab's roster.
+7. The teacher chooses an attendance window between one and 15 minutes; the default is five minutes.
+8. CollegeBox watches the teacher's location for up to eight seconds, shows live "Improving accuracy · ±X m" progress, and keeps the most accurate reading. If the captured reading is weaker than ±50 m, CollegeBox warns that students cannot be verified and offers **Capture again**; the teacher may still start (check-ins then go to review) or use manual mode.
+9. The teacher starts the session. A retried start returns the same session, and a teacher cannot have two open sessions for the same class and lab group (a lecture and a whole-class lab count as the same slot); different teachers can run labs for different lab groups of one class at the same time, but one teacher has only one open session per class.
+10. CollegeBox snapshots the currently approved class roster. A group lab includes only students whose current-semester enrolment is in that lab group; a lecture or a whole-class lab includes the whole class.
+11. CollegeBox displays the session's fixed six-digit code and a QR code that opens the check-in page with the code filled in. Rotating codes are Planned.
+12. The live session page shows the subject under the class name with a Lecture/Lab chip (for example "Lab · G1"), and the live roster updates as students submit check-ins.
+13. The teacher closes the session early or it closes automatically when the window ends.
 
 If the teacher's location is unavailable, the teacher may start a manual (degraded) session by giving a reason. The interface identifies the session as manual; student submissions continue with the classroom code but are recorded as unverified and require teacher review.
 
@@ -230,7 +235,9 @@ If the teacher's location is unavailable, the teacher may start a manual (degrad
 5. The student submits the check-in.
 6. CollegeBox validates the account, enrolment, session, code, submission time, and duplicate status.
 7. CollegeBox calculates the distance from the teacher and evaluates location quality.
-8. The student immediately sees **Present — Verified** or **Present — Unverified**, with the session's subject (and class beneath it).
+8. The student immediately sees **Present — Verified** or **Present — Unverified**, with the session's subject, its Lecture/Lab chip, and the class beneath it.
+
+**One phone per check-in.** The first check-in from a browser sets a random device cookie that holds nothing personal and is not tied to the account. If a second student checks in to the same session from the same phone, that check-in is recorded as **Present — Unverified** for teacher review, and the roster shows "Same phone as <roll number>". The first student is unaffected. This catches casual proxying (one student checking in friends); a private window, cleared cookies, or another browser produces a new token, so it does not stop determined cheating. The privacy page explains this check under "Device check".
 
 A valid classroom code with denied or unavailable student location creates an unverified submission; the student is offered **Submit for teacher review**. An invalid or expired code does not create an attendance record.
 
@@ -261,16 +268,45 @@ A teacher can manually record attendance when a legitimate student cannot comple
 
 ### 7.7 Attendance regularization
 
-A student who was marked **Absent** in a session they actually attended can ask the session's teacher to mark them present. The request is called a regularization request. Independently of requests, a session-owning teacher (until seven days after close) or a college administrator can still change any record to manually present or absent with a reason; that change is audited.
+A student who was marked **Absent** in classes they actually attended can ask the session's teacher to mark them present. The request is called a regularization request. Independently of requests, a teacher can change the records of their own sessions, and a college administrator can change any record, to manually present or absent with a reason; every change is audited.
 
-1. On `/student/history`, an eligible absent session shows **Request regularization**. A session is eligible when the student's record is Absent, the session is closed, and the session belongs to the student's current semester. There is no day limit within the current semester.
-2. The student supplies a reason of 10–500 characters. Only one request per session can be pending at a time; while it waits the row shows **Regularization pending**.
-3. Only the teacher who conducted the session decides, from **Requests** (`/teacher/requests`). There is no seven-day limit on deciding a request.
-4. **Approve and mark present** changes the record to Present — Manually Verified with the reason "Regularized: <student reason>" and the row shows **Regularized**. **Reject** requires a note of 2–200 characters, which the student sees as "Teacher declined: <note>"; the record stays Absent.
-5. After one rejection the student may request again once (**Request again**). A second rejection is final. Each session allows at most two requests.
-6. If a teacher or administrator changes the record directly while a request is pending, the request is closed automatically and counts as one of the two requests.
-7. Every request, decision, and resulting record change records the actor, timestamp, previous value, new value, and reason.
-8. Administrator decisions on requests (for example after a teacher rejection or inactivity), student withdrawal of a pending request, requests on unverified records, supporting documents, and email notifications are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+**Who may change a record.** A teacher may change records of sessions they conducted for as long as that session's semester is still the batch's active semester; once the batch advances, only an administrator can change them. The earlier seven-day teacher limit has been removed, because absences are often discovered weeks later and the session's own teacher is the right person to correct them. The live roster shows the edit button only when the server says the signed-in user may edit that record.
+
+#### Student requests (subject-wise)
+
+1. On the student dashboard (`/student`), the semester table has one row per subject and type (Lecture or Lab). A row shows **Regularize (n)** when it has eligible absences. A record is eligible when it is Absent, the session is closed, the session belongs to the student's current semester, fewer than two requests exist for it, and nothing is pending for it. There is no day limit within the current semester. `/student/history` still offers **Request regularization** for a single session.
+2. The dialog lists that subject's absent classes, all ticked by default. The student can untick classes and gives one reason of 10–500 characters for the whole request.
+3. One request covers one subject and one type: lectures and labs are requested separately. Mixing subjects or types is refused with "Request one subject at a time (lectures and labs separately)."
+4. The request is all-or-nothing: if any ticked class is no longer eligible, nothing is created and the student sees which classes failed.
+5. Each class in the request is still tracked separately, so the limit of two requests per class is unchanged. While a class waits, its history row shows **Regularization pending**.
+6. Only the teacher who conducted the sessions decides, from **Requests** (`/teacher/requests`, **Student requests** tab). Each student request appears as one card with a checkbox per session. **Approve … and mark present** marks the ticked sessions Present — Manually Verified with the reason "Regularized: <student reason>"; **Reject** requires a note of 2–200 characters, which the student sees as "Teacher declined: <note>". A teacher may approve some sessions of a request and reject others.
+7. After one rejection the student may request that class again once (**Request again**). A second rejection is final.
+8. If a teacher or administrator changes the record directly while a request is pending, the request is closed automatically and counts as one of the two requests.
+
+#### Teacher regularization (**Mark present**)
+
+1. On `/teacher/requests`, the **Mark present** tab lets a teacher pick a class, subject, and type (and lab group, for labs) that they taught.
+2. CollegeBox lists the Absent and awaiting-review records from the teacher's sessions of that choice in the current semester, grouped by student with dates.
+3. The teacher ticks students or individual sessions (with **Select all**), gives one reason of 2–160 characters, and confirms. Up to 200 records are changed at once.
+4. Each record becomes Present — Manually Verified with the reason "Regularized by teacher: <reason>" and is labelled **Regularized**. Pending student requests for those records are closed. If any record changed in the meantime, nothing is saved.
+5. Marking a student present on a closed session from the live roster's review also counts as a teacher regularization; marking them absent again removes that label.
+
+#### Rules for both
+
+- Every request, decision, and resulting record change records the actor, timestamp, previous value, new value, and reason.
+- Administrator decisions on requests (for example after a teacher rejection or inactivity), student withdrawal of a pending request, requests on unverified records, supporting documents, and email notifications are Planned — see [Corrections plan](CORRECTIONS_PLAN.md).
+
+### 7.8 Lectures, labs, and lab groups
+
+Many colleges teach a subject as lectures to the whole class and as labs to smaller groups that take turns. CollegeBox therefore records every session as a **Lecture** or a **Lab**, and lets a class be split into lab groups.
+
+1. An administrator opens **Academics → Lab groups** (`/admin/academics/lab-groups`) and chooses a class of an active batch in its current semester.
+2. The administrator adds, renames, or removes groups (up to 12 per class, each with a name and a short code such as G1). A group that any enrolment or session uses cannot be removed.
+3. The administrator assigns each student to a group, or uses **Auto-split into N groups**, which divides students evenly by roll number (60 students → 20/20/20; 61 → 21/20/20). Groups can also come from the roster CSV `labGroup` column or the catalog import.
+4. A student's lab group is stored per semester and is carried into the next semester when the batch advances.
+5. A teacher starting a lab chooses one group or **Whole class**. A group lab's roster contains only that group's students.
+
+**How lab attendance is counted.** A student's lab total counts only the lab sessions they were on the roster for, that is, their own group's labs and any whole-class labs. CollegeBox does not divide the class's lab count by the number of groups. Dividing would be wrong whenever groups have different numbers of labs (for example G1 had 8 labs and G3 had 7 because of a holiday), when a make-up lab is held for one group, when a student changes group mid-semester, or when a lab is held for the whole class. Counting each student's own rostered labs gives every student the correct denominator in all these cases. The class semester report shows how many labs each group held (for example "held: G1 8 · G2 8 · G3 7") and notes that each student's lab total counts only their group's labs.
 
 ## 8. Attendance rules
 
@@ -280,11 +316,11 @@ A student who was marked **Absent** in a session they actually attended can ask 
 | --- | --- | --- |
 | Not marked | Session is still open and no result exists | Not final |
 | Present — Verified | Within 30 metres, and both teacher and student location accuracy are 50 metres or better | Present |
-| Present — Unverified | Proximity or location quality could not be confirmed | Counted as absent until the teacher approves it; also shown separately as awaiting review |
+| Present — Unverified | Proximity or location quality could not be confirmed, or another student already checked in to the session from the same phone | Counted as absent until the teacher approves it; also shown separately as awaiting review |
 | Present — Manually Verified | Authorized teacher or administrator confirmed presence | Present |
 | Absent | No submission at close, or an unverified claim was rejected | Absent |
 | Regularization pending | A student's regularization request is waiting over an Absent result | Absent until the teacher approves; shown with a pending label |
-| Regularized | The teacher approved a regularization request | Present (stored as Present — Manually Verified) with a Regularized label |
+| Regularized | The teacher approved a regularization request, or marked the student present for their own session (**Mark present** or a roster review of a closed session) | Present (stored as Present — Manually Verified) with a Regularized label |
 
 ### 8.2 Percentage calculation
 
@@ -292,6 +328,7 @@ A student who was marked **Absent** in a session they actually attended can ask 
 
 - Present counts Present — Verified and Present — Manually Verified records (manually verified includes regularized records).
 - Classes held counts every finalized record of the student, that is, every closed session they were on the roster for. Students who joined a class later are not penalised for sessions held before they joined.
+- Lectures and labs are counted separately per subject. A student's lab total counts only the labs they were rostered for (their own group's labs and whole-class labs); there is no division by the number of groups (§7.8).
 - Check-ins awaiting teacher review (Present — Unverified) count as absent until the teacher approves them.
 - Dashboards and reports must show the number of classes awaiting review beside the percentage.
 - Open sessions (Not marked) are not counted.
@@ -302,7 +339,7 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - One student can have only one attendance record per session.
 - Repeated taps and network retries cannot create duplicate attendance.
 - The first accepted self-check-in is retained; later student submissions are rejected.
-- Teacher or administrator changes occur through the review action or a teacher-approved regularization request and are written to the audit log.
+- Teacher or administrator changes occur through the review action, a teacher-approved regularization request, or the teacher's **Mark present** action, and are written to the audit log.
 - Server time, not the device clock, determines whether a session and code are valid.
 
 ## 9. Dashboards and reporting
@@ -311,10 +348,10 @@ A student who was marked **Absent** in a session they actually attended can ask 
 
 - The dashboard (`/student`) is semester-wise. A semester selector lists only the semesters the student has been enrolled in (current and previous, newest first, with the current semester flagged).
 - Metric cards for the selected semester: Attendance %, Present, Classes held, and Awaiting review.
-- A subject table (Subject, Present, Total classes, Attendance) with an Overall row. Sessions recorded before subjects existed are grouped under "Subject not recorded". A note appears when classes are awaiting review.
-- **Download Excel** for the selected semester. The file contains the same table plus the student's name, roll number, program, batch, class, semester, and awaiting-review count.
+- A subject table (Subject, Type, Present, Total classes, Attendance) with one row per subject and type (Lecture or Lab) and an Overall row. Sessions recorded before subjects existed are grouped under "Subject not recorded". A note appears when classes are awaiting review. Rows with eligible absences in the current semester show **Regularize (n)** (§7.7).
+- **Download Excel** for the selected semester. The file contains the same table (with the Type column) plus the student's name, roll number, program, batch, class, semester, and awaiting-review count.
 - Attendance trend over time (Planned beyond the current metric card).
-- Session-level history with status and timestamp; each row is titled by subject, with class, program, and semester below.
+- Session-level history with status and timestamp; each row is titled by subject with a Lecture/Lab chip, with class, program, and semester below.
 - Regularization request status (pending, declined with the teacher's note, or regularized) on history rows.
 - The history page keeps the record list and links back to the semester report for downloads.
 
@@ -323,14 +360,14 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - Active college programs, batches, semesters, and classes.
 - Start-attendance action.
 - Active session and live roster.
-- Session lists that show "Subject · Class".
+- Session lists that show "Subject · Class" with a Lecture/Lab chip (for example "Lab · G1").
 - Unverified submission queue.
-- Regularization request queue showing each session's subject (**Requests**, with a pending-count badge in navigation and a waiting-requests banner on the dashboard).
+- **Requests** (`/teacher/requests`, with a pending-count badge in navigation and a waiting-requests banner on the dashboard) with two tabs: **Student requests** (one card per student request, with the subject, type, and a checkbox per session) and **Mark present** (teacher regularization of their own sessions, §7.7).
 - Per-session **Excel summary** download on the session page.
 - Historical sessions and attendance summaries.
 - **Reports** (`/teacher/reports`) with two tabs:
-  - **My class register** — choose one class and subject the teacher taught (from their own closed sessions), optionally a date range, preview each student's present, total, and percentage, and download. The Excel file is a date-by-date register (P present, A absent, R awaiting review and counted absent, – not on the roster for that session) followed by Present, Total classes, and Attendance % (**Excel register**); printed copies are made from Excel.
-  - **Class semester report** — choose any class and semester in the college that has closed sessions. It covers every subject of that class for the semester, including sessions taught by other teachers, so class teachers and mentors can see the whole picture. The Excel file shows each student's present/total per subject plus overall totals and percentage, with each subject's code, number of classes, and teacher(s) in the report details (**Excel report**). Every download is recorded in the audit log; the on-screen preview is not.
+  - **My class register** — choose one class, subject, and type (and lab group, for labs) the teacher taught (from their own closed sessions), optionally a date range, preview each student's present, total, and percentage, and download. The Excel file is a date-by-date register (P present, A absent, R awaiting review and counted absent, – not on the roster for that session) followed by Present, Total classes, and Attendance % (**Excel register**); printed copies are made from Excel.
+  - **Class semester report** — choose any class and semester in the college that has closed sessions. It covers every subject of that class for the semester, including sessions taught by other teachers, so class teachers and mentors can see the whole picture. It has one column per subject and type ("Name (CODE) · Lecture" or "· Lab"). The Excel file shows each student's present/total per subject and type plus overall totals and percentage, with each subject's code, number of classes, and teacher(s) in the report details (**Excel report**); lab columns show the labs held per group (for example "held: G1 8 · G2 8 · G3 7"), and the report notes that each student's lab total counts only their group's labs. Every download is recorded in the audit log; the on-screen preview is not.
 - Excel (xlsx) downloads only; PDF and CSV attendance downloads are not offered.
 
 ### 9.3 College administrator dashboard
@@ -338,7 +375,7 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - Institution and academic configuration.
 - Teacher invitations, roles, and academic-catalog configuration.
 - Attendance summaries by term, program, batch, domain, class, subject, teacher, and student.
-- Pending student approvals, roster import, and semester advancement.
+- Pending student approvals, roster import (with an optional lab group column), lab groups (**Academics → Lab groups**), and semester advancement.
 - Unresolved exception counts; regularization request counts and an administrator request queue are Planned.
 - Audit-log access (Planned).
 - Filter-based reports (`/reports`) with institution-level Excel downloads; administrators may also download the class semester report.
@@ -349,7 +386,7 @@ A student who was marked **Absent** in a session they actually attended can ask 
 - Teachers export only sessions they conducted, except the audited class semester report, which covers all subjects of one class for one semester in their college.
 - College administrators export only their institution's records.
 - Precise coordinates are never included.
-- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Detailed files include a **Subject** column ("Name (CODE)") after **Class**. Summary files are grouped per student per subject and give subject, classes held, present, absent, awaiting review (counted absent), and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
+- Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Detailed files include a **Subject** column ("Name (CODE)") after **Class**, followed by **Type** (Lecture or Lab) and **Lab group**. Summary files are grouped per student per subject and type and give subject, type, classes held, present, absent, awaiting review (counted absent), and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
 - Downloads are Excel (xlsx) only; PDF downloads are not offered. Excel provides row-level data plus a "Report details" sheet (purpose-built reports list the report title first), and printing is done from Excel.
 - Export files are generated only after authorization and downloaded directly; CollegeBox does not create public sharing links.
 
@@ -372,6 +409,7 @@ When email is configured, CollegeBox also sends transactional email through Rese
 - Precise coordinates are encrypted and retained for no more than 30 days.
 - After 30 days, CollegeBox retains only the derived distance, accuracy values, result, and audit history.
 - Raw coordinates are excluded from dashboards and ordinary exports.
+- The one-phone check stores only a SHA-256 hash of a random browser token, never the token itself; teachers see only "Same phone as <roll number>". The privacy page describes it under "Device check".
 - Users receive clear notices before profile and location collection.
 - Manual decisions and status changes are immutable audit events.
 - CollegeBox provides account-data access and deletion-request workflows, subject to institutional attendance-retention requirements (Planned).
@@ -388,6 +426,7 @@ When email is configured, CollegeBox also sends transactional email through Rese
 - Target WCAG 2.1 AA accessibility.
 - Provide 44 × 44 px minimum touch targets, visible keyboard focus, and text equivalents for charts and status colors.
 - Clear states for location permission denied, location timeout, poor accuracy, invalid code, expired code, closed session, and lost connectivity.
+- Signing out shows progress: the sign-out buttons are disabled with a spinner and "Signing out…", the app dims and shows a "Signing out…" banner until the sign-in page loads, and a failure shows "Couldn't sign out. Check your connection and try again." and re-enables the buttons.
 - Support at least 300 near-simultaneous check-ins for one session.
 - A check-in should complete within two seconds after a location reading is available.
 - The teacher's live roster should reflect accepted submissions within five seconds.
@@ -407,7 +446,7 @@ The MVP is ready for launch when all of the following are demonstrated:
 7. Check-ins awaiting review count as absent in attendance percentages until approved, and are shown separately as awaiting review.
 8. Network retries and repeated taps create only one student result.
 9. Manual attendance and all later review changes create complete audit events, as do regularization requests and their decisions.
-10. Teacher direct-review permissions expire seven days after session close; a teacher can still decide regularization requests for their sessions after that.
+10. A teacher can change records only of their own sessions, and only while the session's semester is the batch's active semester; an administrator can change any record. A teacher can decide regularization requests for their own sessions.
 11. Excel downloads enforce the same permissions as the dashboards, and every class semester report download is audited.
 12. No report or export exposes raw coordinates.
 13. A user from one college cannot discover or access another college's data.
@@ -421,7 +460,7 @@ The MVP is ready for launch when all of the following are demonstrated:
 
 - CollegeBox platform operators approve institutions; approved college administrators manage their own academic structure and users.
 - Students self-enrol and wait for college-administrator approval, or are invited from an administrator roster import; staff join only through invitations.
-- Attendance is tracked by program, batch, class, subject, and academic term.
+- Attendance is tracked by program, batch, class, subject, session type (Lecture or Lab), and academic term.
 - The proximity threshold is fixed at 30 metres and the location-accuracy limit at 50 metres for the MVP, because indoor phone and laptop readings are commonly accurate to only 20–50 metres.
 - The attendance window is configurable from one to 15 minutes and defaults to five minutes.
 - The product is free; monetisation is not part of this release.
