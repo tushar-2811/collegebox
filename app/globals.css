@@ -1243,3 +1243,10 @@ textarea {
 .session-check { font-size: 0.82rem; color: var(--color-ink-muted); }
 .regularize-list { display: grid; gap: 2px; max-height: 280px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 12px; margin: 0; padding: 8px 12px; }
 .shared-device-note { color: var(--color-danger); font-weight: 650; }
+/* Row actions: a column on wide screens, under the row label on phones (keeps the table within the screen). */
+.attendance-action-inline { display: none; }
+@media (max-width: 767px) {
+  .attendance-action-col { display: none; }
+  .attendance-action-inline { display: block; margin-top: 8px; }
+  .attendance-action-inline .button { min-height: 40px; padding: 8px 12px; font-size: 0.8rem; }
+}
