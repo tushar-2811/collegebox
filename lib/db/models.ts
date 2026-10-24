@@ -287,6 +287,10 @@ export type RegularizationRequestDocument = {
   termId: ObjectId;
   attempt: number;
   reason: string;
+  // Records submitted together in one subject-wise request share a groupId.
+  groupId?: ObjectId;
+  subjectId?: ObjectId | null;
+  sessionType?: SessionType;
   status: RegularizationStatus;
   decidedBy?: ObjectId;
   decidedAt?: Date;

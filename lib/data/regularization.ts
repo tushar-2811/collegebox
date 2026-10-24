@@ -7,6 +7,8 @@ import { collections, type AttendanceRecordDocument, type AttendanceSessionDocum
 
 export type TeacherRegularizationRow = {
   id: string;
+  // Sessions requested together share a group; requests made before grouping use their own id.
+  groupId: string;
   status: RegularizationStatus;
   attempt: number;
   reason: string;
@@ -67,6 +69,7 @@ export async function getTeacherRegularizationRequests(user: AppUser, { decidedL
   ]);
   const toRow = (request: JoinedRequest): TeacherRegularizationRow => ({
     id: request._id.toString(),
+    groupId: request.groupId?.toString() ?? request._id.toString(),
     status: request.status,
     attempt: request.attempt,
     reason: request.reason,

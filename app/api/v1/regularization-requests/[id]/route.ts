@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
-import { regularizedReason } from "@/lib/domain/regularization";
+import { applyRegularizationDecision, DecisionConflict, requireActiveTeacher } from "@/lib/data/regularization-decisions";
 import { withApiGuard } from "@/lib/security/api-guard";
 
 const decisionSchema = z.discriminatedUnion("decision", [
@@ -12,7 +12,6 @@ const decisionSchema = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("reject"), note: z.string().trim().min(2, "Give the student a reason for rejecting.").max(200) }),
 ]);
 
-class DecisionConflict extends Error {}
 
 async function decideRegularization(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
@@ -36,32 +35,9 @@ async function decideRegularization(request: Request, { params }: { params: Prom
   const approve = parsed.data.decision === "approve";
   const note = parsed.data.note || null;
   try {
-    await withTransaction(async (transactionDatabase, transaction) => {
-      const transactionData = collections(transactionDatabase);
-      const teacher = await transactionData.memberships.findOne({ institutionId, userId: teacherId, role: "teacher", status: "APPROVED" }, { session: transaction });
-      if (!teacher) throw new DecisionConflict("Your teacher access is no longer active.");
-      const decided = await transactionData.regularizationRequests.findOneAndUpdate(
-        { _id: requestId, institutionId, teacherId, status: "PENDING" },
-        { $set: { status: approve ? "APPROVED" : "REJECTED", decidedBy: teacherId, decidedAt: now, decisionNote: note, updatedAt: now } },
-        { session: transaction, returnDocument: "after" },
-      );
-      if (!decided) throw new DecisionConflict("This request has already been reviewed.");
-      if (approve) {
-        const record = await transactionData.attendanceRecords.findOneAndUpdate(
-          { _id: pending.recordId, institutionId, studentId: pending.studentId, status: "ABSENT" },
-          { $set: { status: "PRESENT_MANUAL", reason: regularizedReason(pending.reason), reviewedBy: teacherId, reviewedAt: now, regularizedAt: now, regularizedBy: "STUDENT_REQUEST", updatedAt: now } },
-          { session: transaction, returnDocument: "after" },
-        );
-        if (!record) throw new DecisionConflict("This attendance record changed after the request was raised. Refresh and review it again.");
-        await transactionData.auditEvents.insertOne(
-          { institutionId, actorId: teacherId, action: "ATTENDANCE_RECORD_UPDATED", resourceType: "attendanceRecord", resourceId: pending.recordId, before: { status: "ABSENT" }, after: { status: "PRESENT_MANUAL", regularizationRequestId: requestId }, createdAt: now },
-          { session: transaction },
-        );
-      }
-      await transactionData.auditEvents.insertOne(
-        { institutionId, actorId: teacherId, action: approve ? "REGULARIZATION_APPROVED" : "REGULARIZATION_REJECTED", resourceType: "regularizationRequest", resourceId: requestId, before: { status: "PENDING" }, after: { status: approve ? "APPROVED" : "REJECTED", note }, createdAt: now },
-        { session: transaction },
-      );
+    await withTransaction(async (database, transaction) => {
+      await requireActiveTeacher(database, transaction, institutionId, teacherId);
+      await applyRegularizationDecision(database, transaction, { institutionId, teacherId, requestId, approve, note, now });
       return true;
     });
   } catch (error) {

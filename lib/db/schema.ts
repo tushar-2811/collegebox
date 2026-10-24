@@ -249,6 +249,9 @@ export const collectionValidators: Record<CollectionName, Document> = {
       termId: objectId,
       attempt: { bsonType: ["int", "long", "double"], minimum: 1, maximum: 2 },
       reason: string,
+      groupId: objectId,
+      subjectId: { bsonType: ["objectId", "null"] },
+      sessionType: { enum: ["LECTURE", "LAB"] },
       status: { enum: ["PENDING", "APPROVED", "REJECTED", "CLOSED"] },
       decidedBy: objectId,
       decidedAt: date,
@@ -340,6 +343,7 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "regularizationRequests", key: { institutionId: 1, recordId: 1, attempt: 1 }, options: { unique: true } },
   { collection: "regularizationRequests", key: { institutionId: 1, teacherId: 1, status: 1, createdAt: -1 } },
   { collection: "regularizationRequests", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
+  { collection: "regularizationRequests", key: { institutionId: 1, groupId: 1 } },
 ];
 
 export const obsoleteIndexes: Partial<Record<CollectionName, string[]>> = {

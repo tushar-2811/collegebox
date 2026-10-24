@@ -42,6 +42,7 @@ import { GET as registerDownload } from "@/app/api/v1/reports/register/route";
 import { GET as exportAttendance } from "@/app/api/v1/exports/attendance/route";
 import { POST as manageLabGroups } from "@/app/api/v1/lab-groups/route";
 import { POST as teacherRegularize } from "@/app/api/v1/attendance-records/regularize/route";
+import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/route";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
@@ -79,6 +80,12 @@ async function absentRecord() {
   const record = await collections(state.database!).attendanceRecords.findOne({ institutionId, sessionId: new ObjectId(session.id), studentId });
   expect(record?.status).toBe("ABSENT");
   return record!;
+}
+
+// The latest request for a record, as { id, attempt }, matching what a single-record request used to return.
+async function latestRequest(recordId: ObjectId) {
+  const found = await collections(state.database!).regularizationRequests.find({ recordId }).sort({ attempt: -1 }).limit(1).next();
+  return { id: found!._id.toString(), attempt: found!.attempt };
 }
 
 function raise(recordId: ObjectId, reason = "I was in class but my phone battery died.") {
@@ -323,7 +330,7 @@ describe("isolated MongoDB workflows", () => {
     const record = await absentRecord();
     const raised = await raise(record._id);
     expect(raised.status).toBe(201);
-    const { id, attempt } = await raised.json();
+    const { id, attempt } = await latestRequest(record._id);
     expect(attempt).toBe(1);
     expect((await decide(id, { decision: "approve" })).status).toBe(200);
     const data = collections(state.database!);
@@ -338,13 +345,14 @@ describe("isolated MongoDB workflows", () => {
 
   it("allows one resubmission after a rejection and then stops", async () => {
     const record = await absentRecord();
-    const first = await (await raise(record._id)).json();
+    await raise(record._id);
+    const first = await latestRequest(record._id);
     expect((await raise(record._id)).status).toBe(409);
     expect((await decide(first.id, { decision: "reject" })).status).toBe(400);
     expect((await decide(first.id, { decision: "reject", note: "You were not in the room." })).status).toBe(200);
     const second = await raise(record._id, "Please check again, I sat in the last row.");
     expect(second.status).toBe(201);
-    const { id, attempt } = await second.json();
+    const { id, attempt } = await latestRequest(record._id);
     expect(attempt).toBe(2);
     expect((await decide(id, { decision: "reject", note: "Still not verified." })).status).toBe(200);
     expect((await raise(record._id)).status).toBe(409);
@@ -364,7 +372,8 @@ describe("isolated MongoDB workflows", () => {
     const record = await absentRecord();
     const otherStudent = await requestUsers.run(actor(pendingId, "student"), () => requestRegularization(request("/api/v1/regularization-requests", "POST", { recordId: record._id.toString(), reason: "This is not my record at all." })));
     expect(otherStudent.status).toBe(404);
-    const { id } = await (await raise(record._id)).json();
+    await raise(record._id);
+    const { id } = await latestRequest(record._id);
     const otherTeacher = new ObjectId();
     await collections(state.database!).memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Other", designation: "Professor", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
     expect((await decide(id, { decision: "approve" }, actor(otherTeacher, "teacher"))).status).toBe(403);
@@ -375,7 +384,8 @@ describe("isolated MongoDB workflows", () => {
 
   it("closes a pending request when the teacher edits the record directly", async () => {
     const record = await absentRecord();
-    const { id } = await (await raise(record._id)).json();
+    await raise(record._id);
+    const { id } = await latestRequest(record._id);
     const review = await requestUsers.run(actor(teacherId, "teacher"), () => reviewRecord(request(`/api/v1/attendance-records/${record._id}`, "PATCH", { status: "PRESENT_MANUAL", reason: "Confirmed in class" }), { params: Promise.resolve({ id: record._id.toString() }) }));
     expect(review.status).toBe(200);
     const data = collections(state.database!);
@@ -387,7 +397,8 @@ describe("isolated MongoDB workflows", () => {
 
   it("refuses an approval when the record changed after the request", async () => {
     const record = await absentRecord();
-    const { id } = await (await raise(record._id)).json();
+    await raise(record._id);
+    const { id } = await latestRequest(record._id);
     await collections(state.database!).attendanceRecords.updateOne({ _id: record._id }, { $set: { status: "PRESENT_VERIFIED", updatedAt: new Date() } });
     expect((await decide(id, { decision: "approve" })).status).toBe(409);
     expect((await collections(state.database!).regularizationRequests.findOne({ _id: new ObjectId(id) }))?.status).toBe("PENDING");
@@ -583,7 +594,8 @@ describe("isolated MongoDB workflows", () => {
     // Make the session 12 days old: beyond the old 7-day limit, still the current semester.
     const twelveDaysAgo = new Date(Date.now() - 12 * 24 * 60 * 60_000);
     await data.attendanceSessions.updateOne({ _id: record.sessionId }, { $set: { openedAt: twelveDaysAgo, closesAt: twelveDaysAgo, closedAt: twelveDaysAgo } });
-    const { id: requestId } = await (await raise(record._id)).json();
+    await raise(record._id);
+    const { id: requestId } = await latestRequest(record._id);
     const mark = (user: ReturnType<typeof actor>, recordIds: string[]) => requestUsers.run(user, () => teacherRegularize(request("/api/v1/attendance-records/regularize", "POST", { recordIds, reason: "present, phone failed" })));
     const otherTeacher = new ObjectId();
     await data.memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Other", designation: "Professor", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
@@ -604,5 +616,60 @@ describe("isolated MongoDB workflows", () => {
     state.user = actor(adminId, "admin");
     expect((await advanceBatch(request(`/api/v1/batches/${batchId}/advance`, "POST", { termId: nextTermId.toString() }), { params: Promise.resolve({ id: batchId.toString() }) })).status).toBe(200);
     expect((await mark(actor(teacherId, "teacher"), [third._id.toString()])).status).toBe(403);
+  });
+
+  it("takes one subject-wise request for several absences and lets the teacher decide each", async () => {
+    const records = [await absentRecord(), await absentRecord(), await absentRecord()];
+    const ids = records.map((record) => record._id.toString());
+    const student = actor(studentId, "student");
+    // The dashboard offers all three absences of the subject for regularization.
+    const report = await getStudentSemesterReport(student);
+    expect(report?.subjects[0].requestable.map((absence) => absence.recordId).sort()).toEqual([...ids].sort());
+    const raised = await requestUsers.run(student, () => requestRegularization(request("/api/v1/regularization-requests", "POST", { recordIds: ids, reason: "I attended all three classes but my GPS failed." })));
+    expect(raised.status).toBe(201);
+    expect((await raised.json()).requested).toBe(3);
+    const data = collections(state.database!);
+    const created = await data.regularizationRequests.find({ institutionId, recordId: { $in: records.map((record) => record._id) } }).toArray();
+    expect(new Set(created.map((request) => request.groupId?.toString())).size).toBe(1);
+    expect(created.every((request) => request.subjectId?.equals(subjectId) && request.sessionType === "LECTURE")).toBe(true);
+    const byRecord = (recordId: ObjectId) => created.find((request) => request.recordId.equals(recordId))!._id.toString();
+    const decide = (user: ReturnType<typeof actor>, body: unknown) => requestUsers.run(user, () => decideMany(request("/api/v1/regularization-requests/decide", "POST", body)));
+    expect((await decide(actor(teacherId, "teacher"), { reject: [byRecord(records[2]._id)] })).status).toBe(400); // rejection needs a note
+    const otherTeacher = new ObjectId();
+    await data.memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Other", designation: "Professor", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
+    expect((await decide(actor(otherTeacher, "teacher"), { approve: [byRecord(records[0]._id)] })).status).toBe(403);
+    expect((await decide(actor(teacherId, "teacher"), { approve: [byRecord(records[0]._id), byRecord(records[1]._id)], reject: [byRecord(records[2]._id)], note: "Not seen in the third class." })).status).toBe(200);
+    const after = await data.attendanceRecords.find({ _id: { $in: records.map((record) => record._id) } }).toArray();
+    expect(after.filter((record) => record.status === "PRESENT_MANUAL" && record.regularizedBy === "STUDENT_REQUEST")).toHaveLength(2);
+    expect(after.find((record) => record._id.equals(records[2]._id))?.status).toBe("ABSENT");
+    expect(await data.auditEvents.countDocuments({ institutionId, action: "REGULARIZATION_APPROVED" })).toBe(2);
+    expect(await data.auditEvents.countDocuments({ institutionId, action: "REGULARIZATION_REJECTED" })).toBe(1);
+    // The rejected class can be requested once more.
+    const updated = await getStudentSemesterReport(student);
+    expect(updated?.subjects[0].requestable).toEqual([expect.objectContaining({ recordId: records[2]._id.toString(), retry: true })]);
+  });
+
+  it("refuses mixed-subject requests and is all-or-nothing", async () => {
+    const data = collections(state.database!);
+    const otherSubject = new ObjectId();
+    await data.subjects.insertOne({ _id: otherSubject, institutionId, programId, code: "CN-3301", name: "Computer Networks", status: "ACTIVE", createdAt: new Date(), updatedAt: new Date() });
+    const osAbsence = await absentRecord();
+    const session = await (await createSession(crypto.randomUUID(), { subjectId: otherSubject.toString() })).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), actorId: teacherId });
+    const cnAbsence = (await data.attendanceRecords.findOne({ institutionId, sessionId: new ObjectId(session.id), studentId }))!;
+    const send = (recordIds: string[]) => requestUsers.run(actor(studentId, "student"), () => requestRegularization(request("/api/v1/regularization-requests", "POST", { recordIds, reason: "I attended these classes in person." })));
+    expect((await send([osAbsence._id.toString(), cnAbsence._id.toString()])).status).toBe(409);
+    // A lab of the same subject is a separate request from its lectures.
+    const lab = await (await createSession(crypto.randomUUID(), { sessionType: "LAB" })).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(lab.id), actorId: teacherId });
+    const labAbsence = (await data.attendanceRecords.findOne({ institutionId, sessionId: new ObjectId(lab.id), studentId }))!;
+    expect((await send([osAbsence._id.toString(), labAbsence._id.toString()])).status).toBe(409);
+    // One already-pending record blocks the whole request; nothing is created.
+    const secondOs = await absentRecord();
+    expect((await send([osAbsence._id.toString()])).status).toBe(201);
+    const blocked = await send([osAbsence._id.toString(), secondOs._id.toString()]);
+    expect(blocked.status).toBe(409);
+    expect((await blocked.json()).failures).toHaveLength(1);
+    expect(await data.regularizationRequests.countDocuments({ institutionId, recordId: secondOs._id })).toBe(0);
   });
 });

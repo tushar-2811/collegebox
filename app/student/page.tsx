@@ -21,6 +21,7 @@ import {
 import { getStudentSemesterReport, getStudentSemesters } from "@/lib/data/student-report";
 import { percentageText } from "@/lib/domain/reports";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
+import { RegularizeSubject } from "./regularize-subject";
 import { SemesterPicker } from "./semester-picker";
 
 export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ term?: string | string[] }> }) {
@@ -84,7 +85,15 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
             <>
               <AttendanceTable
                 firstColumn="Subject"
-                rows={report.subjects.map((subject) => ({ key: subject.key, label: `${subject.subject} · ${sessionTypeLabel(subject.sessionType)}`, detail: subject.code || undefined, present: subject.present, total: subject.total, percentage: subject.percentage }))}
+                actionColumn="Regularize"
+                rows={report.subjects.map((subject) => {
+                  const label = `${subject.subject} · ${sessionTypeLabel(subject.sessionType)}`;
+                  return {
+                    key: subject.key, label, present: subject.present, total: subject.total, percentage: subject.percentage,
+                    detail: [subject.code, subject.pendingRequests ? `${subject.pendingRequests} awaiting teacher` : null].filter(Boolean).join(" · ") || undefined,
+                    action: subject.requestable.length ? <RegularizeSubject key={subject.requestable.map((absence) => absence.recordId).join(",")} subject={label} absences={subject.requestable} /> : undefined,
+                  };
+                })}
                 overall={{ key: "overall", label: "Overall", present: report.overall.present, total: report.overall.total, percentage: report.overall.percentage }}
               />
               <div className="surface-body semester-report-footer">
