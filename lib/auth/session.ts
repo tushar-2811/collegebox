@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { isInvitedOrMember, NotInvitedError } from "@/lib/auth/access";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { MongoServerError, type Db, type WithId } from "mongodb";
 import { getDatabase } from "@/lib/db/mongodb";
@@ -70,6 +71,8 @@ export async function upsertUserFromFirebase(decoded: DecodedIdToken, inviteToke
   const database = await getDatabase();
   const { users } = collections(database);
   const normalizedEmail = decoded.email.trim().toLowerCase();
+  // Refuse uninvited accounts before creating any user record for them.
+  if (!await isInvitedOrMember(database, { firebaseUid: decoded.uid, normalizedEmail, inviteToken })) throw new NotInvitedError();
   const now = new Date();
   const identityFilter = { $or: [{ firebaseUid: decoded.uid }, { normalizedEmail }] };
   const identityUpdate = {

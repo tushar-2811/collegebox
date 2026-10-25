@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getFirebaseAdminAuth } from "@/lib/firebase/admin";
 import { isFirebaseAdminConfigured } from "@/lib/env";
 import { dashboardFor, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, upsertUserFromFirebase } from "@/lib/auth/session";
+import { NotInvitedError } from "@/lib/auth/access";
+import { NOT_INVITED_CODE } from "@/lib/auth/invite-only";
 import { StaffInviteError } from "@/lib/auth/staff-invites";
 import { withApiGuard } from "@/lib/security/api-guard";
 
@@ -40,6 +42,7 @@ async function createSession(request: Request) {
     });
     return NextResponse.json({ ok: true, redirectTo: dashboardFor(user) });
   } catch (error) {
+    if (error instanceof NotInvitedError) return NextResponse.json({ error: error.message, code: NOT_INVITED_CODE }, { status: 403 });
     if (error instanceof StaffInviteError) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json({ error: "Google sign-in could not be verified." }, { status: 401 });
   }

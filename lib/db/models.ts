@@ -11,6 +11,9 @@ export type StudentProfile = {
   gender: Gender | null;
   rollNumber: string;
   normalizedRollNumber: string;
+  // University enrollment number from the admin's roster; absent on profiles created before rosters asked for it.
+  enrollmentNumber?: string;
+  normalizedEnrollmentNumber?: string;
   programId: ObjectId;
   batchId: ObjectId;
   domainId: ObjectId;
@@ -102,6 +105,8 @@ export type StudentPlacement = {
   fullName: string;
   rollNumber: string;
   normalizedRollNumber: string;
+  enrollmentNumber?: string;
+  normalizedEnrollmentNumber?: string;
   programId: ObjectId;
   batchId: ObjectId;
   termId: ObjectId;

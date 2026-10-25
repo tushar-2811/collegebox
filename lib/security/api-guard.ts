@@ -5,17 +5,19 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 
-export function validateMutationRequest(request: Request) {
+const DEFAULT_MAX_BODY_BYTES = 32_768;
+
+export function validateMutationRequest(request: Request, maxBodyBytes = DEFAULT_MAX_BODY_BYTES) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return null;
   const expectedOrigin = process.env.APP_BASE_URL ? new URL(process.env.APP_BASE_URL).origin : new URL(request.url).origin;
   if (request.headers.get("origin") !== expectedOrigin || request.headers.get("sec-fetch-site") === "cross-site") return { status: 403, error: "This request must originate from CollegeBox." };
   if (["POST", "PATCH", "PUT"].includes(request.method) && request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return { status: 415, error: "Use an application/json request." };
   const length = Number(request.headers.get("content-length") ?? 0);
-  if (!Number.isFinite(length) || length < 0 || length > 32_768) return { status: 413, error: "Request is too large." };
+  if (!Number.isFinite(length) || length < 0 || length > maxBodyBytes) return { status: 413, error: "Request is too large." };
   return null;
 }
 
-async function bodyFits(request: Request) {
+async function bodyFits(request: Request, maxBodyBytes: number) {
   const reader = request.clone().body?.getReader();
   if (!reader) return true;
   let bytes = 0;
@@ -24,7 +26,7 @@ async function bodyFits(request: Request) {
       const { done, value } = await reader.read();
       if (done) return true;
       bytes += value.byteLength;
-      if (bytes > 32_768) {
+      if (bytes > maxBodyBytes) {
         await Promise.all([reader.cancel(), request.body?.cancel()]);
         return false;
       }
@@ -48,12 +50,13 @@ export async function consumeRateLimit(namespace: string, identity: string, limi
   return { allowed: Boolean(result && result.hits <= limit), retryAfter: Math.max(1, Math.ceil(((minute + 1) * 60_000 - now) / 1000)) };
 }
 
-export function withApiGuard<Arguments extends unknown[]>(handler: (request: Request, ...args: Arguments) => Promise<Response>, options: { limit?: number; recentAdmin?: boolean; skipRateLimit?: boolean } = {}) {
+export function withApiGuard<Arguments extends unknown[]>(handler: (request: Request, ...args: Arguments) => Promise<Response>, options: { limit?: number; recentAdmin?: boolean; skipRateLimit?: boolean; maxBodyBytes?: number } = {}) {
   return async (request: Request, ...args: Arguments) => {
     try {
-      const invalid = validateMutationRequest(request);
+      const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+      const invalid = validateMutationRequest(request, maxBodyBytes);
       if (invalid) return NextResponse.json({ error: invalid.error }, { status: invalid.status });
-      if (["POST", "PATCH", "PUT"].includes(request.method) && !await bodyFits(request)) return NextResponse.json({ error: "Request is too large." }, { status: 413 });
+      if (["POST", "PATCH", "PUT"].includes(request.method) && !await bodyFits(request, maxBodyBytes)) return NextResponse.json({ error: "Request is too large." }, { status: 413 });
       const user = options.skipRateLimit ? null : await getCurrentUser();
       const path = new URL(request.url).pathname;
       const forwarded = process.env.VERCEL ? request.headers.get("x-vercel-forwarded-for") : process.env.TRUST_PROXY === "true" ? request.headers.get("x-forwarded-for") : null;

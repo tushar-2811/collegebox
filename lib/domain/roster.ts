@@ -1,31 +1,89 @@
-import { Readable } from "node:stream";
 import ExcelJS from "exceljs";
 import { z } from "zod";
 
-export const rosterStudentSchema = z.object({ fullName: z.string().trim().min(2).max(100), email: z.email().transform((email) => email.toLowerCase()), rollNumber: z.string().trim().min(2).max(40), labGroup: z.string().trim().max(20).optional().transform((value) => value ? value.toUpperCase() : undefined) });
+export const rosterStudentSchema = z.object({
+  rollNumber: z.string().trim().min(1, "Roll number is required.").max(40),
+  enrollmentNumber: z.string().trim().min(2, "Enrollment number is required.").max(40),
+  fullName: z.string().trim().min(2, "Full name is required.").max(100),
+  email: z.email("Enter a valid email.").transform((email) => email.toLowerCase()),
+  labGroup: z.string().trim().max(20).optional().transform((value) => value ? value.toUpperCase() : undefined),
+});
 export type RosterStudent = z.infer<typeof rosterStudentSchema>;
 
-export async function parseStudentRoster(csvText: string) {
+// Template column order; headers are matched ignoring case, spaces and punctuation, so "Roll No." also works.
+export const ROSTER_COLUMNS = [
+  { key: "rollNumber", header: "Roll number", aliases: ["rollnumber", "rollno", "roll"], width: 14 },
+  { key: "enrollmentNumber", header: "Enrollment number", aliases: ["enrollmentnumber", "enrolmentnumber", "enrollmentno", "enrolmentno", "enrollment", "enrolment"], width: 20 },
+  { key: "fullName", header: "Full name", aliases: ["fullname", "name", "studentname"], width: 28 },
+  { key: "email", header: "Email", aliases: ["email", "emailaddress", "googleemail"], width: 32 },
+  { key: "labGroup", header: "Lab group", aliases: ["labgroup", "group"], width: 11 },
+] as const;
+const REQUIRED = ROSTER_COLUMNS.filter((column) => column.key !== "labGroup");
+export const MAX_ROSTER_BYTES = 200_000;
+const MAX_STUDENTS = 100;
+
+type RosterKey = (typeof ROSTER_COLUMNS)[number]["key"];
+const normalizeHeader = (value: string) => value.replace(/^﻿/, "").toLowerCase().replace(/[^a-z]/g, "");
+const columnFor = (header: string) => ROSTER_COLUMNS.find((column) => (column.aliases as readonly string[]).includes(normalizeHeader(header)))?.key;
+
+export async function parseStudentRoster(file: Buffer | ArrayBuffer) {
+  if (file.byteLength > MAX_ROSTER_BYTES) throw new Error("Use an Excel file under 200 KB with at most 100 students.");
   const workbook = new ExcelJS.Workbook();
-  const sheet = await workbook.csv.read(Readable.from([csvText]), { map: (value: string) => value });
-  // Required columns fullName, email, rollNumber, plus an optional labGroup (group code such as G1).
-  const columnCount = sheet.getRow(1).cellCount;
-  const headers = Array.from({ length: Math.min(columnCount, 4) }, (_, index) => String(sheet.getRow(1).getCell(index + 1).value ?? "").replace(/^\uFEFF/, "").trim());
-  const allowed = new Set(["fullName", "email", "rollNumber", "labGroup"]);
-  if (columnCount < 3 || columnCount > 4 || new Set(headers).size !== headers.length || !headers.every((header) => allowed.has(header)) || !["fullName", "email", "rollNumber"].every((header) => headers.includes(header))) throw new Error("CSV columns must be fullName, email, rollNumber, and optionally labGroup.");
-  const students: RosterStudent[] = [];
-  const emails = new Set<string>();
-  const rolls = new Set<string>();
-  sheet.eachRow((row, rowNumber) => {
-    if (rowNumber === 1) return;
-    if (row.cellCount > headers.length) throw new Error(`Row ${rowNumber} contains unexpected columns.`);
-    const values = Object.fromEntries(headers.map((header, index) => [header, String(row.getCell(index + 1).value ?? "").trim()]));
-    const parsed = rosterStudentSchema.safeParse(values);
-    if (!parsed.success) throw new Error(`Row ${rowNumber}: ${parsed.error.issues[0]?.message ?? "Invalid student details."}`);
-    const roll = parsed.data.rollNumber.toLowerCase();
-    if (emails.has(parsed.data.email) || rolls.has(roll)) throw new Error(`Row ${rowNumber} duplicates an email or roll number.`);
-    emails.add(parsed.data.email); rolls.add(roll); students.push(parsed.data);
+  try { await workbook.xlsx.load(file as ArrayBuffer); }
+  catch { throw new Error("Upload the roster as an Excel (.xlsx) file. Download the template to start."); }
+  const sheet = workbook.worksheets[0];
+  if (!sheet) throw new Error("The Excel file has no sheet.");
+  const columns = new Map<number, RosterKey>();
+  sheet.getRow(1).eachCell((cell, columnNumber) => {
+    const header = cell.text.trim();
+    if (!header) return;
+    const key = columnFor(header);
+    if (!key) throw new Error(`Unknown column "${header}". Use the template's columns: ${ROSTER_COLUMNS.map((column) => column.header).join(", ")}.`);
+    if ([...columns.values()].includes(key)) throw new Error(`The column "${header}" appears twice.`);
+    columns.set(columnNumber, key);
   });
-  if (!students.length || students.length > 100) throw new Error("Import between one and 100 students at a time.");
+  const missing = REQUIRED.filter((column) => ![...columns.values()].includes(column.key));
+  if (missing.length) throw new Error(`Add the ${missing.map((column) => column.header).join(", ")} ${missing.length === 1 ? "column" : "columns"}. Download the template to start.`);
+
+  const students: RosterStudent[] = [];
+  const seen = { email: new Set<string>(), roll: new Set<string>(), enrollment: new Set<string>() };
+  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+    const row = sheet.getRow(rowNumber);
+    const values: Partial<Record<RosterKey, string>> = {};
+    let extra = false;
+    row.eachCell((cell, columnNumber) => {
+      const text = cell.text.trim();
+      const key = columns.get(columnNumber);
+      if (key) values[key] = text;
+      else if (text) extra = true;
+    });
+    // Formatted but empty rows are common in Excel sheets; skip them.
+    if (!Object.values(values).some(Boolean)) {
+      if (extra) throw new Error(`Row ${rowNumber} has values outside the roster columns.`);
+      continue;
+    }
+    if (extra) throw new Error(`Row ${rowNumber} has values outside the roster columns.`);
+    const parsed = rosterStudentSchema.safeParse({ ...values, labGroup: values.labGroup || undefined });
+    if (!parsed.success) throw new Error(`Row ${rowNumber}: ${parsed.error.issues[0]?.message ?? "Invalid student details."}`);
+    const student = parsed.data;
+    if (seen.email.has(student.email)) throw new Error(`Row ${rowNumber} repeats the email ${student.email}.`);
+    if (seen.roll.has(student.rollNumber.toLowerCase())) throw new Error(`Row ${rowNumber} repeats the roll number ${student.rollNumber}.`);
+    if (seen.enrollment.has(student.enrollmentNumber.toLowerCase())) throw new Error(`Row ${rowNumber} repeats the enrollment number ${student.enrollmentNumber}.`);
+    seen.email.add(student.email); seen.roll.add(student.rollNumber.toLowerCase()); seen.enrollment.add(student.enrollmentNumber.toLowerCase());
+    students.push(student);
+    if (students.length > MAX_STUDENTS) break;
+  }
+  if (!students.length || students.length > MAX_STUDENTS) throw new Error("Import between one and 100 students at a time.");
   return students;
+}
+
+// The downloadable template: text-formatted columns so Excel keeps leading zeros in roll and enrollment numbers.
+export async function studentRosterTemplate() {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "CollegeBox";
+  const sheet = workbook.addWorksheet("Students", { views: [{ state: "frozen", ySplit: 1 }] });
+  sheet.columns = ROSTER_COLUMNS.map((column) => ({ header: column.header, key: column.key, width: column.width, style: { numFmt: "@" } }));
+  sheet.getRow(1).font = { bold: true };
+  sheet.addRow({ rollNumber: "001", enrollmentNumber: "2024CSE0001", fullName: "Jane Student", email: "jane@example.com", labGroup: "G1" });
+  return Buffer.from(await workbook.xlsx.writeBuffer());
 }
