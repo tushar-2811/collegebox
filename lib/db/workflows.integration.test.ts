@@ -320,6 +320,11 @@ describe("isolated MongoDB workflows", () => {
     expect(preview).toMatchObject({ ready: 1, rows: [{ rollNumber: "X-2", enrollmentNumber: "2024CSE0002", email: "asha@test.example", labGroup: "G1", status: "READY" }] });
     const imported = await importRoster(request("/api/v1/student-invites", "POST", { ...placement, fileBase64, dryRun: false, rosterConfirmed: true, sendEmail: false }));
     expect(imported.status).toBe(200);
+    const links = new ExcelJS.Workbook();
+    await links.xlsx.load(Buffer.from((await imported.json()).linksWorkbook, "base64") as unknown as ArrayBuffer);
+    const linkRow = links.worksheets[0].getRow(2);
+    expect([linkRow.getCell(1).text, linkRow.getCell(2).text, linkRow.getCell(4).text]).toEqual(["X-2", "2024CSE0002", "asha@test.example"]);
+    expect(linkRow.getCell(5).text).toMatch(/\/invite\/[A-Za-z0-9_-]+$/);
     const invite = await data.staffInvites.findOne({ institutionId, normalizedEmail: "asha@test.example", status: "ACTIVE" });
     expect(invite?.studentPlacement).toMatchObject({ fullName: "Asha Verma", rollNumber: "X-2", enrollmentNumber: "2024CSE0002", normalizedEnrollmentNumber: "2024cse0002" });
     expect(invite?.studentPlacement?.labGroupId).toBeInstanceOf(ObjectId);

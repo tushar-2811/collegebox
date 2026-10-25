@@ -22,6 +22,7 @@ export function StudentInvitePanel({ options, emailReady }: { options: TeacherCl
   const [fileBase64, setFileBase64] = useState("");
   const [rows, setRows] = useState<PreviewRow[]>([]);
   const [issued, setIssued] = useState<IssuedRow[]>([]);
+  const [linksWorkbook, setLinksWorkbook] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [sendEmail, setSendEmail] = useState(emailReady);
   const [pending, setPending] = useState(false);
@@ -34,19 +35,18 @@ export function StudentInvitePanel({ options, emailReady }: { options: TeacherCl
     setPending(true); setError(null); setNotice(null);
     try {
       const response = await fetch("/api/v1/student-invites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fileBase64, programId: selected.programId, batchId: selected.batchId, domainId: selected.domainId, classId: selected.classId, dryRun, rosterConfirmed: confirmed, sendEmail }) });
-      const body = await response.json() as { error?: string; rows?: PreviewRow[]; issued?: IssuedRow[]; skipped?: number };
+      const body = await response.json() as { error?: string; rows?: PreviewRow[]; issued?: IssuedRow[]; skipped?: number; linksWorkbook?: string };
       if (body.rows) setRows(body.rows);
       if (!response.ok) throw new Error(body.error ?? "Roster could not be processed.");
-      if (body.issued) { setIssued(body.issued); setRows([]); setConfirmed(false); setNotice(`${body.issued.length} invitations created; ${body.skipped ?? 0} existing accounts or invitations skipped.`); router.refresh(); }
+      if (body.issued) { setIssued(body.issued); setLinksWorkbook(body.linksWorkbook ?? ""); setRows([]); setConfirmed(false); setNotice(`${body.issued.length} invitations created; ${body.skipped ?? 0} existing accounts or invitations skipped.`); router.refresh(); }
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Connection lost."); }
     finally { setPending(false); }
   }
 
   function downloadLinks() {
-    const cell = (value: string) => `"${value.replaceAll('"', '""')}"`;
-    const csv = [["email", "inviteUrl"], ...issued.map((row) => [row.email, row.inviteUrl])].map((row) => row.map(cell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "collegebox-private-student-invitations.csv"; anchor.click(); URL.revokeObjectURL(url);
+    const bytes = Uint8Array.from(atob(linksWorkbook), (character) => character.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "collegebox-private-student-invitations.xlsx"; anchor.click(); URL.revokeObjectURL(url);
   }
 
   return <section className="surface"><div className="surface-header"><h2><FileSpreadsheet size={18} /> Invite students</h2><a className="button button-ghost" href="/api/v1/student-invites" download="collegebox-student-roster.xlsx"><Download size={17} /> Excel template</a></div><div className="surface-body form-grid">
@@ -55,6 +55,6 @@ export function StudentInvitePanel({ options, emailReady }: { options: TeacherCl
     <label className="field"><span><input type="checkbox" checked={sendEmail} disabled={!emailReady || pending} onChange={(event) => setSendEmail(event.target.checked)} /> Email invitations</span></label>
     <Button variant="secondary" disabled={pending || !fileBase64 || !selected} onClick={() => void process(true)}>{pending ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />} Preview roster</Button>
     {rows.length ? <><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Roll</th><th>Enrollment no.</th><th>Name</th><th>Email</th><th>Lab group</th><th>Status</th></tr></thead><tbody>{rows.map((row) => <tr key={row.email}><td>{row.rollNumber}</td><td>{row.enrollmentNumber}</td><td>{row.fullName}</td><td>{row.email}</td><td>{row.labGroup ?? "—"}</td><td>{row.status.replaceAll("_", " ")}</td></tr>)}</tbody></table></div><label className="field"><span><input type="checkbox" checked={confirmed} disabled={pending} onChange={(event) => setConfirmed(event.target.checked)} /> Verified against the college roster</span></label><Button disabled={pending || !confirmed || !rows.some((row) => row.status === "READY") || rows.some((row) => row.status.endsWith("CONFLICT"))} onClick={() => void process(false)}><Mail size={17} /> {sendEmail ? "Send student invitations" : "Create student invitation links"}</Button></> : null}
-    {error ? <p className="form-error" role="alert">{error}</p> : null}{notice ? <p role="status">{notice}</p> : null}{issued.length ? <Button variant="secondary" onClick={downloadLinks}><Download size={17} /> Download private invitation links</Button> : null}
+    {error ? <p className="form-error" role="alert">{error}</p> : null}{notice ? <p role="status">{notice}</p> : null}{issued.length && linksWorkbook ? <Button variant="secondary" onClick={downloadLinks}><Download size={17} /> Download private invitation links</Button> : null}
   </div></section>;
 }

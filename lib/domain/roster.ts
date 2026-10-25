@@ -87,3 +87,23 @@ export async function studentRosterTemplate() {
   sheet.addRow({ rollNumber: "001", enrollmentNumber: "2024CSE0001", fullName: "Jane Student", email: "jane@example.com", labGroup: "G1" });
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
+
+export type IssuedInvitationRow = { rollNumber: string; enrollmentNumber: string; fullName: string; email: string; inviteUrl: string; expiresAt: string };
+
+// Private invitation links for the admin to share when email is off; returned once, right after the import.
+export async function invitationLinksWorkbook(rows: IssuedInvitationRow[]) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "CollegeBox";
+  const sheet = workbook.addWorksheet("Invitations", { views: [{ state: "frozen", ySplit: 1 }] });
+  sheet.columns = [
+    { header: "Roll number", key: "rollNumber", width: 14, style: { numFmt: "@" } },
+    { header: "Enrollment number", key: "enrollmentNumber", width: 20, style: { numFmt: "@" } },
+    { header: "Full name", key: "fullName", width: 28 },
+    { header: "Email", key: "email", width: 32 },
+    { header: "Invitation link", key: "inviteUrl", width: 60 },
+    { header: "Expires", key: "expiresAt", width: 20, style: { numFmt: "dd mmm yyyy hh:mm" } },
+  ];
+  sheet.getRow(1).font = { bold: true };
+  for (const row of rows) sheet.addRow({ ...row, inviteUrl: { text: row.inviteUrl, hyperlink: row.inviteUrl }, expiresAt: new Date(row.expiresAt) });
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
