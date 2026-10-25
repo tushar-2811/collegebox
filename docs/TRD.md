@@ -1,6 +1,6 @@
 # CollegeBox.com Technical Requirements Document
 
-> Status (24 October 2026): this document describes the code as built: 18 MongoDB collections with strict validators and 50 managed indexes, a required subject and Lecture/Lab type on every new attendance session, class lab groups with group-scoped lab rosters, a one-phone-per-check-in device check, best-of-several-readings location capture with a 50 m accuracy limit, optional Resend email, institution applications and platform operators, pending student approval and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, subject-wise student regularization requests decided in batches by the session's teacher, teacher regularization of their own sessions for the whole active semester (the seven-day teacher limit was removed), and semester-wise student, teacher-register, and class-semester reports downloaded as Excel (xlsx) only; PDF downloads were removed. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes and saved room locations (see [Geofencing options](GEOFENCING.md)), the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
+> Status (26 October 2026): this document describes the code as built: invite-only sign-in for every account, Excel-only roster import with required student enrollment numbers, 18 MongoDB collections with strict validators and 52 managed indexes, a required subject and Lecture/Lab type on every new attendance session, class lab groups with group-scoped lab rosters, a one-phone-per-check-in device check, best-of-several-readings location capture with a 50 m accuracy limit, optional Resend email, platform operators (with review of institution applications already pending), approval of already-pending students and roster invitations, idempotent session start, scheduled and lazy session finalization, cursor-streamed exports, subject-wise student regularization requests decided in batches by the session's teacher, teacher regularization of their own sessions for the whole active semester (the seven-day teacher limit was removed), and semester-wise student, teacher-register, and class-semester reports downloaded as Excel (xlsx) only; PDF downloads were removed. Items not yet built are marked **Planned**, notably administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes and saved room locations (see [Geofencing options](GEOFENCING.md)), the `{data, meta}` API envelope, and several CI suites. Hosting is in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -10,13 +10,13 @@
 | Revision | 0.5 — staff invitations and filtered exports |
 | Related documents | [Product Requirements Document](./PRD.md) · [Database architecture](./DATABASE.md) · [Design consistency guide](./DESIGN.md) · [Geofencing options](./GEOFENCING.md) |
 | Primary data region | AWS `ap-south-1` (Mumbai) |
-| Last updated | 24 October 2026 |
+| Last updated | 26 October 2026 |
 
 ## 1. Purpose
 
 This document defines the MVP implementation plan for CollegeBox. It covers the web architecture, Firebase Google authentication, MongoDB data model, APIs, attendance protocol, tenant isolation, shared design system, security controls, testing, and deployment.
 
-This revision intentionally removes Supabase, PostgreSQL, dedicated monitoring, realtime infrastructure, background export jobs, and temporary export storage. Email is limited to an optional Resend integration for invitations and college-application updates, delivered from an encrypted MongoDB outbox. The MVP uses a smaller architecture while preserving the product's attendance, privacy, and reporting rules.
+This revision intentionally removes Supabase, PostgreSQL, dedicated monitoring, realtime infrastructure, background export jobs, and temporary export storage. Email is limited to an optional Resend integration for invitations and updates on pending college applications, delivered from an encrypted MongoDB outbox. The MVP uses a smaller architecture while preserving the product's attendance, privacy, and reporting rules.
 
 The most important technical outcomes are:
 
@@ -26,7 +26,7 @@ The most important technical outcomes are:
 - Attendance decisions use server time and idempotent database operations.
 - Raw coordinates expire automatically after 30 days.
 - The live teacher roster uses five-second polling instead of realtime infrastructure.
-- XLSX files are generated on demand and are not stored; PDF and CSV attendance downloads are not offered.
+- XLSX files are generated on demand and are not stored; PDF and CSV are not offered for any download or upload.
 
 ## 2. MVP architecture
 
@@ -99,13 +99,13 @@ app/
   globals.css         Semantic design-token entry point
   page.tsx            Landing page
   sign-in/            Firebase Google sign-in and MongoDB user upsert
-  onboarding/         One-time student details
+  onboarding/         "Not invited yet"/pending-status page; invited-student/ confirms roster details
   student/            Semester report dashboard, check-in, history, regularization requests
   teacher/            Session start, roster, review, regularization requests, class register and class semester reports
   admin/              Academic setup, lab groups, people/approvals, roster import, semester advancement
-  college/register/   Institution application form
-  platform/           Platform-operator application review
-  internal/           Platform-operator direct college creation
+  college/register/   Notice that CollegeBox is invite only (self-application removed)
+  platform/           Platform-operator review of applications already pending
+  internal/           Platform-operator college creation (the only way to add a college)
   reports/            Administrator filtered report preview and exports (teachers are redirected to /teacher/reports)
   api/v1/             Versioned Node.js route handlers
 components/
@@ -145,7 +145,7 @@ Business rules must live in server-side domain modules. React components may req
 Google is the only sign-in provider.
 
 1. The browser initializes Firebase Authentication with the environment's public Firebase configuration.
-2. The user signs in with `GoogleAuthProvider` using redirect on mobile and popup where reliably supported.
+2. The user signs in with `GoogleAuthProvider` (with `prompt: select_account`, so the account chooser always appears) using redirect on mobile and popup where reliably supported.
 3. Firebase returns a short-lived ID token.
 4. The browser sends the ID token (and an optional invitation token) to `POST /api/v1/auth/session`. The request is protected by the same-origin check in §8.1 rather than a CSRF token.
 5. The server verifies the token with Firebase Admin (including revocation) and requires:
@@ -153,8 +153,9 @@ Google is the only sign-in provider.
    - A Google `auth_time` within the last five minutes.
    - `email_verified = true`.
    - `firebase.sign_in_provider = google.com`.
-6. The server creates a secure Firebase session cookie with a 14-day expiry (the Firebase maximum).
-7. The browser clears its temporary client authentication state after the server session is established.
+6. Before creating any `users` document, `upsertUserFromFirebase` (`lib/auth/session.ts`) calls `isInvitedOrMember` (`lib/auth/access.ts`). The sign-in is allowed when an invitation token is presented, an `ACTIVE` unexpired invite exists for the normalized email, the user (by Firebase UID or email) already has a membership in any status, or the user is an `ACTIVE` platform operator. Otherwise the route returns `403 { code: "NOT_INVITED", error: "You are not invited by any college. ..." }`, no user record is created, and the sign-in screen shows "You are not invited by any college".
+7. The server creates a secure Firebase session cookie with a 14-day expiry (the Firebase maximum).
+8. The browser clears its temporary client authentication state after the server session is established, and also after a failed session request so the next attempt can choose another Google account.
 
 The session cookie must be `HttpOnly`, `Secure` in production, `SameSite=Lax`, restricted to the application domain, and validated on every protected server request.
 
@@ -170,30 +171,24 @@ Returning users are not asked to sign in again while the cookie is valid: the la
 
 ### 4.3 Account creation, invitations, and email
 
-- The first successful sign-in creates a `users` document keyed by the Firebase UID.
-- Students discover an approved institution and submit catalog onboarding, which creates a `PENDING` membership and enrollment for administrator approval (§4.4). Alternatively, an administrator imports a roster and the student accepts an exact-email invitation.
-- A college's first administrator link is issued when a platform operator approves its application, when an operator creates the college at `/internal/add-new-college`, or with the `db:create-admin-invite` CLI; the CLI link may optionally be bound to an exact Google email.
+- CollegeBox is invite only (§4.1). The first successful invited sign-in creates a `users` document keyed by the Firebase UID. `npm run db:create-platform-operator -- --email <address>` may pre-create an operator's user with the placeholder `firebaseUid` `pending:<email>`, which the first sign-in replaces with the real UID (matched by email). Signed-in accounts with no membership, open invite, or operator access (older sessions) see a "Not invited yet" page on `/get-started` and `/onboarding`.
+- Students join only through an administrator's roster import and an exact-email invitation (§4.4). Student self-registration (`POST /api/v1/onboarding`, `GET /api/v1/onboarding/options`) was removed; memberships already `PENDING` from it can still be approved or rejected.
+- New colleges are created only by a platform operator at `/internal/add-new-college`; college self-application (`POST /api/v1/institution-applications`) was removed. A college's first administrator link is issued when an operator creates the college, when an operator approves an application already pending, or with the `db:create-admin-invite` CLI; the CLI link may optionally be bound to an exact Google email.
 - An approved college administrator adds a teacher or additional administrator's exact Google email to `staffInvites` and receives a copyable link, which is also emailed when email is configured.
 - Each link contains a 256-bit random token; MongoDB stores only its SHA-256 hash. Links are single-use and expire after seven days.
 - Email-bound invitations require the verified Google email to match before the invitation is atomically consumed.
 - After acceptance, teachers and administrators complete a bounded profile containing full name, designation, optional employee ID, and optional phone number.
 - College administrators can revoke unused invitations and deactivate or reactivate teacher memberships.
-- Email is optional. When `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_ENCRYPTION_KEY` (at least 32 characters), and `APP_BASE_URL` are set, staff, administrator, and student invitations, invitation resends, and college application received/approved/rejected updates are queued in `emailOutbox`. Recipient and content are AES-256-GCM encrypted; the protected `GET /api/v1/cron/send-emails` job sends them with backoff (up to 5 attempts; the payload expires after 6 hours and the row after 30 days). `POST /api/v1/email/webhook` records Resend delivery status and requires `RESEND_WEBHOOK_SECRET` (Svix signature).
+- Email is optional. When `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_ENCRYPTION_KEY` (at least 32 characters), and `APP_BASE_URL` are set, staff, administrator, and student invitations, invitation resends, and approved/rejected updates for applications already pending are queued in `emailOutbox`. Recipient and content are AES-256-GCM encrypted; the protected `GET /api/v1/cron/send-emails` job sends them with backoff (up to 5 attempts; the payload expires after 6 hours and the row after 30 days). `POST /api/v1/email/webhook` records Resend delivery status and requires `RESEND_WEBHOOK_SECRET` (Svix signature).
 - If email is not configured or fails, every flow falls back to a copyable one-time link. No SMS, push, or attendance-session alerts are sent.
 - Users see all invitation and workflow states inside the web application.
 
-### 4.4 Registered academic catalog onboarding
+### 4.4 Academic catalog and roster onboarding
 
-- Student onboarding lists only institutions with `registrationStatus = APPROVED` and `status = ACTIVE`.
-- College search is server-backed and returns a bounded list without allowing free-text submission.
-- The UI has one searchable registered-college combobox. Programs are queried by institution, domains by program, batches by institution and program, and classes from the selected embedded program domain.
 - Academic terms belong to a course. Each batch stores one `activeTermId`, which must reference an active term from the same institution and course.
-- The batch response includes the active-semester label. Students see it as read-only and do not submit a term ID.
-- Each dependent selector is cleared whenever its parent changes.
-- The onboarding mutation accepts only catalog ObjectIds and reloads every selected document with all parent IDs and `ACTIVE` status in its database predicate.
-- Student requests cannot insert or update institutions, programs, embedded domains/classes, batches, or academic terms.
-- A valid submission creates a `PENDING` membership and enrollment. A college administrator approves or rejects it in `/admin/people` (`PATCH /api/v1/staff-memberships/{id}` with `approve`, `reject`, `deactivate`, or `reactivate`). Deactivated or rejected users cannot self-re-enrol (`canSelfEnroll`).
-- Roster import: an administrator uploads a CSV (at most 25 KB and 100 students) for an exact program, batch, domain, and class to `POST /api/v1/student-invites`. A dry run classifies each row as `READY`, `ROLL_CONFLICT`, `ACCESS_CONFLICT`, `ALREADY_REGISTERED`, `PLACEMENT_CONFLICT`, `ALREADY_INVITED`, `INVITATION_CONFLICT`, or `LAB_GROUP_CONFLICT`; an optional fourth CSV column `labGroup` holds a lab group code of the class, stored as `studentPlacement.labGroupId`, and an unknown code is a `LAB_GROUP_CONFLICT` that blocks the import; the commit issues exact-email student invitations (role `student` with a `studentPlacement`). After accepting, the student supplies only date of birth and gender at `/onboarding/invited-student` (`POST /api/v1/student-onboarding`) and becomes `APPROVED`.
+- Student requests cannot insert or update institutions, programs, embedded domains/classes, batches, or academic terms. Students never choose catalog fields; the registered-college picker and self-onboarding form (`lib/data/academic-catalog.ts`) were removed.
+- Memberships left `PENDING` by the removed self-registration are approved or rejected in `/admin/people` (`PATCH /api/v1/staff-memberships/{id}` with `approve`, `reject`, `deactivate`, or `reactivate`).
+- Roster import: an administrator uploads an Excel `.xlsx` file (at most 200 KB and 100 students) for an exact program, batch, domain, and class to `POST /api/v1/student-invites`, sent as base64 `fileBase64` (the route raises the body limit to 300 KB with `withApiGuard` `maxBodyBytes`). `GET /api/v1/student-invites` (administrator) downloads the template `collegebox-student-roster.xlsx`, whose columns are text-formatted so leading zeros survive. `parseStudentRoster` (`lib/domain/roster.ts`) reads the first sheet: columns **Roll number**, **Enrollment number**, **Full name**, **Email**, and optional **Lab group**, in any order, with headers matched ignoring case, spaces, and punctuation and aliases such as "Roll No.", "Enrolment No", "Name", and "Group"; unknown or repeated columns, values outside the roster columns, and repeated emails, roll numbers, or enrollment numbers within the file are rejected, and blank rows are skipped. CSV upload was removed. A dry run classifies each row as `READY`, `ROLL_CONFLICT`, `ENROLLMENT_CONFLICT`, `ACCESS_CONFLICT`, `ALREADY_REGISTERED`, `PLACEMENT_CONFLICT`, `ALREADY_INVITED`, `INVITATION_CONFLICT`, or `LAB_GROUP_CONFLICT`; the lab group code is stored as `studentPlacement.labGroupId`, and an unknown code blocks the import. The commit issues exact-email student invitations (role `student` with a `studentPlacement` holding roll and enrollment numbers and their lower-cased normalized forms) and returns `linksWorkbook`, a base64 `.xlsx` (Roll number, Enrollment number, Full name, Email, Invitation link, Expires) that the panel downloads as `collegebox-private-student-invitations.xlsx`. After accepting, the student sees name, email, roll and enrollment numbers, college, program, batch, semester, domain, class, and lab group read-only at `/onboarding/invited-student`, supplies only date of birth and gender (`POST /api/v1/student-onboarding`, which copies the placement, including the enrollment number, into `studentProfile`), and becomes `APPROVED`.
 - A college may provide a nested registration payload for administration. Program domains and classes stay embedded because these arrays are bounded and read together; semesters and batches remain separate collections with stable identifiers.
 - The payload can be imported by a college administrator at `/admin/setup` (`POST /api/v1/academic-catalog`), by a platform operator at `/internal/add-new-college`, or with the `db:import-catalog` CLI; the CLI also approves the college, upserts each program's duration and embedded domain/class arrays (each class may carry optional `labGroups` with `name` and `code`, at most 12, whose IDs stay stable by code), upserts its semesters, derives batch end years from duration, and sets each batch's active semester without deleting historical IDs.
 
@@ -243,9 +238,9 @@ Protected pages use `requireUser`, `requireOnboardedUser`, and `requireRole`. Mu
 | --- | --- |
 | `users` | `_id`, Firebase UID, normalized email, display name, avatar URL, active institution, account status |
 | `institutions` | Name, slug, timezone, registration status, operational status; unique slug |
-| `memberships` | Institution, user, role, status, bounded student profile (with optional current-semester `labGroupId`), or bounded staff profile; unique institution/user |
-| `staffInvites` | Institution, optional normalized email, one-way token hash, role (`admin`, `teacher`, or `student` with a `studentPlacement`, which may carry an optional `labGroupId`), expiry, creator, and acceptance metadata; one active invite per email and per student roll number |
-| `institutionApplications` | Applicant user, created institution, college name, website, contact name and phone, address, status, review reason; one pending application per applicant |
+| `memberships` | Institution, user, role, status, bounded student profile (with optional current-semester `labGroupId` and optional `enrollmentNumber`/`normalizedEnrollmentNumber`), or bounded staff profile; unique institution/user |
+| `staffInvites` | Institution, optional normalized email, one-way token hash, role (`admin`, `teacher`, or `student` with a `studentPlacement`, which may carry an optional `labGroupId` and `enrollmentNumber`/`normalizedEnrollmentNumber`, optional in the validator for older invites), expiry, creator, and acceptance metadata; one active invite per email and per student roll number |
+| `institutionApplications` | Applicant user, created institution, college name, website, contact name and phone, address, status, review reason; one pending application per applicant. No new applications are accepted |
 | `platformOperators` | Global list of CollegeBox operator user IDs |
 
 Membership states are `INVITED`, `PENDING`, `APPROVED`, `REJECTED`, and `DEACTIVATED`.
@@ -307,14 +302,14 @@ The schema has 18 collections. It intentionally does not provision idempotency r
 
 ### 6.3 Indexes
 
-The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 50 managed indexes; the most important are:
+The index setup script (`npm run db:schema`) is idempotent and runs during deployment. `lib/db/schema.ts` defines 52 managed indexes; the most important are:
 
 - Unique `users.firebaseUid`.
 - Unique normalized `users.email`.
 - Unique `institutions.slug`.
 - Compound `(registrationStatus, status, name)` on `institutions` for student search.
 - Unique `(institutionId, userId)` on `memberships`.
-- Partial unique `(institutionId, studentProfile.normalizedRollNumber)` on student memberships.
+- Partial unique `(institutionId, studentProfile.normalizedRollNumber)` and `(institutionId, studentProfile.normalizedEnrollmentNumber)` (where the enrollment number is a string) on student memberships.
 - Unique `(institutionId, normalizedName)` on `programs`; unique `(institutionId, programId, code)` on `subjects` so codes may overlap between programs.
 - Unique `(institutionId, programId, sequenceNumber)` on `academicTerms`.
 - Unique `(institutionId, programId, startYear, endYear)` on `batches`.
@@ -322,7 +317,7 @@ The index setup script (`npm run db:schema`) is idempotent and runs during deplo
 - Partial unique `(code, state)` for documents whose state is `OPEN`.
 - Partial unique `openSlotKey` on `OPEN` sessions (one open session per teacher, program, batch, term, class, and lab group, where lectures and whole-class labs share the slot `class`, so different teachers can run labs for different groups of one class at the same time; a separate check still allows each teacher only one open session per class) and partial unique `(institutionId, teacherId, requestKey)` for start retries.
 - `closesAt` on `attendanceSessions` for the finalization job.
-- Partial unique active `staffInvites` per `(institutionId, normalizedEmail)` and per `(institutionId, studentPlacement.normalizedRollNumber)`; unique `tokenHash`.
+- Partial unique active `staffInvites` per `(institutionId, normalizedEmail)` and per `(institutionId, studentPlacement.normalizedRollNumber)` and `(institutionId, studentPlacement.normalizedEnrollmentNumber)`; unique `tokenHash`.
 - Unique `platformOperators.userId`; partial unique pending `institutionApplications.applicantUserId`; unique `institutionApplications.institutionId`.
 - Unique `rateLimitBuckets.key` and unique `emailOutbox.providerMessageId` when present.
 - Unique `(institutionId, sessionId, studentId)` on `attendanceRecords`.
@@ -438,7 +433,7 @@ The unique roster index and conditional update from `NOT_MARKED` allow only one 
 - `lib/domain/lab-groups.ts` holds the lab-group rules. A class embeds at most 12 `labGroups` (`{_id, name, code}`), codes unique within the class.
 - `POST /api/v1/lab-groups` (administrator, recent sign-in) takes `programId`, `batchId`, and `classId` (the semester is always the batch's active semester) and an `action`: `saveGroups` adds, renames, or removes groups (removing a group used by any enrollment or session is refused) and writes `LAB_GROUPS_UPDATED`; `assign` sets `labGroupId` (or `null`) for up to 500 students; `autoSplit` splits the class's students evenly by roll number (60 → 20/20/20, 61 → 21/20/20). `assign` and `autoSplit` update both the student's `studentEnrollments` row for the semester and `memberships.studentProfile.labGroupId`, and write `LAB_GROUP_ASSIGNED`.
 - The administrator page is `/admin/academics/lab-groups`, linked as **Lab groups** from Academics.
-- The roster CSV `labGroup` column and the catalog import's per-class `labGroups` (§4.4) are the other ways to set groups. Semester advancement (`POST /api/v1/batches/{id}/advance`) copies each student's `labGroupId` into the new-term enrollment.
+- The roster sheet's **Lab group** column and the catalog import's per-class `labGroups` (§4.4) are the other ways to set groups. Semester advancement (`POST /api/v1/batches/{id}/advance`) copies each student's `labGroupId` into the new-term enrollment.
 - **Lab totals.** A student's lab total for a subject is the number of finalized records they have in that subject's lab sessions, that is, the labs they were rostered for (their own group's labs and whole-class labs). There is no division by the number of groups, so unequal group counts (for example G1 8 labs, G3 7 labs), make-up labs, mid-semester group changes, and whole-class labs all give each student the correct denominator. The class semester report and its Excel details show the labs held per group for each lab subject (for example "held: G1 8 · G2 8 · G3 7").
 
 ## 8. HTTP API
@@ -452,7 +447,7 @@ The unique roster index and conditional update from `NOT_MARKED` allow only one 
 - Times use ISO 8601 in API payloads and BSON dates internally.
 - Every route is wrapped in `withApiGuard` (`lib/security/api-guard.ts`), which:
   - Requires mutation `Origin` to equal the `APP_BASE_URL` origin (or the request origin when unset) and rejects `Sec-Fetch-Site: cross-site`; there is no CSRF token.
-  - Requires `application/json` for `POST`/`PATCH`/`PUT` and limits bodies to 32 KB.
+  - Requires `application/json` for `POST`/`PATCH`/`PUT` and limits bodies to 32 KB by default; a route may raise this with the `maxBodyBytes` option (the roster import allows 300 KB).
   - Applies per-route MongoDB fixed-window (one-minute) rate limits keyed by user ID, else the forwarded IP (`x-vercel-forwarded-for` on Vercel, `x-forwarded-for` only when `TRUST_PROXY=true`), else a shared `anonymous` bucket; excess requests get `429` with `Retry-After`.
   - Optionally requires a recent (30-minute) sign-in for administrator and platform-operator actions.
   - Sets `Cache-Control: private, no-store` and maps duplicate-key errors to `409` and unexpected errors to `503`.
@@ -492,17 +487,16 @@ Planned error response:
 
 ### 8.3 Institution and membership endpoints
 
-- `POST /api/v1/institution-applications` — signed-in user applies (`collegeName`, `website`, `contactName`, `contactPhone`, `address`).
-- `POST /api/v1/institution-applications/{id}/review` — platform operator; `decision` `approve` or `reject`, `reason`, `sendEmail`.
+- `POST /api/v1/institution-applications/{id}/review` — platform operator, for applications already pending; `decision` `approve` or `reject`, `reason`, `sendEmail`. The rejection email no longer links to a status page. (`POST /api/v1/institution-applications` was removed.)
 - `POST /api/v1/internal/colleges` — platform operator creates a college, catalog, and first-admin link.
-- `POST /api/v1/staff-invites`
+- `POST /api/v1/staff-invites` — a `studentPlacement` requires `fullName`, `rollNumber`, `enrollmentNumber`, and catalog IDs.
 - `DELETE /api/v1/staff-invites/{inviteId}`
 - `POST /api/v1/staff-invites/{inviteId}/resend`
 - `POST /api/v1/staff-invites/accept` and `POST /api/v1/staff-invites/{inviteId}/accept`
 - `POST /api/v1/staff-onboarding`
 - `PATCH /api/v1/staff-memberships/{membershipId}` — `approve`, `reject`, `deactivate`, or `reactivate`.
-- `GET /api/v1/onboarding/options` and `POST /api/v1/onboarding`
-- `POST /api/v1/student-invites` — roster CSV dry run and invitation issue.
+- `GET /api/v1/student-invites` — administrator downloads the Excel roster template.
+- `POST /api/v1/student-invites` — Excel roster (`fileBase64`) dry run and invitation issue (returns `linksWorkbook`).
 - `POST /api/v1/student-onboarding`
 - `GET /api/v1/cron/send-emails` (bearer `CRON_SECRET`) and `POST /api/v1/email/webhook` (Svix-signed).
 
@@ -605,7 +599,7 @@ Implemented limits are per caller per route per minute, stored in `rateLimitBuck
 | Session starts | 15 per minute |
 | Sign-in (`POST /auth/session`) | 10 per minute |
 | Staff invite creation | 15 per minute |
-| Invite resend, roster import, catalog import, batch advance, institution application | 5 per minute |
+| Invite resend, roster import, catalog import, batch advance | 5 per minute |
 | Export downloads (`/exports/attendance`) | 10 per minute |
 | Report downloads (`/reports/student-semester`, `/reports/register`, `/reports/class-semester`) | 20 per minute |
 | Attendance record review | 120 per minute |
@@ -773,6 +767,8 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Review always creates an audit event.
 - Regularization: a request and approval mark the record present with audit events; one resubmission after a rejection, then refusal; concurrent submissions create one request; other students, teachers, and colleges are refused; a direct record review closes the pending request; approval is refused when the record changed after the request; only current-semester sessions are eligible; a subject-wise request creates one request per record with a shared `groupId` and the teacher decides each; mixed-subject requests are refused and a request with any ineligible record creates nothing.
 - Teacher regularization: a teacher marks students present for their own sessions all semester, and is refused after the batch advances.
+- Invite only: an uninvited Google sign-in is refused without creating a user.
+- Roster import: an Excel roster with enrollment numbers issues invitations, and a repeated enrollment number is `ENROLLMENT_CONFLICT`.
 - Lab groups: auto-split and group-lab rosters contain only the chosen group; each student's lab total counts only their own group's labs with no division; a lab group in use cannot be removed, and groups carry into the next semester.
 - Device check: a second student checking in from the same phone in a session becomes `PRESENT_UNVERIFIED` with `SHARED_DEVICE`.
 - Invalid codes create no database mutation.
@@ -787,14 +783,15 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - Expired, revoked, malformed, or wrong-project tokens are rejected.
 - Email-bound staff invite acceptance requires exact normalized email match; the first-admin operator link may be intentionally email-unbound.
 - Deactivated membership blocks access despite a valid Firebase session.
+- A Google account without an invitation, membership, or operator access receives `403 NOT_INVITED` and no user record.
 - Disallowed-origin, non-JSON, and stale (`auth_time` older than five minutes) session requests are rejected.
 
 ### 12.4 End-to-end tests
 
-1. CollegeBox operator approves an institution and creates a one-time first-administrator link.
+1. CollegeBox operator creates an institution at `/internal/add-new-college` with a one-time first-administrator link.
 2. Administrator accepts with Google, completes staff details, and creates an exact-email teacher invite.
 3. Teacher accepts with the invited Google account, completes staff details, and receives the correct role.
-4. Student completes valid registered-catalog onboarding, waits as pending, and is approved by the administrator; a roster-invited student accepts and is approved after adding date of birth and gender.
+4. Administrator imports an Excel roster; a roster-invited student accepts, confirms the prefilled details, and is approved after adding date of birth and gender. An uninvited account is refused at sign-in.
 5. Teacher starts a session and a nearby student becomes verified.
 6. Out-of-range and denied-location students become unverified.
 7. Invalid and expired codes create no records.
@@ -835,7 +832,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 110 tests in 20 files, including 32 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 114 tests in 20 files, including 34 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 
@@ -855,9 +852,9 @@ Planned for CI: authentication tests with the Firebase Admin emulator or verifie
 1. **Internal alpha:** Synthetic institutions and users; validate Firebase sessions, authorization, attendance states, and exports.
 2. **Single-college pilot:** A small number of real classes; calibrate GPS accuracy and teacher review workload.
 3. **Multi-college beta:** Validate tenant isolation, admin setup, load targets, and support procedures.
-4. **MVP launch:** Open approved-institution onboarding after security, privacy, accessibility, backup, and legal gates pass.
+4. **MVP launch:** Onboard operator-created institutions by invitation after security, privacy, accessibility, backup, and legal gates pass.
 
-Feature flags controlling institution applications, session creation, and exports independently are Planned.
+Feature flags controlling session creation, and exports independently are Planned.
 
 ## 14. Technical acceptance criteria
 
@@ -873,7 +870,7 @@ Implementation is complete when:
 - Five-second polling keeps the teacher roster current without realtime infrastructure.
 - Raw coordinates are encrypted and automatically removed through a 30-day TTL index.
 - XLSX exports (the only download format) stream directly without stored public files.
-- Email is limited to the optional Resend outbox for invitations and college-application updates, with a copyable-link fallback; no dedicated monitoring integration exists in the MVP.
+- Email is limited to the optional Resend outbox for invitations and updates on pending college applications, with a copyable-link fallback; no dedicated monitoring integration exists in the MVP.
 - Core screens use the approved design tokens, shared components, role navigation, and attendance-status mapping.
 - Visual-regression checks pass at 390, 768, and 1280 px widths without copied reference-site assets.
 - The 300-student load test meets the stated latency and duplicate-prevention requirements.

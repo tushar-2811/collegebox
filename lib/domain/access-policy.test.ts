@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { canReviewAttendance, canSelfEnroll, membershipTransition } from "./access-policy";
+import { canReviewAttendance, membershipTransition } from "./access-policy";
 
 describe("college access policy", () => {
-  it("never self-reactivates an existing membership", () => {
-    expect(canSelfEnroll(null)).toBe(true);
-    for (const status of ["DEACTIVATED", "REJECTED", "PENDING", "APPROVED"] as const) expect(canSelfEnroll(status)).toBe(false);
-  });
-
   it("requires explicit valid administrator transitions", () => {
     expect(membershipTransition("PENDING", "approve")).toBe("APPROVED");
     expect(membershipTransition("PENDING", "reject")).toBe("REJECTED");
