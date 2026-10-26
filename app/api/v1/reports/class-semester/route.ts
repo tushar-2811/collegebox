@@ -21,7 +21,7 @@ async function downloadClassSemester(request: Request) {
   if (!key) return NextResponse.json({ error: "Choose a class and semester." }, { status: 400 });
   const report = await getClassSemesterReport(user, key);
   if (!report) return NextResponse.json({ error: "Your staff access is not active." }, { status: 403 });
-  if (!report.rows.length) return NextResponse.json({ error: "No closed sessions were found for that class and semester." }, { status: 404 });
+  if (!report.rows.length) return NextResponse.json({ error: report.subjects.length ? "No students were on the roster of these sessions, so there is nothing to download yet." : "No closed sessions were found for that class and semester." }, { status: 404 });
 
   // This report includes other teachers' sessions, so every download is audited.
   await collections(await getDatabase()).auditEvents.insertOne({

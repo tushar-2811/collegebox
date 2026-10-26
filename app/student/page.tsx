@@ -2,12 +2,12 @@ import {
   AlertTriangle,
   CalendarCheck,
   CheckCircle2,
-  FileSpreadsheet,
   Inbox,
   ScanLine,
   TrendingUp,
 } from "lucide-react";
 import { AttendanceTable } from "@/components/attendance-table";
+import { ExcelDownloadButton } from "@/components/excel-download-button";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { MetricCard } from "@/components/ui/metric-card";
@@ -99,7 +99,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
               <div className="surface-body semester-report-footer">
                 {report.overall.pendingReview ? <p className="record-note">Includes {report.overall.pendingReview} {report.overall.pendingReview === 1 ? "class" : "classes"} awaiting teacher review, counted as absent until approved.</p> : null}
                 <div className="page-actions">
-                  <ButtonLink href={`${downloadBase}&format=xlsx`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Download Excel</ButtonLink>
+                  <ExcelDownloadButton href={`${downloadBase}&format=xlsx`}>Download Excel</ExcelDownloadButton>
                 </div>
               </div>
             </>

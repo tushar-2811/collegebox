@@ -3,7 +3,6 @@
 import {
   Pencil,
   X,
-  FileSpreadsheet,
   Clock3,
   Copy,
   LoaderCircle,
@@ -17,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { ExcelDownloadButton } from "@/components/excel-download-button";
 import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import type { AttendanceStatus } from "@/lib/domain/types";
@@ -234,7 +234,7 @@ export function SessionClient({
                   Open report
                 </ButtonLink>
               )}
-              <ButtonLink href={`/api/v1/exports/attendance?format=xlsx&view=summary&sessionId=${id}`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Excel summary</ButtonLink>
+              <ExcelDownloadButton href={`/api/v1/exports/attendance?format=xlsx&view=summary&sessionId=${id}`}>Excel summary</ExcelDownloadButton>
             </div>
           </div>
           {error ? (

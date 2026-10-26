@@ -13,6 +13,8 @@ export type ClassKey = { programId: string; batchId: string; termId: string; cla
 // A register covers one subject and class type; labs may also be limited to one lab group ("class" = whole class).
 export type RegisterKey = ClassKey & { subjectId: string; sessionType: SessionType; labGroupId: string | null };
 export type ReportOption<T> = { value: string; label: string; key: T };
+// A class report choice with its parts named, for the Batch → Program → Semester → Class pickers.
+export type ClassReportOption = ReportOption<ClassKey> & { batchLabel: string; programName: string; termName: string; className: string };
 
 const classFields = ["programId", "batchId", "termId", "classId"] as const;
 
@@ -85,7 +87,7 @@ export async function getTeacherRegisterOptions(user: AppUser): Promise<ReportOp
 }
 
 // Classes in the teacher's college with closed sessions by any teacher.
-export async function getClassReportOptions(user: AppUser): Promise<ReportOption<ClassKey>[]> {
+export async function getClassReportOptions(user: AppUser): Promise<ClassReportOption[]> {
   const scope = await staffScope(user);
   if (!scope) return [];
   const groups = await scope.data.attendanceSessions.aggregate<{ _id: Record<keyof ClassKey, ObjectId>; programName: string; batchLabel: string; termName: string; className: string; latest: Date }>([
@@ -96,7 +98,7 @@ export async function getClassReportOptions(user: AppUser): Promise<ReportOption
   ]).toArray();
   return groups.map((group) => {
     const key = { programId: group._id.programId.toString(), batchId: group._id.batchId.toString(), termId: group._id.termId.toString(), classId: group._id.classId.toString() };
-    return { value: encodeKey(key), key, label: [group.programName, group.batchLabel, group.termName, group.className].join(" · ") };
+    return { value: encodeKey(key), key, label: [group.programName, group.batchLabel, group.termName, group.className].join(" · "), batchLabel: group.batchLabel, programName: group.programName, termName: group.termName, className: group.className };
   });
 }
 
