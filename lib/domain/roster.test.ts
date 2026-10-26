@@ -21,6 +21,16 @@ describe("student roster", () => {
     expect(rows[0]).toMatchObject({ rollNumber: "12", enrollmentNumber: "EN-12", labGroup: undefined });
   });
 
+  it("reads emails saved as rich-text hyperlinks, as Apple Numbers exports them", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Students");
+    sheet.addRow(header);
+    sheet.addRow(["1", "E1", { richText: [{ text: "Jane " }, { font: { bold: true }, text: "Doe" }] }, { text: { richText: [{ text: "jane@example.com" }] }, hyperlink: "mailto:jane@example.com" }]);
+    sheet.addRow(["2", "E2", "John Doe", { text: "john@example.com", hyperlink: "mailto:john@example.com" }]);
+    const rows = await parseStudentRoster(Buffer.from(await book.xlsx.writeBuffer()));
+    expect(rows.map((row) => [row.fullName, row.email])).toEqual([["Jane Doe", "jane@example.com"], ["John Doe", "john@example.com"]]);
+  });
+
   it("parses the downloadable template", async () => expect(await parseStudentRoster(await studentRosterTemplate())).toHaveLength(1));
 
   it("skips empty rows", async () => expect(await parseStudentRoster(await workbook([header, [null], ["1", "E1", "Jane Doe", "jane@example.com"], [], ["2", "E2", "John Doe", "john@example.com"]]))).toHaveLength(2));
