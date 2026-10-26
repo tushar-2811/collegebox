@@ -9,6 +9,7 @@ import { StaffInvitePanel } from "./staff-invite-panel";
 import { StaffStatusButton } from "./staff-status-button";
 import { emailConfigured } from "@/lib/email/outbox";
 import { StudentInvitePanel } from "./student-invite-panel";
+import { TeacherInvitePanel } from "./teacher-invite-panel";
 
 export default async function AdminPeoplePage() {
   const user = await requireRole("admin");
@@ -94,6 +95,7 @@ export default async function AdminPeoplePage() {
       </div>
       <div className="people-page-stack">
         <StaffInvitePanel invites={invites} emailReady={emailConfigured()} />
+        <TeacherInvitePanel emailReady={emailConfigured()} />
         <StudentInvitePanel options={classOptions} emailReady={emailConfigured()} />
         <section className="surface">
           <div className="surface-header">

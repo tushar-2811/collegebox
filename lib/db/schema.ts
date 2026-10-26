@@ -44,10 +44,17 @@ const staffProfile = objectSchema(
     fullName: string,
     designation: string,
     employeeId: nullableString,
+    normalizedEmployeeId: string,
     phoneNumber: nullableString,
   },
 );
 delete staffProfile.properties._id;
+
+const staffPlacement = objectSchema(
+  ["fullName", "designation", "employeeId", "normalizedEmployeeId", "phoneNumber"],
+  { fullName: string, designation: string, employeeId: string, normalizedEmployeeId: string, phoneNumber: string },
+);
+delete staffPlacement.properties._id;
 
 const labGroup = objectSchema(["_id", "name", "code"], { name: string, code: string });
 
@@ -142,6 +149,7 @@ export const collectionValidators: Record<CollectionName, Document> = {
       tokenHash: string,
       role: { enum: ["student", "teacher", "admin"] },
       studentPlacement,
+      staffPlacement,
       deliveryVersion: number,
       status: { enum: ["ACTIVE", "ACCEPTED", "REVOKED"] },
       createdByUserId: objectId,
@@ -314,10 +322,12 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "memberships", key: { institutionId: 1, userId: 1 }, options: { unique: true } },
   { collection: "memberships", key: { userId: 1, status: 1, updatedAt: -1 } },
   { collection: "memberships", key: { institutionId: 1, "studentProfile.normalizedRollNumber": 1 }, options: { unique: true, partialFilterExpression: { "studentProfile.normalizedRollNumber": { $type: "string" } } } },
+  { collection: "memberships", key: { institutionId: 1, "staffProfile.normalizedEmployeeId": 1 }, options: { unique: true, partialFilterExpression: { "staffProfile.normalizedEmployeeId": { $type: "string" } } } },
   { collection: "memberships", key: { institutionId: 1, "studentProfile.normalizedEnrollmentNumber": 1 }, options: { unique: true, partialFilterExpression: { "studentProfile.normalizedEnrollmentNumber": { $type: "string" } } } },
   { collection: "staffInvites", key: { normalizedEmail: 1, status: 1 } },
   { collection: "staffInvites", key: { tokenHash: 1 }, options: { unique: true } },
   { collection: "staffInvites", key: { institutionId: 1, "studentPlacement.normalizedRollNumber": 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE", "studentPlacement.normalizedRollNumber": { $type: "string" } } } },
+  { collection: "staffInvites", key: { institutionId: 1, "staffPlacement.normalizedEmployeeId": 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE", "staffPlacement.normalizedEmployeeId": { $type: "string" } } } },
   { collection: "staffInvites", key: { institutionId: 1, "studentPlacement.normalizedEnrollmentNumber": 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE", "studentPlacement.normalizedEnrollmentNumber": { $type: "string" } } } },
   { collection: "staffInvites", key: { institutionId: 1, normalizedEmail: 1, status: 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE" } } },
   { collection: "programs", key: { institutionId: 1, normalizedName: 1 }, options: { unique: true } },

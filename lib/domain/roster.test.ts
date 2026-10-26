@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import { parseStudentRoster, studentRosterTemplate } from "./roster";
+import { parseStudentRoster, parseTeacherRoster, studentRosterTemplate, teacherRosterTemplate } from "./roster";
 
 async function workbook(rows: (string | number | null)[][]) {
   const book = new ExcelJS.Workbook();
@@ -47,4 +47,22 @@ describe("student roster", () => {
   it("rejects CSV and other non-Excel files", async () => await expect(parseStudentRoster(Buffer.from("fullName,email,rollNumber\nJane,jane@example.com,1"))).rejects.toThrow(".xlsx"));
 
   it("rejects oversized batches", async () => await expect(parseStudentRoster(await workbook([header, ...Array.from({ length: 101 }, (_, index) => [`R${index}`, `E${index}`, `Student ${index}`, `student${index}@example.com`])]))).rejects.toThrow("100 students"));
+});
+
+describe("teacher roster", () => {
+  const teacherHeader = ["Full name", "Employee ID", "Phone number", "Email", "Designation"];
+
+  it("parses the template and loose headers, keeping identifiers as text", async () => {
+    expect(await parseTeacherRoster(await teacherRosterTemplate())).toEqual([{ fullName: "Asha Verma", employeeId: "EMP0001", phoneNumber: "+91 98765 43210", email: "asha.verma@example.com", designation: "Assistant Professor" }]);
+    const rows = await parseTeacherRoster(await workbook([["Name", "Emp ID", "Mobile", "Email", "Designation"], ["Ravi Kumar", 1042, 9876543210, "RAVI@Example.com", "Professor"]]));
+    expect(rows[0]).toMatchObject({ employeeId: "1042", phoneNumber: "9876543210", email: "ravi@example.com" });
+  });
+
+  it("requires every column and rejects bad phones and repeated employee IDs", async () => {
+    await expect(parseTeacherRoster(await workbook([["Full name", "Employee ID", "Email", "Designation"], ["Ravi", "E1", "ravi@example.com", "Professor"]]))).rejects.toThrow("Phone number column");
+    await expect(parseTeacherRoster(await workbook([teacherHeader, ["Ravi Kumar", "E1", "", "ravi@example.com", "Professor"]]))).rejects.toThrow("Row 2: Phone number is required.");
+    await expect(parseTeacherRoster(await workbook([teacherHeader, ["Ravi Kumar", "E1", "call me", "ravi@example.com", "Professor"]]))).rejects.toThrow("Row 2: Enter a valid phone number.");
+    await expect(parseTeacherRoster(await workbook([teacherHeader, ["Ravi Kumar", "E1", "9876543210", "ravi@example.com", "Professor"], ["Meera Shah", "e1", "9876543211", "meera@example.com", "Professor"]]))).rejects.toThrow("repeats the employee ID");
+    await expect(parseTeacherRoster(await workbook([teacherHeader]))).rejects.toThrow("100 teachers");
+  });
 });

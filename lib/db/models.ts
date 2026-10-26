@@ -27,7 +27,18 @@ export type StaffProfile = {
   fullName: string;
   designation: string;
   employeeId: string | null;
+  // Lowercased employee ID, unique per college; absent on profiles saved before it was indexed.
+  normalizedEmployeeId?: string;
   phoneNumber: string | null;
+};
+
+// Teacher details from the administrator's staff sheet, prefilled at staff onboarding.
+export type StaffPlacement = {
+  fullName: string;
+  designation: string;
+  employeeId: string;
+  normalizedEmployeeId: string;
+  phoneNumber: string;
 };
 
 export type LabGroup = { _id: ObjectId; name: string; code: string };
@@ -91,6 +102,7 @@ export type StaffInviteDocument = {
   tokenHash: string;
   role: UserRole;
   studentPlacement?: StudentPlacement;
+  staffPlacement?: StaffPlacement;
   deliveryVersion?: number;
   status: "ACTIVE" | "ACCEPTED" | "REVOKED";
   createdByUserId?: ObjectId;
