@@ -57,7 +57,7 @@ Set `APP_BASE_URL` in the environment, or pass `--base-url https://collegebox.co
 npm run db:revoke-staff-invite -- --token <token-from-link>
 ```
 
-After the first administrator accepts the link and completes their profile, they can create exact-email teacher or additional-administrator links from `/admin/people` (emailed when email is configured) and resend or revoke unused links there. Administrators can also approve/reject pending students and deactivate/reactivate student or teacher access.
+After the first administrator accepts the link and completes their profile, they can create exact-email teacher or additional-administrator links from `/admin/people` (emailed when email is configured) and resend or revoke unused links there, one at a time or by ticking several (the list shows 10 at a time with **Show more**). Administrators can also approve/reject pending students and deactivate/reactivate student or teacher access.
 
 ## Verification
 
@@ -69,6 +69,6 @@ npm run build
 npm run typecheck
 ```
 
-CI (`.github/workflows/ci.yml`, Node 24) runs `npm ci` and these commands in this order. `npm test` runs 119 tests in 20 files, including 36 integration tests on a disposable MongoDB 8.0 replica set with strict validators and real transactions. Its first run downloads a test binary to a temporary cache; it never uses `MONGODB_URI` or mutates the configured college database. Integration cases cover 300 concurrent check-ins, exports beyond 10,000 rows, lab-group rosters and totals, subject-wise and teacher regularization, same-phone check-ins, refusal of uninvited sign-ins without creating a user, Excel roster import with enrollment numbers, and Excel teacher import with prefilled onboarding, a fixed employee ID and refusal of a duplicate employee ID. Authentication-emulator, accessibility/visual-regression, end-to-end, and load suites are Planned; real-device OAuth/GPS and production-tier performance still need pilot verification.
+CI (`.github/workflows/ci.yml`, Node 24) runs `npm ci` and these commands in this order. `npm test` runs 120 tests in 20 files, including 37 integration tests on a disposable MongoDB 8.0 replica set with strict validators and real transactions. Its first run downloads a test binary to a temporary cache; it never uses `MONGODB_URI` or mutates the configured college database. Integration cases cover 300 concurrent check-ins, exports beyond 10,000 rows, lab-group rosters and totals, subject-wise and teacher regularization, same-phone check-ins, refusal of uninvited sign-ins without creating a user, Excel roster import with enrollment numbers, Excel teacher import with prefilled onboarding, a fixed employee ID and refusal of a duplicate employee ID, and bulk resend and revoke of invitations. Authentication-emulator, accessibility/visual-regression, end-to-end, and load suites are Planned; real-device OAuth/GPS and production-tier performance still need pilot verification.
 
 Product requirements live in [`docs/PRD.md`](docs/PRD.md), architecture in [`docs/TRD.md`](docs/TRD.md), the visual system in [`docs/DESIGN.md`](docs/DESIGN.md), and location-verification options not yet built in [`docs/GEOFENCING.md`](docs/GEOFENCING.md).

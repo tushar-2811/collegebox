@@ -174,3 +174,12 @@ export function teacherInvitationLinksWorkbook(rows: IssuedTeacherInvitationRow[
     { header: "Email", key: "email", width: 32 },
   ], rows);
 }
+
+export type RenewedInvitationRow = IssuedLink & { role: string };
+// New links from a bulk resend made without email.
+export function renewedInvitationLinksWorkbook(rows: RenewedInvitationRow[]) {
+  return invitationLinksWorkbook([
+    { header: "Email", key: "email", width: 32 },
+    { header: "Role", key: "role", width: 16 },
+  ], rows);
+}

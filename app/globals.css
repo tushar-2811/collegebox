@@ -1128,6 +1128,13 @@ textarea {
 .request-card header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .request-reason { margin: 0; border-left: 3px solid var(--color-indigo); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
 .request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 20px 12px; padding: 10px 14px; border: 1px solid var(--color-indigo); border-radius: 12px; background: color-mix(in srgb, var(--color-indigo) 8%, var(--color-surface)); }
+/* The selection bar stays under the top bar while the admin scrolls a long list. */
+.bulk-bar.is-sticky { position: sticky; top: 88px; z-index: 15; box-shadow: 0 6px 18px rgba(22, 32, 51, 0.08); }
+@media (max-width: 1023px) { .bulk-bar.is-sticky { top: 76px; } }
+.list-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px 16px; color: var(--color-ink-muted); font-size: 0.875rem; }
+.data-table .select-col { width: 40px; }
+.data-table .select-col input { width: 18px; height: 18px; accent-color: var(--color-indigo); }
 .request-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 
 /* Student attendance history records: rows share the list's columns so dates, chips and actions align. */

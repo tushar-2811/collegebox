@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { withApiGuard } from "@/lib/security/api-guard";
-import { cancelInviteEmails } from "@/lib/email/outbox";
+import { revokeInviteRecord } from "@/lib/data/invite-actions";
 
 async function revokeInvite(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
@@ -22,20 +22,9 @@ async function revokeInvite(_request: Request, { params }: { params: Promise<{ i
   const invite = await collections(database).staffInvites.findOne({ _id: inviteId, institutionId, status: "ACTIVE" });
   if (!invite) return NextResponse.json({ error: "The active invitation was not found." }, { status: 404 });
 
-  await withTransaction(async (transactionDatabase, session) => {
-    const data = collections(transactionDatabase);
-    await cancelInviteEmails(transactionDatabase, session, institutionId, inviteId);
-    await data.staffInvites.updateOne(
-      { _id: inviteId, institutionId, status: "ACTIVE" },
-      { $set: { status: "REVOKED", updatedAt: now } },
-      { session },
-    );
-    await data.auditEvents.insertOne(
-      { institutionId, actorId, action: "STAFF_INVITE_REVOKED", resourceType: "staffInvite", resourceId: inviteId, createdAt: now },
-      { session },
-    );
-    return true;
-  });
+  const institution = await collections(database).institutions.findOne({ _id: institutionId }, { projection: { name: 1 } });
+  const result = await withTransaction((transactionDatabase, session) => revokeInviteRecord({ database: transactionDatabase, session, institutionId, collegeName: institution?.name ?? "", actorId, now }, invite));
+  if ("error" in result) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ ok: true });
 }
 

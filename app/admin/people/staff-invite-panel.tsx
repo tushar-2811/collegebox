@@ -1,9 +1,10 @@
 "use client";
 
-import { Copy, Link2, LoaderCircle, Mail, RotateCw, UserPlus, X } from "lucide-react";
+import { ChevronDown, Copy, Download, Link2, LoaderCircle, Mail, RotateCw, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { downloadWorkbook } from "./roster-file";
 
 type InviteRow = {
   id: string;
@@ -21,6 +22,11 @@ type InviteRow = {
 const deliveryLabels: Record<string, string> = { QUEUED: "Email sending", PROCESSING: "Email sending", SENT: "Email sent", DELIVERED: "Email delivered", BOUNCED: "Email failed", FAILED: "Email failed", CANCELLED: "Email cancelled" };
 const deliveryLabel = (status?: string) => (status ? deliveryLabels[status] ?? status : "Shared by link");
 
+const PAGE_SIZE = 10;
+// Resend gives an open invitation a new link; for someone who accepted but hasn't finished, it emails a reminder.
+const canResend = (invite: InviteRow, sendEmail: boolean) => Boolean(invite.email) && (invite.status === "ACTIVE" || (invite.status === "ACCEPTED" && !invite.profileComplete && sendEmail));
+const canRevoke = (invite: InviteRow) => invite.status === "ACTIVE";
+
 export function StaffInvitePanel({ invites, emailReady = false }: { invites: InviteRow[]; emailReady?: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState<"create" | string | null>(null);
@@ -29,6 +35,41 @@ export function StaffInvitePanel({ invites, emailReady = false }: { invites: Inv
   const [copied, setCopied] = useState(false);
   const [sendEmail, setSendEmail] = useState(emailReady);
   const [notice, setNotice] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkLinks, setBulkLinks] = useState("");
+  const visible = invites.slice(0, shown);
+  const selectable = (invite: InviteRow) => canResend(invite, sendEmail) || canRevoke(invite);
+  const chosen = invites.filter((invite) => selected.has(invite.id) && selectable(invite));
+  const resendable = chosen.filter((invite) => canResend(invite, sendEmail));
+  const revocable = chosen.filter(canRevoke);
+  const visibleSelectable = visible.filter(selectable);
+  const allVisibleChosen = visibleSelectable.length > 0 && visibleSelectable.every((invite) => selected.has(invite.id));
+
+  function toggle(id: string, on: boolean) {
+    const next = new Set(selected);
+    if (on) next.add(id); else next.delete(id);
+    setSelected(next);
+  }
+
+  async function bulkAction(action: "resend" | "revoke") {
+    const targets = action === "resend" ? resendable : revocable;
+    if (!targets.length) return;
+    if (action === "revoke" && !window.confirm(`Revoke ${targets.length} ${targets.length === 1 ? "invitation" : "invitations"}? Their links will stop working immediately.`)) return;
+    setPending(`bulk-${action}`); setError(null); setNotice(null); setInviteUrl(null); setBulkLinks("");
+    try {
+      const response = await fetch("/api/v1/staff-invites/bulk", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, ids: targets.map((invite) => invite.id), sendEmail }) });
+      const body = (await response.json().catch(() => null)) as { error?: string; done?: number; skipped?: { email: string | null; reason: string }[]; linksWorkbook?: string } | null;
+      if (!response.ok || !body) throw new Error(body?.error ?? "The invitations could not be updated.");
+      const skipped = body.skipped ?? [];
+      const verb = action === "revoke" ? "revoked" : sendEmail ? "resent" : "given new links";
+      setNotice(`${body.done ?? 0} ${body.done === 1 ? "invitation" : "invitations"} ${verb}.${skipped.length ? ` ${skipped.length} skipped: ${skipped.slice(0, 3).map((item) => `${item.email ?? "invitation"} (${item.reason})`).join("; ")}${skipped.length > 3 ? "; …" : ""}` : ""}`);
+      if (body.linksWorkbook) setBulkLinks(body.linksWorkbook);
+      setSelected(new Set());
+      router.refresh();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Connection lost."); }
+    finally { setPending(null); }
+  }
 
   async function createInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -110,9 +151,18 @@ export function StaffInvitePanel({ invites, emailReady = false }: { invites: Inv
       {inviteUrl ? <div className="invite-link-result" role="status"><div><strong>Invitation ready</strong><span>Copy and share this link privately. It cannot be recovered after you leave this page.</span></div><input className="input" value={inviteUrl} aria-label="Generated staff invitation link" readOnly /><Button variant="secondary" onClick={copyInvite}><Copy size={17} /> {copied ? "Copied" : "Copy link"}</Button></div> : null}
       {error ? <div className="info-panel danger" role="alert"><h3>Invitation not ready</h3><p>{error}</p></div> : null}
     </div>
-    {invites.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Invited account</th><th>Role</th><th>Invitation</th><th>Delivery</th><th>Onboarding</th><th>Expires</th><th aria-label="Actions" /></tr></thead><tbody>{invites.map((invite) => {
+    {invites.length ? <>
+      {chosen.length ? <div className="bulk-bar is-sticky" role="region" aria-label="Selected invitations"><strong>{chosen.length} selected</strong><div className="request-actions">
+        <Button variant="secondary" disabled={pending !== null || !resendable.length} onClick={() => void bulkAction("resend")}>{pending === "bulk-resend" ? <LoaderCircle className="spin" size={17} /> : <RotateCw size={17} />} {sendEmail ? "Resend" : "New links"} ({resendable.length})</Button>
+        <Button variant="secondary" disabled={pending !== null || !revocable.length} onClick={() => void bulkAction("revoke")}>{pending === "bulk-revoke" ? <LoaderCircle className="spin" size={17} /> : <X size={17} />} Revoke ({revocable.length})</Button>
+        <Button variant="ghost" disabled={pending !== null} onClick={() => setSelected(new Set())}>Clear</Button>
+      </div></div> : null}
+      {bulkLinks ? <div className="bulk-bar"><span>The previous links no longer work. Share the new ones privately.</span><Button variant="secondary" onClick={() => downloadWorkbook(bulkLinks, "collegebox-new-invitation-links.xlsx")}><Download size={17} /> Download new invitation links</Button></div> : null}
+      <div className="data-table-wrap"><table className="data-table"><thead><tr><th className="select-col"><input type="checkbox" aria-label="Select all shown invitations" checked={allVisibleChosen} disabled={!visibleSelectable.length || pending !== null} onChange={(event) => { const next = new Set(selected); for (const invite of visibleSelectable) { if (event.target.checked) next.add(invite.id); else next.delete(invite.id); } setSelected(next); }} /></th><th>Invited account</th><th>Role</th><th>Invitation</th><th>Delivery</th><th>Onboarding</th><th>Expires</th><th aria-label="Actions" /></tr></thead><tbody>{visible.map((invite) => {
       const status = invite.isExpired ? "EXPIRED" : invite.status;
-      return <tr key={invite.id}><td>{invite.email ?? "Open one-time link"}</td><td>{invite.role === "admin" ? "Administrator" : invite.role === "teacher" ? "Teacher" : "Student"}</td><td><span className={`status-chip ${status === "ACCEPTED" ? "success" : status === "ACTIVE" ? "info" : "neutral"}`}>{status}</span></td><td>{deliveryLabel(invite.deliveryStatus)}</td><td>{invite.status === "ACCEPTED" ? invite.profileComplete ? "Complete" : "Profile pending" : "Not started"}</td><td>{new Date(invite.expiresAt).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}</td><td>{invite.email && (invite.status === "ACTIVE" || (invite.status === "ACCEPTED" && !invite.profileComplete && sendEmail)) ? <Button size="icon" variant="ghost" title={invite.status === "ACCEPTED" ? "Send profile reminder" : "Resend with a new link"} aria-label={`Resend invitation for ${invite.email}`} onClick={() => void resendInvite(invite)} disabled={pending !== null}><RotateCw size={17} /></Button> : null}{invite.status === "ACTIVE" ? <Button size="icon" variant="ghost" aria-label={`Revoke invitation for ${invite.email ?? invite.role}`} title="Revoke invitation" onClick={() => revokeInvite(invite.id)} disabled={pending !== null}>{pending === invite.id ? <LoaderCircle className="spin" size={17} /> : <X size={17} />}</Button> : null}</td></tr>;
-    })}</tbody></table></div> : null}
+      return <tr key={invite.id}><td className="select-col">{selectable(invite) ? <input type="checkbox" aria-label={`Select invitation for ${invite.email ?? invite.role}`} checked={selected.has(invite.id)} disabled={pending !== null} onChange={(event) => toggle(invite.id, event.target.checked)} /> : null}</td><td>{invite.email ?? "Open one-time link"}</td><td>{invite.role === "admin" ? "Administrator" : invite.role === "teacher" ? "Teacher" : "Student"}</td><td><span className={`status-chip ${status === "ACCEPTED" ? "success" : status === "ACTIVE" ? "info" : "neutral"}`}>{status}</span></td><td>{deliveryLabel(invite.deliveryStatus)}</td><td>{invite.status === "ACCEPTED" ? invite.profileComplete ? "Complete" : "Profile pending" : "Not started"}</td><td>{new Date(invite.expiresAt).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}</td><td>{canResend(invite, sendEmail) ? <Button size="icon" variant="ghost" title={invite.status === "ACCEPTED" ? "Send profile reminder" : "Resend with a new link"} aria-label={`Resend invitation for ${invite.email}`} onClick={() => void resendInvite(invite)} disabled={pending !== null}><RotateCw size={17} /></Button> : null}{canRevoke(invite) ? <Button size="icon" variant="ghost" aria-label={`Revoke invitation for ${invite.email ?? invite.role}`} title="Revoke invitation" onClick={() => revokeInvite(invite.id)} disabled={pending !== null}>{pending === invite.id ? <LoaderCircle className="spin" size={17} /> : <X size={17} />}</Button> : null}</td></tr>;
+    })}</tbody></table></div>
+      {invites.length > PAGE_SIZE ? <div className="list-footer"><span>Showing {visible.length} of {invites.length}</span>{shown < invites.length ? <div className="request-actions"><Button variant="secondary" onClick={() => setShown(shown + PAGE_SIZE)}><ChevronDown size={17} /> Show {Math.min(PAGE_SIZE, invites.length - shown)} more</Button><Button variant="ghost" onClick={() => setShown(invites.length)}>Show all</Button></div> : <Button variant="ghost" onClick={() => setShown(PAGE_SIZE)}>Show fewer</Button>}</div> : null}
+    </> : null}
   </section>;
 }

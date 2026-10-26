@@ -28,6 +28,7 @@ import { PATCH as updateMembership } from "@/app/api/v1/staff-memberships/[id]/r
 import { POST as advanceBatch } from "@/app/api/v1/batches/[id]/advance/route";
 import { POST as importRoster } from "@/app/api/v1/student-invites/route";
 import { POST as importTeachers } from "@/app/api/v1/teacher-invites/route";
+import { POST as bulkInvites } from "@/app/api/v1/staff-invites/bulk/route";
 import { POST as completeStaff } from "@/app/api/v1/staff-onboarding/route";
 import { NotInvitedError } from "@/lib/auth/access";
 import { GET as finalizeDue } from "@/app/api/v1/cron/finalize-sessions/route";
@@ -383,6 +384,37 @@ describe("isolated MongoDB workflows", () => {
     state.user = { ...actor(newTeacher, "teacher"), onboardingComplete: false };
     expect((await completeStaff(request("/api/v1/staff-onboarding", "POST", { fullName: "New Teacher", designation: "Professor", employeeId: "emp-9" }))).status).toBe(409);
     expect((await completeStaff(request("/api/v1/staff-onboarding", "POST", { fullName: "New Teacher", designation: "Professor", employeeId: "EMP-10" }))).status).toBe(200);
+  });
+
+  it("resends and revokes many invitations at once, skipping ones that can't take the action", async () => {
+    const data = collections(state.database!);
+    state.user = actor(adminId, "admin");
+    const ids: string[] = [];
+    for (const email of ["one@test.example", "two@test.example", "three@test.example"]) {
+      const response = await issueInvite(request("/api/v1/staff-invites", "POST", { email, role: "teacher", sendEmail: false }));
+      ids.push((await response.json()).invite.id);
+    }
+    await data.staffInvites.updateOne({ _id: new ObjectId(ids[2]) }, { $set: { status: "ACCEPTED" } });
+    const before = await data.staffInvites.findOne({ _id: new ObjectId(ids[0]) });
+
+    const resent = await bulkInvites(request("/api/v1/staff-invites/bulk", "POST", { action: "resend", ids, sendEmail: false }));
+    expect(resent.status).toBe(200);
+    const resentBody = await resent.json();
+    expect(resentBody.done).toBe(2);
+    expect(resentBody.skipped).toEqual([{ id: ids[2], email: "three@test.example", reason: "Profile reminders need email." }]);
+    expect((await data.staffInvites.findOne({ _id: new ObjectId(ids[0]) }))?.tokenHash).not.toBe(before?.tokenHash);
+    const links = new ExcelJS.Workbook();
+    await links.xlsx.load(Buffer.from(resentBody.linksWorkbook, "base64") as unknown as ArrayBuffer);
+    expect(links.worksheets[0].getColumn(1).values.slice(2)).toEqual(expect.arrayContaining(["one@test.example", "two@test.example"]));
+
+    const revoked = await (await bulkInvites(request("/api/v1/staff-invites/bulk", "POST", { action: "revoke", ids: [...ids, new ObjectId().toString()] }))).json();
+    expect(revoked.done).toBe(2);
+    expect(revoked.skipped.map((item: { reason: string }) => item.reason)).toEqual(["The active invitation was not found.", "Invitation not found."]);
+    expect(await data.staffInvites.countDocuments({ _id: { $in: ids.slice(0, 2).map((id) => new ObjectId(id)) }, status: "REVOKED" })).toBe(2);
+    expect(await data.auditEvents.countDocuments({ action: "STAFF_INVITE_REVOKED" })).toBe(2);
+    // Teachers can't use it.
+    state.user = actor(teacherId, "teacher");
+    expect((await bulkInvites(request("/api/v1/staff-invites/bulk", "POST", { action: "revoke", ids }))).status).toBe(403);
   });
 
   it("creates a college, full initial catalog, and no-email first-admin invitation atomically", async () => {

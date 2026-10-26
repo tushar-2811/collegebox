@@ -33,7 +33,7 @@ export default async function AdminPeoplePage() {
       }>([
         { $match: { institutionId } },
         { $sort: { createdAt: -1 } },
-        { $limit: 100 },
+        { $limit: 500 },
         {
           $addFields: {
             isExpired: {
