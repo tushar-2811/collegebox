@@ -9,10 +9,6 @@ export function membershipTransition(status: MembershipStatus, action: string): 
   return null;
 }
 
-export function canSelfEnroll(status: MembershipStatus | null | undefined) {
-  return status == null;
-}
-
 // Teachers may change (regularize) records of their own sessions for the whole current semester:
 // the session's semester must still be the batch's active semester. Administrators may change any record.
 export function canReviewAttendance(role: UserRole, sessionTeacherId: string, userId: string, sessionTermId: string, currentTermId: string | null) {

@@ -26,6 +26,8 @@ const studentProfile = objectSchema(
     gender: { enum: ["male", "female", "non-binary", "self-described", "prefer-not", null] },
     rollNumber: string,
     normalizedRollNumber: string,
+    enrollmentNumber: string,
+    normalizedEnrollmentNumber: string,
     programId: objectId,
     batchId: objectId,
     domainId: objectId,
@@ -78,7 +80,7 @@ delete encryptedLocation.properties._id;
 
 const studentPlacement = objectSchema(
   ["fullName", "rollNumber", "normalizedRollNumber", "programId", "batchId", "termId", "domainId", "classId"],
-  { fullName: string, rollNumber: string, normalizedRollNumber: string, programId: objectId, batchId: objectId, termId: objectId, domainId: objectId, classId: objectId, labGroupId: { bsonType: ["objectId", "null"] } },
+  { fullName: string, rollNumber: string, normalizedRollNumber: string, enrollmentNumber: string, normalizedEnrollmentNumber: string, programId: objectId, batchId: objectId, termId: objectId, domainId: objectId, classId: objectId, labGroupId: { bsonType: ["objectId", "null"] } },
 );
 delete studentPlacement.properties._id;
 
@@ -312,9 +314,11 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "memberships", key: { institutionId: 1, userId: 1 }, options: { unique: true } },
   { collection: "memberships", key: { userId: 1, status: 1, updatedAt: -1 } },
   { collection: "memberships", key: { institutionId: 1, "studentProfile.normalizedRollNumber": 1 }, options: { unique: true, partialFilterExpression: { "studentProfile.normalizedRollNumber": { $type: "string" } } } },
+  { collection: "memberships", key: { institutionId: 1, "studentProfile.normalizedEnrollmentNumber": 1 }, options: { unique: true, partialFilterExpression: { "studentProfile.normalizedEnrollmentNumber": { $type: "string" } } } },
   { collection: "staffInvites", key: { normalizedEmail: 1, status: 1 } },
   { collection: "staffInvites", key: { tokenHash: 1 }, options: { unique: true } },
   { collection: "staffInvites", key: { institutionId: 1, "studentPlacement.normalizedRollNumber": 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE", "studentPlacement.normalizedRollNumber": { $type: "string" } } } },
+  { collection: "staffInvites", key: { institutionId: 1, "studentPlacement.normalizedEnrollmentNumber": 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE", "studentPlacement.normalizedEnrollmentNumber": { $type: "string" } } } },
   { collection: "staffInvites", key: { institutionId: 1, normalizedEmail: 1, status: 1 }, options: { unique: true, partialFilterExpression: { status: "ACTIVE" } } },
   { collection: "programs", key: { institutionId: 1, normalizedName: 1 }, options: { unique: true } },
   { collection: "academicTerms", key: { institutionId: 1, programId: 1, sequenceNumber: 1 }, options: { unique: true } },

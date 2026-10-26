@@ -1,6 +1,6 @@
 # CollegeBox.com Product Requirements Document
 
-> Status (24 October 2026): this document describes the product as built, including subject-wise student regularization requests and teacher regularization of their own sessions all semester (§7.7), a required subject and a required Lecture/Lab type on every attendance session, lab groups (§7.8), one phone per check-in (§7.3), a progress state while signing out (§12), indoor-tolerant location verification (§8.1), and semester-wise student reports and teacher class reports with Excel (xlsx) downloads only — PDF downloads were removed (§9). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, saved room locations (see [Geofencing options](GEOFENCING.md)), an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
+> Status (26 October 2026): this document describes the product as built, including invite-only access for every account with Excel roster import and required student enrollment numbers (§6.2–§6.4, §7.1), subject-wise student regularization requests and teacher regularization of their own sessions all semester (§7.7), a required subject and a required Lecture/Lab type on every attendance session, lab groups (§7.8), one phone per check-in (§7.3), a progress state while signing out (§12), indoor-tolerant location verification (§8.1), and semester-wise student reports and teacher class reports with Excel (xlsx) downloads only — PDF downloads were removed (§9). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, saved room locations (see [Geofencing options](GEOFENCING.md)), an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -10,7 +10,7 @@
 | Market | India-first, multi-college |
 | Business model | Free product for MVP |
 | Related documents | [TRD](./TRD.md) · [Design consistency guide](./DESIGN.md) · [Geofencing options](./GEOFENCING.md) |
-| Last updated | 24 October 2026 |
+| Last updated | 26 October 2026 |
 
 ## 1. Executive summary
 
@@ -58,9 +58,9 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 
 - Google-only authentication.
 - Multi-college account and permission model.
-- College registration applications, platform-operator approval, and college administrator provisioning.
-- Student self-enrolment against a registered catalog, held as pending until a college administrator approves it.
-- Administrator roster import (CSV) that issues exact-email student invitations for a fixed program, batch, domain, and class.
+- Invite-only access: only invited people, existing college members, and platform operators can sign in.
+- Platform-operator college creation and college administrator provisioning (college self-application and student self-enrolment were removed).
+- Administrator roster import (Excel, .xlsx) that issues exact-email student invitations for a fixed program, batch, domain, and class.
 - One-time administrator and exact-email staff invitations with direct catalog-based class attendance.
 - Academic terms, programs, duration-based batches, embedded domains/classes, and subjects, imported as a catalog, plus semester advancement.
 - A required subject, chosen from the program's active subjects, and a required type (Lecture or Lab) on every attendance session.
@@ -72,10 +72,10 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - 30-metre proximity evaluation (with a 50-metre location-accuracy limit) and an unverified fallback.
 - Manual attendance and exception review.
 - Student, teacher, and administrator dashboards.
-- Excel (xlsx) report downloads only (PDF and CSV attendance downloads are not offered; CSV is used only for administrator roster import and invitation-link lists).
+- Excel (xlsx) report downloads only (PDF and CSV are not offered for any download or upload; roster imports and the private invitation-link list an administrator downloads after an import are Excel too).
 - Audited teacher and administrator review changes.
 - Subject-wise student regularization requests for sessions marked absent, decided by the session's teacher, and teacher regularization of their own sessions during the current semester (administrator escalation is Planned — see [Corrections plan](CORRECTIONS_PLAN.md)).
-- Optional transactional email (Resend) for invitations and college-application updates, with a copyable-link fallback.
+- Optional transactional email (Resend) for invitations and decisions on pending college applications, with a copyable-link fallback.
 - Automated 30-day deletion of precise location evidence.
 - A responsive CollegeBox design system shared by all roles and workflows.
 
@@ -97,7 +97,7 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 
 A student can:
 
-- Sign in with Google and complete registered-catalog enrolment.
+- Sign in with Google after a college invites them, and complete their profile by adding date of birth and gender.
 - Check in to an eligible, active attendance session.
 - View only their own attendance history.
 - Request regularization of absences in their current semester, one subject at a time, covering several absent classes in one request (see §7.7).
@@ -134,10 +134,10 @@ A college administrator can:
 
 ### 5.4 CollegeBox administrator
 
-A CollegeBox administrator (a *platform operator*, provisioned with `npm run db:create-platform-operator` after they have signed in once) can:
+A CollegeBox administrator (a *platform operator*, provisioned with `npm run db:create-platform-operator`, which pre-creates the account so the person need not have signed in first) can:
 
-- Approve or reject institution applications at `/platform`, optionally emailing the applicant.
-- Appoint the first college administrator: approval issues an email-bound first-admin invitation, and `/internal/add-new-college` creates a college, its catalog, and a first-admin link directly.
+- Create a college, its catalog, and an email-bound first-admin invitation at `/internal/add-new-college`; this is the only way to add a college.
+- Approve or reject institution applications submitted before self-application was removed, at `/platform`, optionally emailing the applicant; approval issues a first-admin invitation.
 - Suspend an institution or compromised account (Planned; no product UI yet).
 - Access operational metadata required for support and security.
 
@@ -155,56 +155,55 @@ Each program defines its duration in years, complete semester sequence, domain l
 
 ### 6.2 Account and membership rules
 
+- CollegeBox is invite only. A Google account may sign in only with an invitation link, an open invitation for its email, an existing membership in a college (in any status), or platform-operator access. Anyone else is told "You are not invited by any college" and no account is created; the sign-in screen always offers the Google account chooser so they can switch accounts. An older signed-in account with nothing sees a "Not invited yet" page.
 - One Google identity creates one CollegeBox user account.
 - Roles and memberships are institution-specific.
 - A person holds exactly one membership, and therefore one role, in each college. They may belong to several colleges and switch the active college.
 - CollegeBox creates the first administrator through a high-entropy one-time link that may optionally be bound to an exact Google email.
 - College administrators invite later teachers and administrators through one-time links bound to an exact Google email.
-- Students select only institutions that CollegeBox has approved, or join through an administrator's roster invitation.
+- Students join only through an administrator's roster invitation; there is no student self-registration.
 - Deactivated or rejected students cannot re-enrol themselves in the same college.
-- A college roll/enrolment number must be unique within an institution.
+- A college roll number and a university enrollment number must each be unique within an institution (among memberships and among active invitations).
 - Deactivated memberships cannot start sessions, check in, or access new reports.
 
 ### 6.3 Student onboarding information
 
-Students provide:
+An invited student confirms these details, which come from the administrator's roster sheet and invitation and are shown read-only:
 
-- Full name, with the Google profile name prefilled.
-- Google email address, which cannot be edited in CollegeBox.
+- Full name.
+- Email address (the invited Google account).
+- College roll number.
+- University enrollment number.
+- College, course/program, batch, current semester, domain or specialization, and class.
+- Lab group, when the roster assigned one.
+
+The student adds only:
+
 - Date of birth.
 - Gender, with self-description and "Prefer not to say" options.
-- College roll or enrolment number.
-- College.
-- Course/program.
-- Domain or specialization.
-- Batch.
-- Current academic term/semester, displayed from the selected batch and not editable by the student.
-- Class.
 
-Gender is optional. All other listed fields are required for the MVP. The onboarding screen must explain why profile and location data are collected.
-
-College and academic fields are catalog selections, not free text. A single searchable **Registered college** combobox displays only CollegeBox-approved institutions; there is no second college selector. The student then selects a program offered by that institution, a domain under that program, an active duration-valid batch, and a class under that domain. The selected batch determines the active semester automatically. Changing a parent selection clears every dependent selection. Student onboarding never creates or edits institution or academic catalog records.
+Gender is optional; date of birth is required. If a prefilled detail is wrong, the screen tells the student to ask the college administrator to correct it. Student onboarding never creates or edits institution or academic catalog records. The earlier self-onboarding form, with its searchable **Registered college** picker, was removed.
 
 ### 6.4 Student enrolment state
 
-- **Draft:** The student has not submitted all required information.
-- **Pending:** A valid self-onboarding submission waits for a college administrator in `/admin/people`.
+- **Draft:** The student accepted a roster invitation but has not yet added date of birth.
+- **Pending:** A self-onboarding submission made before self-registration was removed waits for a college administrator in `/admin/people`; no new pending submissions are created.
 - **Approved:** An administrator approved the submission, or the student accepted a roster invitation and added date of birth and gender. Only approved students can participate in exact-class sessions.
 - **Rejected:** An administrator rejected the submission.
 - **Deactivated:** Historical records remain subject to the college's retention policy, but new participation is blocked.
 
-Roster invitations come from an administrator CSV import (up to 100 students, 25 KB) for an exact program, batch, domain, and class. An optional fourth column, `labGroup`, gives the student's lab group code; an unknown code blocks the import. A dry run flags each row (ready, roll-number conflict, access conflict, already registered, placement conflict, already invited, invitation conflict, lab group conflict) before invitations are issued by email or as copyable links. Approval does not weaken server-side catalog validation, roll-number uniqueness, exact-class checks, or tenant isolation.
+Roster invitations come from an administrator Excel (.xlsx) import (up to 100 students, 200 KB) for an exact program, batch, domain, and class. The downloadable template has the columns **Roll number**, **Enrollment number**, **Full name**, **Email**, and an optional **Lab group** (the group code), formatted as text so leading zeros survive. Columns may be in any order, and headers are matched ignoring case, spaces, and punctuation, with common aliases such as "Roll No.", "Enrolment No", "Name", and "Group"; blank rows are skipped, and a repeated email, roll number, or enrollment number within the file rejects it. An unknown lab group code blocks the import. A dry run flags each row (ready, roll-number conflict, enrollment-number conflict, access conflict, already registered, placement conflict, already invited, invitation conflict, lab group conflict) before invitations are issued by email or as copyable links; after issuing, the administrator can download the private links as an Excel file (Roll number, Enrollment number, Full name, Email, Invitation link, Expires). Approval does not weaken server-side catalog validation, roll- and enrollment-number uniqueness, exact-class checks, or tenant isolation.
 
 ## 7. Core product flows
 
 ### 7.1 Institution setup
 
-1. A representative signs in with Google and submits an institution application at `/college/register` (college name, website, contact name and phone, address). CollegeBox records a pending, inactive institution.
-2. A platform operator verifies the institution outside the product or through supporting information and reviews it at `/platform`.
-3. Approval activates the institution and issues an email-bound one-time link for its first administrator (emailed when email is configured, otherwise copied). Operators can instead create a college directly at `/internal/add-new-college`.
+1. A platform operator verifies the institution outside the product.
+2. The operator creates the college at `/internal/add-new-college`, which issues an email-bound one-time link for its first administrator (emailed when email is configured, otherwise copied). Colleges can no longer apply themselves: `/college/register` only explains that CollegeBox is invite only, and `/platform` still reviews applications submitted earlier.
+3. The first administrator accepts the link and completes their profile.
 4. The administrator configures programs with duration, embedded domains/classes, semesters, batches, and subjects.
 5. The administrator invites teachers; approved teachers use the active catalog directly.
-6. Students can now select the institution during onboarding.
+6. The administrator imports student rosters, which invite each student to their exact class.
 
 The institution provides its academic catalog as a nested setup payload containing programs, imported by an administrator at `/admin/setup`, by an operator, or with the `db:import-catalog` CLI. Each program contains its duration, semester sequence, domains with classes, and batches with a start year and active semester number. CollegeBox derives each batch end year from program duration. Programs embed bounded domain/class catalogs with stable IDs; semesters and batches remain separate collections so attendance and historical records remain referentially safe.
 
@@ -302,7 +301,7 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 
 1. An administrator opens **Academics → Lab groups** (`/admin/academics/lab-groups`) and chooses a class of an active batch in its current semester.
 2. The administrator adds, renames, or removes groups (up to 12 per class, each with a name and a short code such as G1). A group that any enrolment or session uses cannot be removed.
-3. The administrator assigns each student to a group, or uses **Auto-split into N groups**, which divides students evenly by roll number (60 students → 20/20/20; 61 → 21/20/20). Groups can also come from the roster CSV `labGroup` column or the catalog import.
+3. The administrator assigns each student to a group, or uses **Auto-split into N groups**, which divides students evenly by roll number (60 students → 20/20/20; 61 → 21/20/20). Groups can also come from the roster sheet's **Lab group** column or the catalog import.
 4. A student's lab group is stored per semester and is carried into the next semester when the batch advances.
 5. A teacher starting a lab chooses one group or **Whole class**. A group lab's roster contains only that group's students.
 
@@ -368,14 +367,14 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 - **Reports** (`/teacher/reports`) with two tabs:
   - **My class register** — choose one class, subject, and type (and lab group, for labs) the teacher taught (from their own closed sessions), optionally a date range, preview each student's present, total, and percentage, and download. The Excel file is a date-by-date register (P present, A absent, R awaiting review and counted absent, – not on the roster for that session) followed by Present, Total classes, and Attendance % (**Excel register**); printed copies are made from Excel.
   - **Class semester report** — choose any class and semester in the college that has closed sessions. It covers every subject of that class for the semester, including sessions taught by other teachers, so class teachers and mentors can see the whole picture. It has one column per subject and type ("Name (CODE) · Lecture" or "· Lab"). The Excel file shows each student's present/total per subject and type plus overall totals and percentage, with each subject's code, number of classes, and teacher(s) in the report details (**Excel report**); lab columns show the labs held per group (for example "held: G1 8 · G2 8 · G3 7"), and the report notes that each student's lab total counts only their group's labs. Every download is recorded in the audit log; the on-screen preview is not.
-- Excel (xlsx) downloads only; PDF and CSV attendance downloads are not offered.
+- Excel (xlsx) downloads only; PDF and CSV are not offered for any download.
 
 ### 9.3 College administrator dashboard
 
 - Institution and academic configuration.
 - Teacher invitations, roles, and academic-catalog configuration.
 - Attendance summaries by term, program, batch, domain, class, subject, teacher, and student.
-- Pending student approvals, roster import (with an optional lab group column), lab groups (**Academics → Lab groups**), and semester advancement.
+- Pending student approvals, Excel roster import (with roll and enrollment numbers and an optional lab group column), lab groups (**Academics → Lab groups**), and semester advancement.
 - Unresolved exception counts; regularization request counts and an administrator request queue are Planned.
 - Audit-log access (Planned).
 - Filter-based reports (`/reports`) with institution-level Excel downloads; administrators may also download the class semester report.
@@ -395,11 +394,11 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 The MVP communicates workflow state inside the web application for:
 
 - Teacher, administrator, and student invitations through a one-time link created by a college administrator or platform operator.
-- Student enrolment approval and rejection.
+- Student enrolment approval and rejection (for submissions already pending).
 - Regularization request submission and teacher decision (in-app only; email notifications are Planned).
 - Institution or membership suspension.
 
-When email is configured, CollegeBox also sends transactional email through Resend for staff, administrator, and student invitations (including resends) and for college application received, approved, and rejected updates. If email is not configured or a message cannot be sent, every flow falls back to a copyable one-time link. CollegeBox does not send SMS, push notifications, or attendance-session alerts.
+When email is configured, CollegeBox also sends transactional email through Resend for staff, administrator, and student invitations (including resends) and for approved and rejected updates on college applications already pending. If email is not configured or a message cannot be sent, every flow falls back to a copyable one-time link. CollegeBox does not send SMS, push notifications, or attendance-session alerts.
 
 ## 11. Privacy, security, and trust requirements
 
@@ -458,8 +457,8 @@ The MVP is ready for launch when all of the following are demonstrated:
 
 ## 14. Assumptions and launch dependencies
 
-- CollegeBox platform operators approve institutions; approved college administrators manage their own academic structure and users.
-- Students self-enrol and wait for college-administrator approval, or are invited from an administrator roster import; staff join only through invitations.
+- CollegeBox platform operators create institutions; approved college administrators manage their own academic structure and users.
+- CollegeBox is invite only: students are invited from an administrator roster import and staff join only through invitations.
 - Attendance is tracked by program, batch, class, subject, session type (Lecture or Lab), and academic term.
 - The proximity threshold is fixed at 30 metres and the location-accuracy limit at 50 metres for the MVP, because indoor phone and laptop readings are commonly accurate to only 20–50 metres.
 - The attendance window is configurable from one to 15 minutes and defaults to five minutes.

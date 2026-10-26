@@ -5,7 +5,7 @@
 | Database | MongoDB Atlas |
 | Tenancy model | Shared database, shared collections |
 | Tenant key | `institutionId` |
-| Active collections | 18 (50 managed indexes) |
+| Active collections | 18 (52 managed indexes) |
 | Runtime validation | Zod at the API boundary and MongoDB `$jsonSchema` at persistence |
 | Referential model | `ObjectId` references with application-level parent validation |
 | Sensitive location retention | Encrypted and automatically deleted after 30 days |
@@ -31,7 +31,7 @@ Tenant isolation is enforced in three layers:
 2. The active `institutionId` comes from that membership, never from a client-provided authorization claim.
 3. Every college-owned read and write includes the resolved `institutionId` and uses compound tenant-first indexes.
 
-`users`, `institutions` and `platformOperators` are global collections. `institutionApplications` references the institution it created and is read only by platform operators and the applicant. The operational `rateLimitBuckets` collection is shared and stores hashed caller/window keys, hit counts and TTL expiry rather than academic tenant data. `emailOutbox` rows carry the `institutionId` of the invitation or application they belong to. All remaining collections are tenant-owned.
+`users`, `institutions` and `platformOperators` are global collections. `institutionApplications` references the institution it created and is read only by platform operators; new applications are no longer accepted, and the collection keeps earlier ones (pending ones can still be reviewed). The operational `rateLimitBuckets` collection is shared and stores hashed caller/window keys, hit counts and TTL expiry rather than academic tenant data. `emailOutbox` rows carry the `institutionId` of the invitation or application they belong to. All remaining collections are tenant-owned.
 
 ## 2. Lean model
 
@@ -72,11 +72,11 @@ The previous standalone `sections` collection has also been removed. A program e
 
 Global identity fields no longer duplicate `role` or `onboardingComplete`. Those values are derived from the active approved membership:
 
-- No approved membership: new student requiring onboarding.
+- No membership: refused at sign-in unless invited (CollegeBox is invite only); an older account with nothing sees a "Not invited yet" page.
 - Approved student membership with `studentProfile`: onboarded student.
 - Approved teacher or admin membership with `staffProfile`: onboarded staff member.
 
-Historical semester participation remains separate in `studentEnrollments`; it must not be embedded in the current profile because it grows over time. A student's lab group is stored per semester as `studentEnrollments.labGroupId`, mirrored for the current semester in `memberships.studentProfile.labGroupId`, and carried into the new enrollment when the batch advances. Roster invitations may carry it in `staffInvites.studentPlacement.labGroupId`.
+Historical semester participation remains separate in `studentEnrollments`; it must not be embedded in the current profile because it grows over time. A student's lab group is stored per semester as `studentEnrollments.labGroupId`, mirrored for the current semester in `memberships.studentProfile.labGroupId`, and carried into the new enrollment when the batch advances. Roster invitations may carry it in `staffInvites.studentPlacement.labGroupId`. Roster students also have a university enrollment number (`enrollmentNumber` plus lower-cased `normalizedEnrollmentNumber`) in `staffInvites.studentPlacement`, copied to `memberships.studentProfile` when the student completes the profile; the fields are optional in the validators so profiles and invites created before rosters asked for them stay valid, while the roster import requires them.
 
 ## 3. Active collections
 
@@ -86,10 +86,10 @@ Historical semester participation remains separate in `studentEnrollments`; it m
 | --- | --- | --- |
 | `users` | Global Firebase-linked identity | Firebase UID; normalized email |
 | `institutions` | Registered college tenant | Slug |
-| `memberships` | User role and status inside one college; embeds bounded student or staff profile | Institution + user; institution + student roll number |
-| `staffInvites` | Hashed one-time provisioning links for first admins, teachers, additional admins, and roster-imported students (role `student` with a `studentPlacement`, optionally including `labGroupId`) | Unique token hash; one active invite per institution and email; one active student invite per institution and roll number |
-| `institutionApplications` | College registration request submitted from `/college/register` and reviewed by a platform operator | One `PENDING` application per applicant; one application per institution |
-| `platformOperators` | CollegeBox staff allowed to review applications and create colleges; provisioned with `npm run db:create-platform-operator` | User |
+| `memberships` | User role and status inside one college; embeds bounded student or staff profile | Institution + user; institution + student roll number; institution + student enrollment number (partial, when present) |
+| `staffInvites` | Hashed one-time provisioning links for first admins, teachers, additional admins, and roster-imported students (role `student` with a `studentPlacement` including roll and enrollment numbers, optionally `labGroupId`) | Unique token hash; one active invite per institution and email; one active student invite per institution and roll number, and per institution and enrollment number |
+| `institutionApplications` | College registration requests submitted before self-application was removed; pending ones are still reviewed by a platform operator. New colleges are created at `/internal/add-new-college` | One `PENDING` application per applicant; one application per institution |
+| `platformOperators` | CollegeBox staff allowed to review applications and create colleges; provisioned with `npm run db:create-platform-operator`, which pre-creates the user (placeholder `firebaseUid` `pending:<email>`, replaced on first sign-in) if needed | User |
 
 ### Academic catalog
 
@@ -135,18 +135,18 @@ flowchart LR
     B2 -->|activeTermId| T1
 ```
 
-During onboarding, the student uses one searchable registered-college control, then selects a program, domain, batch, and class. The class must be embedded under the selected program domain. The batch end year is derived from the program duration, and the server obtains the semester from the selected batch. The selected IDs are stored in the membership's current student profile and in the historical `studentEnrollments` row. The student semester report lists semesters from these `studentEnrollments` rows (current and previous, newest first). Students invited through an admin roster import do not choose catalog fields: the program, batch, domain, class, and roll number come from the invitation's `studentPlacement`.
+Students join only through an admin roster import and do not choose catalog fields: the program, batch, domain, class, optional lab group, roll number, and enrollment number come from the invitation's `studentPlacement`. The class must be embedded under the program domain, the batch end year is derived from the program duration, and the server obtains the semester from the batch. These IDs are stored in the membership's current student profile and in the historical `studentEnrollments` row. The student semester report lists semesters from these `studentEnrollments` rows (current and previous, newest first). Student self-onboarding, with its registered-college picker, was removed.
 
 ## 5. Write consistency
 
-New self-onboarded student memberships/enrollments start as `PENDING`; a college administrator verifies and approves them together. Students invited through an admin roster import are created `APPROVED` when they accept the invitation and complete date of birth and gender. Semester advancement updates the batch and current profiles and inserts new-term enrollments without changing old participation. New attendance records snapshot names/roll numbers; legacy records fall back to current membership labels. Sessions support nullable teacher evidence for justified manual mode, unique retry keys, and unique open-slot keys. Expiry and explicit closure share an idempotent transaction; check-ins lock the open session before accepting the result. Operations sharing one MongoDB transaction session execute sequentially.
+Student memberships/enrollments self-onboarded before self-registration was removed may still be `PENDING`; a college administrator verifies and approves or rejects them together. Students invited through an admin roster import are created `APPROVED` when they accept the invitation and complete date of birth and gender. Semester advancement updates the batch and current profiles and inserts new-term enrollments without changing old participation. New attendance records snapshot names/roll numbers; legacy records fall back to current membership labels. Sessions support nullable teacher evidence for justified manual mode, unique retry keys, and unique open-slot keys. Expiry and explicit closure share an idempotent transaction; check-ins lock the open session before accepting the result. Operations sharing one MongoDB transaction session execute sequentially.
 
 The workflows that create or change several documents use MongoDB transactions:
 
 - Staff invitation acceptance: user context, invite, and membership.
 - Staff profile completion: membership profile, global display name, and audit event.
-- Student onboarding: membership profile, semester enrollment, active institution, and audit event.
-- Institution application: pending institution, application, and audit event; approval activates the institution and issues a first-admin invite.
+- Invited student profile completion: membership profile (copied from the invite's placement, with roll and enrollment numbers), semester enrollment, active institution, and audit event.
+- Institution application review (applications already pending): approval activates the institution and issues a first-admin invite; rejection records the reason.
 - Semester advancement: batch active term, current student profiles, new-term enrollments, and audit event.
 - Attendance start: teacher evidence, session (with subject, type, and lab group snapshot), roster snapshot (only the chosen lab group's enrollments for a group lab), and audit event.
 - Student check-in: same-device lookup in the session, conditional attendance update (with `deviceHash`), location evidence, and audit event. Claiming the open session first serializes check-ins, so the same-device check cannot race.
@@ -177,7 +177,7 @@ Validators cannot enforce that an `ObjectId` points to a document in the same co
 
 ## 7. Schema operations
 
-For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 50 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the five regularization-request indexes (including `(institutionId, groupId)`), the `(institutionId, termId, batchId, classId, labGroupId)` enrollment index, the partial `(institutionId, sessionId, deviceHash)` attendance-record index, the `(institutionId, subjectId, openedAt desc)` session index, and the rate-limit unique-key and TTL indexes; the optional `attendanceSessions` subject snapshot fields, the optional `attendanceRecords.regularizedAt`, `regularizedBy`, and `deviceHash` fields, the optional `attendanceSessions.sessionType`, `labGroupId`, and `labGroupName` fields, the optional `regularizationRequests.groupId`, `subjectId`, and `sessionType` fields, the optional lab-group fields (`programs` `classes[].labGroups`, `studentEnrollments.labGroupId`, `memberships.studentProfile.labGroupId`, `staffInvites.studentPlacement.labGroupId`), new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment. The semester-wise student, class register, and class semester reports read existing collections and indexes; they add no collections, indexes, or validator changes.
+For this release, apply `npm run db:schema` before deploying the application to staging/production. The schema command manages 18 collections and 52 indexes, including the `emailOutbox`, `institutionApplications`, `platformOperators`, and `regularizationRequests` collections, the five regularization-request indexes (including `(institutionId, groupId)`), the `(institutionId, termId, batchId, classId, labGroupId)` enrollment index, the partial `(institutionId, sessionId, deviceHash)` attendance-record index, the `(institutionId, subjectId, openedAt desc)` session index, the partial unique `(institutionId, studentProfile.normalizedEnrollmentNumber)` membership and `(institutionId, studentPlacement.normalizedEnrollmentNumber)` active-invite indexes, and the rate-limit unique-key and TTL indexes; the optional `attendanceSessions` subject snapshot fields, the optional `attendanceRecords.regularizedAt`, `regularizedBy`, and `deviceHash` fields, the optional `attendanceSessions.sessionType`, `labGroupId`, and `labGroupName` fields, the optional `regularizationRequests.groupId`, `subjectId`, and `sessionType` fields, the optional lab-group fields (`programs` `classes[].labGroups`, `studentEnrollments.labGroupId`, `memberships.studentProfile.labGroupId`, `staffInvites.studentPlacement.labGroupId`), the optional enrollment-number fields (`memberships.studentProfile` and `staffInvites.studentPlacement` `enrollmentNumber`/`normalizedEnrollmentNumber`), new session fields and uniqueness indexes and roster identity fields require updated validators. See [Deployment](DEPLOYMENT.md) for legacy active-session reconciliation and scheduling. Do not run schema changes against an unidentified environment. The semester-wise student, class register, and class semester reports read existing collections and indexes; they add no collections, indexes, or validator changes.
 
 Run in this order when upgrading an existing environment:
 

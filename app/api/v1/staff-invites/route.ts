@@ -13,7 +13,7 @@ const createInviteSchema = z.object({
   email: z.email().trim().toLowerCase(),
   role: z.enum(["student", "teacher", "admin"]),
   sendEmail: z.boolean().default(true),
-  studentPlacement: z.object({ fullName: z.string().trim().min(2).max(100), rollNumber: z.string().trim().min(2).max(40), programId: z.string().refine(ObjectId.isValid), batchId: z.string().refine(ObjectId.isValid), domainId: z.string().refine(ObjectId.isValid), classId: z.string().refine(ObjectId.isValid) }).optional(),
+  studentPlacement: z.object({ fullName: z.string().trim().min(2).max(100), rollNumber: z.string().trim().min(1).max(40), enrollmentNumber: z.string().trim().min(2).max(40), programId: z.string().refine(ObjectId.isValid), batchId: z.string().refine(ObjectId.isValid), domainId: z.string().refine(ObjectId.isValid), classId: z.string().refine(ObjectId.isValid) }).optional(),
 });
 
 async function createInvite(request: Request) {
@@ -39,7 +39,7 @@ async function createInvite(request: Request) {
     if (!requested) return NextResponse.json({ error: "A verified student academic placement is required." }, { status: 400 });
     const batch = await data.batches.findOne({ _id: new ObjectId(requested.batchId), institutionId, programId: new ObjectId(requested.programId), status: "ACTIVE" });
     if (!batch) return NextResponse.json({ error: "Choose an active batch." }, { status: 400 });
-    placement = { fullName: requested.fullName, rollNumber: requested.rollNumber, normalizedRollNumber: requested.rollNumber.toLowerCase(), programId: new ObjectId(requested.programId), batchId: batch._id, termId: batch.activeTermId, domainId: new ObjectId(requested.domainId), classId: new ObjectId(requested.classId) };
+    placement = { fullName: requested.fullName, rollNumber: requested.rollNumber, normalizedRollNumber: requested.rollNumber.toLowerCase(), enrollmentNumber: requested.enrollmentNumber, normalizedEnrollmentNumber: requested.enrollmentNumber.toLowerCase(), programId: new ObjectId(requested.programId), batchId: batch._id, termId: batch.activeTermId, domainId: new ObjectId(requested.domainId), classId: new ObjectId(requested.classId) };
     try { await validateStudentPlacement(database, institutionId, placement); }
     catch (error) { if (error instanceof StaffInviteError) return NextResponse.json({ error: error.message }, { status: error.status }); throw error; }
     const owner = await data.memberships.findOne({ institutionId, "studentProfile.normalizedRollNumber": placement.normalizedRollNumber });

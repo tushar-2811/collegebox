@@ -26,7 +26,8 @@ import { POST as startSession } from "@/app/api/v1/sessions/route";
 import { POST as checkIn } from "@/app/api/v1/check-ins/route";
 import { PATCH as updateMembership } from "@/app/api/v1/staff-memberships/[id]/route";
 import { POST as advanceBatch } from "@/app/api/v1/batches/[id]/advance/route";
-import { POST as submitOnboarding } from "@/app/api/v1/onboarding/route";
+import { POST as importRoster } from "@/app/api/v1/student-invites/route";
+import { NotInvitedError } from "@/lib/auth/access";
 import { GET as finalizeDue } from "@/app/api/v1/cron/finalize-sessions/route";
 import { upsertUserFromFirebase } from "@/lib/auth/session";
 import type { DecodedIdToken } from "firebase-admin/auth";
@@ -229,7 +230,6 @@ describe("isolated MongoDB workflows", () => {
     await data.memberships.updateOne({ institutionId, userId: studentId }, { $set: { status: "DEACTIVATED" } });
     state.user = await upsertUserFromFirebase(token);
     expect(state.user.membershipStatus).toBe("DEACTIVATED");
-    expect((await submitOnboarding(request("/api/v1/onboarding", "POST", {}))).status).toBe(403);
     expect((await data.memberships.findOne({ institutionId, userId: studentId }))?.status).toBe("DEACTIVATED");
   });
 
@@ -265,7 +265,7 @@ describe("isolated MongoDB workflows", () => {
     state.user = actor(adminId, "admin");
     const invitedId = new ObjectId();
     const email = `${invitedId}@test.example`;
-    const response = await issueInvite(request("/api/v1/staff-invites", "POST", { email, role: "student", sendEmail: false, studentPlacement: { fullName: "Verified Roster Student", rollNumber: "NEW-001", programId: programId.toString(), batchId: batchId.toString(), domainId: domainId.toString(), classId: classId.toString() } }));
+    const response = await issueInvite(request("/api/v1/staff-invites", "POST", { email, role: "student", sendEmail: false, studentPlacement: { fullName: "Verified Roster Student", rollNumber: "NEW-001", enrollmentNumber: "EN-001", programId: programId.toString(), batchId: batchId.toString(), domainId: domainId.toString(), classId: classId.toString() } }));
     expect(response.status).toBe(201);
     const invitation = await response.json();
     const token = new URL(invitation.inviteUrl).pathname.split("/").pop()!;
@@ -275,8 +275,60 @@ describe("isolated MongoDB workflows", () => {
     expect((await completeStudent(request("/api/v1/student-onboarding", "POST", { dateOfBirth: "2000-01-01", classId: new ObjectId().toString() }))).status).toBe(400);
     expect((await completeStudent(request("/api/v1/student-onboarding", "POST", { dateOfBirth: "2000-01-01", gender: "prefer-not" }))).status).toBe(200);
     const member = await collections(state.database!).memberships.findOne({ institutionId, userId: new ObjectId(state.user.id) });
-    expect(member?.studentProfile).toMatchObject({ fullName: "Verified Roster Student", rollNumber: "NEW-001", classId, termId });
+    expect(member?.studentProfile).toMatchObject({ fullName: "Verified Roster Student", rollNumber: "NEW-001", enrollmentNumber: "EN-001", normalizedEnrollmentNumber: "en-001", classId, termId });
     expect((await collections(state.database!).studentEnrollments.findOne({ institutionId, userId: new ObjectId(state.user.id) }))?.status).toBe("APPROVED");
+  });
+
+  it("refuses sign-in for a Google account no college invited, without creating a user", async () => {
+    const data = collections(state.database!);
+    const strangerId = new ObjectId();
+    const email = `${strangerId}@stranger.example`;
+    const token = { uid: strangerId.toString(), email, email_verified: true, auth_time: Math.floor(Date.now() / 1000) } as DecodedIdToken;
+    await expect(upsertUserFromFirebase(token)).rejects.toBeInstanceOf(NotInvitedError);
+    expect(await data.users.countDocuments({ normalizedEmail: email })).toBe(0);
+    // An open invitation lets the same account in, even before it is accepted.
+    state.user = actor(adminId, "admin");
+    expect((await issueInvite(request("/api/v1/staff-invites", "POST", { email, role: "student", sendEmail: false, studentPlacement: { fullName: "Invited Later", rollNumber: "NEW-009", enrollmentNumber: "EN-009", programId: programId.toString(), batchId: batchId.toString(), domainId: domainId.toString(), classId: classId.toString() } }))).status).toBe(201);
+    expect((await upsertUserFromFirebase(token)).email).toBe(email);
+    // A pre-provisioned operator account signs in by email and takes over the placeholder uid.
+    const operatorEmail = "operator@collegebox.example";
+    const now = new Date();
+    const { insertedId } = await data.users.insertOne({ firebaseUid: `pending:${operatorEmail}`, email: operatorEmail, normalizedEmail: operatorEmail, displayName: "operator", avatarUrl: null, activeInstitutionId: null, status: "ACTIVE", lastLoginAt: now, createdAt: now, updatedAt: now });
+    await data.platformOperators.insertOne({ userId: insertedId, status: "ACTIVE", createdAt: now, updatedAt: now });
+    const operator = await upsertUserFromFirebase({ ...token, uid: "google-operator-uid", email: operatorEmail });
+    expect(operator.isPlatformOperator).toBe(true);
+    expect((await data.users.findOne({ _id: insertedId }))?.firebaseUid).toBe("google-operator-uid");
+  });
+
+  it("imports an Excel roster with enrollment numbers and lab groups, flagging taken enrollment numbers", async () => {
+    const data = collections(state.database!);
+    await data.programs.updateOne({ _id: programId, "domains._id": domainId }, { $set: { "domains.$.classes.$[class].labGroups": [{ _id: new ObjectId(), name: "Group 1", code: "G1" }] } }, { arrayFilters: [{ "class._id": classId }] });
+    await data.memberships.updateOne({ institutionId, userId: studentId }, { $set: { "studentProfile.enrollmentNumber": "EN-TAKEN", "studentProfile.normalizedEnrollmentNumber": "en-taken" } });
+    async function roster(rows: string[][]) {
+      const book = new ExcelJS.Workbook();
+      const sheet = book.addWorksheet("Students");
+      sheet.addRow(["Roll number", "Enrollment number", "Full name", "Email", "Lab group"]);
+      for (const row of rows) sheet.addRow(row);
+      return Buffer.from(await book.xlsx.writeBuffer()).toString("base64");
+    }
+    const placement = { programId: programId.toString(), batchId: batchId.toString(), domainId: domainId.toString(), classId: classId.toString() };
+    state.user = actor(adminId, "admin");
+    const conflicted = await (await importRoster(request("/api/v1/student-invites", "POST", { ...placement, fileBase64: await roster([["X-1", "en-taken", "Taken Number", "taken@test.example", ""]]) }))).json();
+    expect(conflicted.rows[0].status).toBe("ENROLLMENT_CONFLICT");
+    const fileBase64 = await roster([["X-2", "2024CSE0002", "Asha Verma", "Asha@Test.example", "g1"]]);
+    const preview = await (await importRoster(request("/api/v1/student-invites", "POST", { ...placement, fileBase64 }))).json();
+    expect(preview).toMatchObject({ ready: 1, rows: [{ rollNumber: "X-2", enrollmentNumber: "2024CSE0002", email: "asha@test.example", labGroup: "G1", status: "READY" }] });
+    const imported = await importRoster(request("/api/v1/student-invites", "POST", { ...placement, fileBase64, dryRun: false, rosterConfirmed: true, sendEmail: false }));
+    expect(imported.status).toBe(200);
+    const links = new ExcelJS.Workbook();
+    await links.xlsx.load(Buffer.from((await imported.json()).linksWorkbook, "base64") as unknown as ArrayBuffer);
+    const linkRow = links.worksheets[0].getRow(2);
+    expect([linkRow.getCell(1).text, linkRow.getCell(2).text, linkRow.getCell(4).text]).toEqual(["X-2", "2024CSE0002", "asha@test.example"]);
+    expect(linkRow.getCell(5).text).toMatch(/\/invite\/[A-Za-z0-9_-]+$/);
+    const invite = await data.staffInvites.findOne({ institutionId, normalizedEmail: "asha@test.example", status: "ACTIVE" });
+    expect(invite?.studentPlacement).toMatchObject({ fullName: "Asha Verma", rollNumber: "X-2", enrollmentNumber: "2024CSE0002", normalizedEnrollmentNumber: "2024cse0002" });
+    expect(invite?.studentPlacement?.labGroupId).toBeInstanceOf(ObjectId);
+    expect((await importRoster(request("/api/v1/student-invites", "POST", { ...placement, fileBase64: Buffer.from("fullName,email,rollNumber").toString("base64") }))).status).toBe(400);
   });
 
   it("creates a college, full initial catalog, and no-email first-admin invitation atomically", async () => {

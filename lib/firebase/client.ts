@@ -38,20 +38,31 @@ export function pendingGoogleRedirect() {
   return redirectResult;
 }
 
+function googleProvider() {
+  const provider = new GoogleAuthProvider();
+  // Always offer the account chooser, so someone refused with one account can switch to their college account.
+  provider.setCustomParameters({ prompt: "select_account" });
+  return provider;
+}
+
 export async function startGoogleSignIn() {
-  try { return await signInWithPopup(getFirebaseAuth(), new GoogleAuthProvider()); }
+  try { return await signInWithPopup(getFirebaseAuth(), googleProvider()); }
   catch (error) {
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
     if (code !== "auth/popup-blocked" && code !== "auth/operation-not-supported-in-this-environment") throw error;
-    await signInWithRedirect(getFirebaseAuth(), new GoogleAuthProvider());
+    await signInWithRedirect(getFirebaseAuth(), googleProvider());
     return null;
   }
 }
 
 export async function establishGoogleSession(result: UserCredential, inviteToken?: string) {
   const response = await fetch("/api/v1/auth/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken: await result.user.getIdToken(), ...(inviteToken ? { inviteToken } : {}) }) });
-  const body = await response.json() as { error?: string; redirectTo?: string };
-  if (!response.ok) throw new Error(body.error ?? "Google sign-in could not be completed.");
+  const body = await response.json() as { error?: string; code?: string; redirectTo?: string };
+  if (!response.ok) {
+    // Forget the Google identity so the next attempt can pick a different account.
+    await clearFirebaseIdentity();
+    throw Object.assign(new Error(body.error ?? "Google sign-in could not be completed."), { serverCode: body.code });
+  }
   await clearFirebaseIdentity();
   return body.redirectTo ?? "/onboarding";
 }
