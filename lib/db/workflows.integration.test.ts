@@ -29,6 +29,7 @@ import { POST as advanceBatch } from "@/app/api/v1/batches/[id]/advance/route";
 import { POST as importRoster } from "@/app/api/v1/student-invites/route";
 import { POST as importTeachers } from "@/app/api/v1/teacher-invites/route";
 import { POST as bulkInvites } from "@/app/api/v1/staff-invites/bulk/route";
+import { POST as bulkAdvance } from "@/app/api/v1/batches/advance/route";
 import { POST as completeStaff } from "@/app/api/v1/staff-onboarding/route";
 import { NotInvitedError } from "@/lib/auth/access";
 import { GET as finalizeDue } from "@/app/api/v1/cron/finalize-sessions/route";
@@ -417,6 +418,50 @@ describe("isolated MongoDB workflows", () => {
     expect((await bulkInvites(request("/api/v1/staff-invites/bulk", "POST", { action: "revoke", ids }))).status).toBe(403);
   });
 
+  it("previews and advances several batches, skipping blocked ones and moving open student invitations", async () => {
+    const data = collections(state.database!);
+    const now = new Date();
+    const finalBatch = new ObjectId();
+    const busyBatch = new ObjectId();
+    await data.batches.insertMany([
+      { _id: finalBatch, institutionId, programId, label: "2022-2026", startYear: 2022, endYear: 2026, activeTermId: nextTermId, status: "ACTIVE", createdAt: now, updatedAt: now },
+      { _id: busyBatch, institutionId, programId, label: "2025-2029", startYear: 2025, endYear: 2029, activeTermId: termId, status: "ACTIVE", createdAt: now, updatedAt: now },
+    ]);
+    // An open session in a batch blocks it: start one as the teacher, then file it under the second batch.
+    state.user = actor(teacherId, "teacher");
+    const open = await (await createSession()).json();
+    await data.attendanceSessions.updateOne({ _id: new ObjectId(open.id) }, { $set: { batchId: busyBatch } });
+    state.user = actor(adminId, "admin");
+    const email = "waiting.student@test.example";
+    const waiting = await issueInvite(request("/api/v1/staff-invites", "POST", { email, role: "student", sendEmail: false, studentPlacement: { fullName: "Waiting Student", rollNumber: "W-1", enrollmentNumber: "EN-W1", programId: programId.toString(), batchId: batchId.toString(), domainId: domainId.toString(), classId: classId.toString() } }));
+    expect(waiting.status).toBe(201);
+    const waitingToken = new URL((await waiting.json()).inviteUrl).pathname.split("/").pop()!;
+
+    const ids = [batchId, finalBatch, busyBatch].map(String);
+    const preview = await (await bulkAdvance(request("/api/v1/batches/advance", "POST", { batchIds: ids }))).json();
+    const byId = Object.fromEntries(preview.batches.map((check: { batchId: string }) => [check.batchId, check]));
+    expect(byId[String(batchId)]).toMatchObject({ blocker: null, next: { name: "Semester 2" }, students: 2, invites: 1 });
+    expect(byId[String(finalBatch)].blocker).toBe("This batch is in its final semester.");
+    expect(byId[String(busyBatch)].blocker).toMatch(/Attendance is open/);
+    expect(preview.ready).toBe(1);
+    expect(await data.batches.countDocuments({ activeTermId: nextTermId })).toBe(1); // a preview changes nothing
+
+    const run = await (await bulkAdvance(request("/api/v1/batches/advance", "POST", { batchIds: ids, dryRun: false }))).json();
+    expect(run.advanced).toBe(1);
+    expect(run.results.find((result: { batchId: string }) => result.batchId === String(batchId))).toMatchObject({ status: "ADVANCED", termName: "Semester 2", students: 2, invitesMoved: 1 });
+    expect(run.results.filter((result: { status: string }) => result.status === "SKIPPED")).toHaveLength(2);
+    expect((await data.batches.findOne({ _id: batchId }))?.activeTermId).toEqual(nextTermId);
+    expect((await data.batches.findOne({ _id: busyBatch }))?.activeTermId).toEqual(termId);
+    expect((await data.staffInvites.findOne({ normalizedEmail: email, status: "ACTIVE" }))?.studentPlacement?.termId).toEqual(nextTermId);
+    // The moved invitation still works: the student can accept it and complete onboarding in the new semester.
+    const waitingId = new ObjectId();
+    state.user = await upsertUserFromFirebase({ uid: waitingId.toString(), email, email_verified: true, auth_time: Math.floor(Date.now() / 1000) } as DecodedIdToken, waitingToken);
+    expect((await completeStudent(request("/api/v1/student-onboarding", "POST", { dateOfBirth: "2005-01-01" }))).status).toBe(200);
+    expect((await data.studentEnrollments.findOne({ institutionId, userId: new ObjectId(state.user.id) }))?.termId).toEqual(nextTermId);
+    state.user = actor(teacherId, "teacher");
+    expect((await bulkAdvance(request("/api/v1/batches/advance", "POST", { batchIds: ids }))).status).toBe(403);
+  });
+
   it("creates a college, full initial catalog, and no-email first-admin invitation atomically", async () => {
     const now = new Date();
     const data = collections(state.database!);
@@ -686,8 +731,19 @@ describe("isolated MongoDB workflows", () => {
     await data.memberships.insertOne({ institutionId, userId: otherTeacher, role: "teacher", status: "APPROVED", staffProfile: { fullName: "Lab Teacher", designation: "Assistant", employeeId: null, phoneNumber: null }, createdAt: new Date(), updatedAt: new Date() });
     const g2Lab = await requestUsers.run(actor(otherTeacher, "teacher"), () => createSession(crypto.randomUUID(), { sessionType: "LAB", labGroupId: g2.toString() }));
     expect(g2Lab.status).toBe(201);
-    // A lecture still includes the whole class; a group from another class is refused.
+    // A teacher runs one session at a time, and a class can't take a lecture while any of its labs is open.
+    const busyTeacher = await createSession(crypto.randomUUID(), { sessionType: "LAB", labGroupId: g3.toString() });
+    expect(busyTeacher.status).toBe(409);
+    expect(await busyTeacher.json()).toMatchObject({ reason: "TEACHER_BUSY", openSessionId: g1Lab.id });
     await finalizeSession({ institutionId, sessionId: new ObjectId(g1Lab.id), actorId: teacherId });
+    const busyClass = await createSession();
+    expect(busyClass.status).toBe(409);
+    const busyBody = await busyClass.json();
+    expect(busyBody.reason).toBe("CLASS_BUSY");
+    expect(busyBody.error).toMatch(/^Test User already has attendance open for .+ \(Lab · G2\) until/);
+    expect(busyBody.openSessionId).toBeUndefined();
+    await finalizeSession({ institutionId, sessionId: new ObjectId((await g2Lab.json()).id), actorId: otherTeacher });
+    // A lecture still includes the whole class; a group from another class is refused.
     const lecture = await (await createSession()).json();
     expect(await data.attendanceRecords.countDocuments({ institutionId, sessionId: new ObjectId(lecture.id) })).toBe(60);
     await finalizeSession({ institutionId, sessionId: new ObjectId(lecture.id), actorId: teacherId });

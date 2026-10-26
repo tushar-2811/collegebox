@@ -125,7 +125,7 @@ A college administrator can:
 - Configure the institution's academic structure.
 - Invite teachers one at a time or from an Excel sheet, deactivate teachers, and configure the academic catalog.
 - Approve, reject, deactivate, and reactivate student memberships, and import a student roster that issues invitations.
-- Advance a batch to its next semester.
+- Advance a batch to its next semester, or tick several batches, preview each one (next semester, students, open student invitations, and anything blocking it), and advance the ready ones together; open student invitations move to the new semester so their links keep working.
 - Set up lab groups for a class and assign students to them (§7.8).
 - View all institution attendance reports.
 - Change any attendance result, including records from past semesters; administrator actions require a sign-in within the last 30 minutes.
@@ -221,7 +221,7 @@ The institution provides its academic catalog as a nested setup payload containi
 6. The teacher chooses **Lecture** or **Lab**; there is no default. For a lab, the teacher also chooses a lab group of the class or **Whole class**. If some students of the class have no lab group, the screen warns that they will not be on a group lab's roster.
 7. The teacher chooses an attendance window between one and 15 minutes; the default is five minutes.
 8. CollegeBox watches the teacher's location for up to eight seconds, shows live "Improving accuracy · ±X m" progress, and keeps the most accurate reading. If the captured reading is weaker than ±50 m, CollegeBox warns that students cannot be verified and offers **Capture again**; the teacher may still start (check-ins then go to review) or use manual mode.
-9. The teacher starts the session. A retried start returns the same session, and a teacher cannot have two open sessions for the same class and lab group (a lecture and a whole-class lab count as the same slot); different teachers can run labs for different lab groups of one class at the same time, but one teacher has only one open session per class.
+9. The teacher starts the session. A retried start returns the same session. A teacher can have only one open session at a time, in any class. A class can have only one open session at a time, except that labs for different lab groups (for example G1 and G2 with different teachers) may run side by side; a lecture or whole-class lab blocks every other session of the class, and a group lab blocks a lecture, a whole-class lab, and another session for the same group. A refused start says who holds the class and until when, and links a teacher back to their own running session.
 10. CollegeBox snapshots the currently approved class roster. A group lab includes only students whose current-semester enrolment is in that lab group; a lecture or a whole-class lab includes the whole class.
 11. CollegeBox displays the session's fixed six-digit code and a QR code that opens the check-in page with the code filled in. Rotating codes are Planned.
 12. The live session page shows the subject under the class name with a Lecture/Lab chip (for example "Lab · G1"), and the live roster updates as students submit check-ins.

@@ -316,7 +316,7 @@ The index setup script (`npm run db:schema`) is idempotent and runs during deplo
 - Unique `(institutionId, programId, startYear, endYear)` on `batches`.
 - Unique `(institutionId, termId, userId)` on `studentEnrollments`; compound `(institutionId, termId, batchId, classId, labGroupId)` for group-lab rosters and lab-group pages.
 - Partial unique `(code, state)` for documents whose state is `OPEN`.
-- Partial unique `openSlotKey` on `OPEN` sessions (one open session per teacher, program, batch, term, class, and lab group, where lectures and whole-class labs share the slot `class`, so different teachers can run labs for different groups of one class at the same time; a separate check still allows each teacher only one open session per class) and partial unique `(institutionId, teacherId, requestKey)` for start retries.
+- Partial unique `openSlotKey` on `OPEN` sessions (one open session per program, batch, term, class, and lab group, where lectures and whole-class labs share the slot `class`). It backs up the start-time rules in §7.1 (one open session per teacher, and one per class except labs for different lab groups). Also partial unique `(institutionId, teacherId, requestKey)` for start retries.
 - `closesAt` on `attendanceSessions` for the finalization job.
 - Partial unique active `staffInvites` per `(institutionId, normalizedEmail)` and per `(institutionId, studentPlacement.normalizedRollNumber)` and `(institutionId, studentPlacement.normalizedEnrollmentNumber)` and `(institutionId, staffPlacement.normalizedEmployeeId)`; unique `tokenHash`.
 - Unique `platformOperators.userId`; partial unique pending `institutionApplications.applicantUserId`; unique `institutionApplications.institutionId`.
@@ -340,11 +340,11 @@ All 18 active collections use strict MongoDB `$jsonSchema` validators with `vali
 The server performs the following inside a MongoDB transaction:
 
 1. Verify the Firebase session and active teacher membership, and require an `Idempotency-Key` header containing a UUID. A replay with the same key returns the already-created session.
-2. Lazily finalize any of the teacher's sessions that are past `closesAt`, then reload the selected program, batch, semester, class, and subject inside the teacher's institution; require the semester to equal the batch's active semester and the subject to be an `ACTIVE` subject of the same program (otherwise `409`). Require `sessionType` (`LECTURE` or `LAB`; `400` when missing). An optional `labGroupId` is allowed only for labs (`400` for a lecture) and must be a lab group embedded in the selected class (`409` otherwise). An idempotent replay must match the original program, batch, semester, class, subject, type, lab group, and window.
+2. Lazily finalize the college's sessions that are past `closesAt`, then reload the selected program, batch, semester, class, and subject inside the teacher's institution; require the semester to equal the batch's active semester and the subject to be an `ACTIVE` subject of the same program (otherwise `409`). Require `sessionType` (`LECTURE` or `LAB`; `400` when missing). An optional `labGroupId` is allowed only for labs (`400` for a lecture) and must be a lab group embedded in the selected class (`409` otherwise). An idempotent replay must match the original program, batch, semester, class, subject, type, lab group, and window.
 3. Validate a window from one to 15 minutes.
 4. Require valid teacher location evidence, or a `manualReason` when location is unavailable (`locationMode = MANUAL`, no teacher evidence).
 5. Generate a random six-digit code (`crypto.randomInt`) that is unique among open sessions.
-6. Insert encrypted teacher evidence (when present) and the `OPEN` session, with its `subjectId`, `subjectName`, and `subjectCode` snapshots, `sessionType`, `labGroupId` and `labGroupName` (group labs only), and its `openSlotKey` (`institution:teacher:program:batch:term:class:<labGroupId or "class">`); the partial unique index rejects a second open session for the same teacher, class, and lab group, while labs of different groups of one class may run at the same time.
+6. Insert encrypted teacher evidence (when present) and the `OPEN` session, with its `subjectId`, `subjectName`, and `subjectCode` snapshots, `sessionType`, `labGroupId` and `labGroupName` (group labs only), and its `openSlotKey` (`institution:program:batch:term:class:<labGroupId or "class">`). Before inserting, the transaction writes to the teacher's membership and the batch, so concurrent starts for the same teacher or batch conflict and retry, then checks open, unexpired sessions with `findSessionConflict` (`lib/domain/session-conflicts.ts`): the teacher may hold no other open session (`TEACHER_BUSY`, response includes `openSessionId`), and the class may hold none unless both are labs of different groups (`CLASS_BUSY`, naming the other teacher and closing time). Both return `409` with `reason`; a concurrent retry of the same request returns the session it created.
 7. Snapshot students whose approved membership and approved enrollment both exactly match the program, batch, semester, domain, and class into `attendanceRecords` with `NOT_MARKED`. For a group lab, only enrollments of the current semester whose `labGroupId` equals the session's group are included; lectures and whole-class labs include the whole class.
 8. Insert an append-only session-start audit event.
 
@@ -509,7 +509,8 @@ Creating an invite returns a copyable URL exactly once and, when email is config
 ### 8.4 Academic endpoints
 
 - `POST /api/v1/academic-catalog` — administrator bulk import of the nested catalog.
-- `POST /api/v1/batches/{id}/advance` — move a batch to the next semester only; rejected while the batch has an `OPEN` session; inserts new-term enrollments (copying each student's `labGroupId`), updates current student profiles, and writes an audit event.
+- `POST /api/v1/batches/{id}/advance` — move a batch to the next semester only; rejected while the batch has an `OPEN` session; inserts new-term enrollments (copying each student's `labGroupId`), updates current student profiles, moves the batch's `ACTIVE` student invitations (`studentPlacement.termId`) to the new semester, and writes an audit event (with `invitesMoved`). Returns `advanced`, `invitesMoved` and `termName`.
+- `POST /api/v1/batches/advance` — admin (recent sign-in, 5/min); `{ batchIds (1–50), dryRun }`. A dry run returns each batch's current and next semester, student and open-invitation counts, and its `blocker` (final semester, an open session, conflicting placements, or an existing next-semester enrollment). The real run advances each batch in its own transaction with the same logic (`lib/data/batch-advance.ts`) and returns per-batch `ADVANCED` or `SKIPPED` results with reasons.
 - `POST /api/v1/lab-groups` — administrator (recent sign-in) lab-group management with `action` `saveGroups`, `assign`, or `autoSplit` (§7.8).
 - CRUD endpoints for terms, programs with embedded domains/classes, batches, and subjects are Planned.
 
@@ -837,7 +838,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 120 tests in 20 files, including 37 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 124 tests in 21 files, including 38 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 

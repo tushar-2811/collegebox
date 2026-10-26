@@ -5,7 +5,7 @@ import { requireRole } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { getUserContext, shellUser } from "@/lib/data/live";
-import { BatchAdvance } from "./batch-advance";
+import { BatchAdvancePanel } from "./batch-advance-panel";
 import { ButtonLink } from "@/components/ui/button";
 
 export default async function AdminAcademicsPage() {
@@ -89,11 +89,11 @@ export default async function AdminAcademicsPage() {
           ))}
         </div>
       )}
-      <section className="surface"><div className="surface-header"><h2>Batch semesters</h2></div><div className="surface-body">{batches.map((batch) => {
+      <BatchAdvancePanel batches={batches.map((batch) => {
         const current = terms.find((term) => term._id.equals(batch.activeTermId));
         const next = current ? terms.find((term) => term.programId.equals(batch.programId) && term.sequenceNumber === current.sequenceNumber + 1) : null;
-        return <BatchAdvance key={batch._id.toString()} id={batch._id.toString()} label={`${programs.find((program) => program._id.equals(batch.programId))?.name ?? "Program"} / ${batch.label}`} current={current?.name ?? "Semester unavailable"} next={next ? { id: next._id.toString(), name: next.name } : null} />;
-      })}</div></section>
+        return { id: batch._id.toString(), label: `${programs.find((program) => program._id.equals(batch.programId))?.name ?? "Program"} / ${batch.label}`, current: current?.name ?? "Semester unavailable", next: next ? { id: next._id.toString(), name: next.name } : null };
+      })} />
     </ProductShell>
   );
 }

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { randomInt } from "node:crypto";
-import { MongoServerError, ObjectId } from "mongodb";
+import { MongoServerError, ObjectId, type ClientSession } from "mongodb";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { encryptLocation } from "@/lib/security/location";
 import { locationSchema } from "@/lib/domain/attendance";
+import { findSessionConflict, sessionConflictMessage, type SessionConflict } from "@/lib/domain/session-conflicts";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
 import { withApiGuard } from "@/lib/security/api-guard";
 
@@ -33,6 +34,29 @@ async function uniqueCode(database: Awaited<ReturnType<typeof getDatabase>>) {
     if (!exists) return code;
   }
   throw new Error("Could not allocate a unique attendance code.");
+}
+
+type OpenSlot = { institutionId: ObjectId; teacherId: ObjectId; batchId: ObjectId; termId: ObjectId; classId: ObjectId; labGroupId: ObjectId | null };
+
+class OpenSessionConflict extends Error {
+  constructor(readonly conflict: SessionConflict) {
+    super("An attendance session is already open.");
+  }
+}
+
+// Open, unexpired sessions held by this teacher or for this class, checked against the one-at-a-time rules.
+async function openSessionConflict(data: ReturnType<typeof collections>, slot: OpenSlot, session?: ClientSession) {
+  const open = await data.attendanceSessions.find({ institutionId: slot.institutionId, state: "OPEN", closesAt: { $gt: new Date() }, $or: [{ teacherId: slot.teacherId }, { batchId: slot.batchId, termId: slot.termId, classId: slot.classId }] }, { session, projection: { teacherId: 1, teacherName: 1, batchId: 1, termId: 1, classId: 1, className: 1, sessionType: 1, labGroupId: 1, labGroupName: 1, closesAt: 1 } }).toArray();
+  const classKey = (batchId: ObjectId, termId: ObjectId, classId: ObjectId) => `${batchId}:${termId}:${classId}`;
+  return findSessionConflict(
+    { teacherId: slot.teacherId.toString(), classKey: classKey(slot.batchId, slot.termId, slot.classId), labGroupId: slot.labGroupId?.toString() ?? null },
+    open.map((item) => ({ id: item._id.toString(), teacherId: item.teacherId.toString(), teacherName: item.teacherName, classKey: classKey(item.batchId, item.termId, item.classId), className: item.className, sessionType: item.sessionType, labGroupId: item.labGroupId?.toString() ?? null, labGroupName: item.labGroupName ?? null, closesAt: item.closesAt })),
+  );
+}
+
+// The teacher's own open session is linked so they can go back to it; another teacher's is only described.
+function conflictResponse(conflict: SessionConflict, timezone: string) {
+  return NextResponse.json({ error: sessionConflictMessage(conflict, timezone), reason: conflict.reason, ...(conflict.reason === "TEACHER_BUSY" ? { openSessionId: conflict.session.id } : {}) }, { status: 409 });
 }
 
 async function createAttendanceSession(request: Request) {
@@ -63,9 +87,12 @@ async function createAttendanceSession(request: Request) {
     }
     return NextResponse.json({ id: replay._id.toString(), code: replay.code, closesAt: replay.closesAt });
   }
-  await finalizeExpiredSessions({ institutionId, teacherId });
-  const overlap = await data.attendanceSessions.findOne({ institutionId, teacherId, programId, batchId, termId, classId, state: "OPEN" });
-  if (overlap) return NextResponse.json({ error: "An attendance session is already open for this class.", id: overlap._id.toString() }, { status: 409 });
+  // Expired sessions of any teacher must close first, or they would block this class.
+  await finalizeExpiredSessions({ institutionId });
+  const slot = { institutionId, teacherId, batchId, termId, classId, labGroupId };
+  const timezone = (await data.institutions.findOne({ _id: institutionId }, { projection: { timezone: 1 } }))?.timezone ?? "Asia/Kolkata";
+  const early = await openSessionConflict(data, slot);
+  if (early) return conflictResponse(early, timezone);
   const [program, batch, term, subject] = await Promise.all([
     data.programs.findOne({ _id: programId, institutionId, status: "ACTIVE", "domains.classes._id": classId }),
     data.batches.findOne({ _id: batchId, institutionId, programId, activeTermId: termId, status: "ACTIVE" }),
@@ -84,15 +111,17 @@ async function createAttendanceSession(request: Request) {
   const sessionId = new ObjectId();
   const evidenceId = new ObjectId();
   const location = parsed.data.location;
-  // One open session per teacher and class; separate lab groups may run at the same time.
-  const openSlotKey = [institutionId, teacherId, programId, batchId, termId, classId, labGroupId ?? "class"].join(":");
+  // Backstop for the class rule: one open session per class slot, where each lab group is its own slot.
+  const openSlotKey = [institutionId, programId, batchId, termId, classId, labGroupId ?? "class"].join(":");
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const code = await uniqueCode(database);
     try {
       await withTransaction(async (transactionDatabase, transaction) => {
     const transactionData = collections(transactionDatabase);
-    const teacher = await transactionData.memberships.findOne({ institutionId, userId: teacherId, role: "teacher", status: "APPROVED", staffProfile: { $exists: true } }, { session: transaction });
+    // Writing to the teacher's membership and the batch makes concurrent starts for the same teacher or class
+    // conflict and retry, so the open-session check below cannot be raced.
+    const teacher = await transactionData.memberships.findOneAndUpdate({ institutionId, userId: teacherId, role: "teacher", status: "APPROVED", staffProfile: { $exists: true } }, { $set: { updatedAt: new Date() } }, { session: transaction });
     const institution = await transactionData.institutions.findOne({ _id: institutionId, status: "ACTIVE", registrationStatus: "APPROVED" }, { session: transaction });
     if (!teacher || !institution) throw new Error("Attendance access is no longer active.");
     const currentBatch = await transactionData.batches.findOneAndUpdate(
@@ -100,6 +129,8 @@ async function createAttendanceSession(request: Request) {
       { $set: { updatedAt: new Date() } }, { session: transaction, returnDocument: "after" },
     );
     if (!currentBatch) throw new Error("The batch semester changed. Refresh the class options.");
+    const conflict = await openSessionConflict(transactionData, slot, transaction);
+    if (conflict) throw new OpenSessionConflict(conflict);
     const enrollments = await transactionData.studentEnrollments.find(
       { institutionId, programId, batchId, domainId: domain._id, classId, termId, status: "APPROVED", ...(labGroupId ? { labGroupId } : {}) },
       { session: transaction },
@@ -144,12 +175,19 @@ async function createAttendanceSession(request: Request) {
       });
       return NextResponse.json({ id: sessionId.toString(), code, closesAt }, { status: 201 });
     } catch (error) {
+      if (error instanceof OpenSessionConflict) {
+        // A concurrent retry of this same request may have created the session that now "conflicts".
+        const existing = await data.attendanceSessions.findOne({ institutionId, teacherId, requestKey: requestKey.data });
+        if (existing) return NextResponse.json({ id: existing._id.toString(), code: existing.code, closesAt: existing.closesAt });
+        return conflictResponse(error.conflict, timezone);
+      }
       if (!(error instanceof MongoServerError) || error.code !== 11000) {
         return NextResponse.json({ error: "Session could not be created. Check your access and try again." }, { status: 503 });
       }
       const existing = await data.attendanceSessions.findOne({ institutionId, teacherId, requestKey: requestKey.data });
       if (existing) return NextResponse.json({ id: existing._id.toString(), code: existing.code, closesAt: existing.closesAt });
-      if (await data.attendanceSessions.findOne({ openSlotKey, state: "OPEN" })) return NextResponse.json({ error: "Attendance is already open for this class." }, { status: 409 });
+      const raced = await openSessionConflict(data, slot);
+      if (raced) return conflictResponse(raced, timezone);
     }
   }
   return NextResponse.json({ error: "Could not allocate a session code. Please try again." }, { status: 503 });

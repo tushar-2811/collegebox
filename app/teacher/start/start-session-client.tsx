@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2, Crosshair, Inbox, LoaderCircle, MapPin, Play, RotateCw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
@@ -32,6 +33,7 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
   const [state, setState] = useState<"idle" | "locating" | "starting">("idle");
   const [locatingAccuracy, setLocatingAccuracy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openSessionId, setOpenSessionId] = useState<string | null>(null);
 
   const programs = uniqueOptions(options.map((option) => ({ id: option.programId, label: option.programName })));
   const batches = uniqueOptions(options.filter((option) => option.programId === programId).map((option) => ({ id: option.batchId, label: option.batchLabel })));
@@ -88,6 +90,7 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
     if ((!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || !selectedSubject || !sessionType) return;
     setState("starting");
     setError(null);
+    setOpenSessionId(null);
     const identifier = requestKey ?? crypto.randomUUID();
     setRequestKey(identifier);
     try {
@@ -96,9 +99,10 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
       headers: { "content-type": "application/json", "idempotency-key": identifier },
       body: JSON.stringify({ programId, batchId, termId, classId, subjectId, sessionType, labGroupId: sessionType === "LAB" && labGroupId ? labGroupId : null, durationMinutes: duration, location: manualMode ? null : location, ...(manualMode ? { manualReason } : {}) }),
     });
-    const body = (await response.json().catch(() => null)) as { error?: string; id?: string } | null;
+    const body = (await response.json().catch(() => null)) as { error?: string; id?: string; openSessionId?: string } | null;
     if (!response.ok || !body?.id) {
       setError(body?.error ?? "Session could not be started.");
+      setOpenSessionId(body?.openSessionId ?? null);
       setState("idle");
       return;
     }
@@ -158,7 +162,7 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
           <label className="field"><span><input type="checkbox" checked={manualMode} onChange={(event) => { setManualMode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> Manual attendance</span></label>
           {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><Button variant={location ? "secondary" : "primary"} onClick={() => void captureLocation()} disabled={state !== "idle"}>{state === "locating" ? <LoaderCircle className="spin" size={18} /> : location ? <CheckCircle2 size={18} /> : <Crosshair size={18} />}{state === "locating" ? (locatingAccuracy ? `Improving accuracy · ±${Math.round(locatingAccuracy)} m` : "Finding location…") : location ? `Captured · ±${Math.round(location.accuracyMetres)} m` : "Capture location"}</Button></div>}
           {weakLocation ? <div className="info-panel warning" role="status"><h3>Location too imprecise to verify students</h3><p>Your reading is accurate to ±{Math.round(location!.accuracyMetres)} m. Students are verified only when readings are within ±{LOCATION_ACCURACY_LIMIT_METRES} m, so every check-in would go to your review. Move near a window or open area and capture again, or use a phone instead of a laptop.</p><Button variant="secondary" onClick={() => void captureLocation()} disabled={state !== "idle"}><RotateCw size={17} /> Capture again</Button></div> : null}
-          {error ? <div className="info-panel danger" role="alert"><h3>Session not ready</h3><p>{error}</p></div> : null}
+          {error ? <div className="info-panel danger" role="alert"><h3>Session not ready</h3><p>{error}</p>{openSessionId ? <Link className="button button-secondary" href={`/teacher/session/${openSessionId}`}>Open my running session</Link> : null}</div> : null}
           <Button size="large" disabled={(!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || !selectedSubject || !sessionType || state !== "idle"} onClick={start}>{state === "starting" ? <LoaderCircle className="spin" size={19} /> : <Play size={19} />} Start attendance session</Button>
         </div>
       </section>}
