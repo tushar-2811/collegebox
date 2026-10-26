@@ -493,6 +493,7 @@ Planned error response:
 - `POST /api/v1/staff-invites` — a `studentPlacement` requires `fullName`, `rollNumber`, `enrollmentNumber`, and catalog IDs.
 - `DELETE /api/v1/staff-invites/{inviteId}`
 - `POST /api/v1/staff-invites/{inviteId}/resend`
+- `POST /api/v1/staff-invites/bulk` — admin (recent sign-in, 10/min); `{ action: "resend" | "revoke", ids (1–100), sendEmail }`. Resend gives open invitations a new link and emails accepted-but-unfinished people a profile reminder (email only); revoke closes open invitations. Each invitation that can't take the action, or was emailed less than a minute ago, is returned in `skipped` with a reason instead of failing the batch. A resend without email returns `linksWorkbook`, a base64 .xlsx of Email, Role, Invitation link and Expires. Single and bulk actions share `lib/data/invite-actions.ts`.
 - `POST /api/v1/staff-invites/accept` and `POST /api/v1/staff-invites/{inviteId}/accept`
 - `POST /api/v1/staff-onboarding`
 - `PATCH /api/v1/staff-memberships/{membershipId}` — `approve`, `reject`, `deactivate`, or `reactivate`.
@@ -836,7 +837,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 119 tests in 20 files, including 36 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 120 tests in 20 files, including 37 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 
