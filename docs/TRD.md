@@ -832,7 +832,7 @@ Logs may contain request ID, route, response status, duration, internal user ID,
 - `npm ci`.
 - `npm audit --omit=dev --audit-level=high`.
 - `npm run lint`.
-- `npm test` — 114 tests in 20 files, including 34 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
+- `npm test` — 115 tests in 20 files, including 34 MongoDB integration tests (`lib/db/workflows.integration.test.ts`) against a disposable MongoDB replica set with strict validators and real transactions.
 - `npm run build`.
 - `npm run typecheck`.
 

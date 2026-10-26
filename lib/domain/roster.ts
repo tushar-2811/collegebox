@@ -23,6 +23,20 @@ export const MAX_ROSTER_BYTES = 200_000;
 const MAX_STUDENTS = 100;
 
 type RosterKey = (typeof ROSTER_COLUMNS)[number]["key"];
+// Plain text of any cell. Apple Numbers and Excel can store emails as hyperlinks whose text is rich text, and numbers,
+// dates or formula results as non-strings, so ExcelJS's cell.text is not always a string.
+export function cellText(value: ExcelJS.CellValue): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if ("richText" in value) return value.richText.map((run) => run.text).join("");
+  if ("hyperlink" in value) return cellText((value as { text: ExcelJS.CellValue }).text ?? value.hyperlink);
+  if ("result" in value) return cellText((value as { result?: ExcelJS.CellValue }).result ?? null);
+  if ("error" in value) return "";
+  return "";
+}
+
 const normalizeHeader = (value: string) => value.replace(/^﻿/, "").toLowerCase().replace(/[^a-z]/g, "");
 const columnFor = (header: string) => ROSTER_COLUMNS.find((column) => (column.aliases as readonly string[]).includes(normalizeHeader(header)))?.key;
 
@@ -35,7 +49,7 @@ export async function parseStudentRoster(file: Buffer | ArrayBuffer) {
   if (!sheet) throw new Error("The Excel file has no sheet.");
   const columns = new Map<number, RosterKey>();
   sheet.getRow(1).eachCell((cell, columnNumber) => {
-    const header = cell.text.trim();
+    const header = cellText(cell.value).trim();
     if (!header) return;
     const key = columnFor(header);
     if (!key) throw new Error(`Unknown column "${header}". Use the template's columns: ${ROSTER_COLUMNS.map((column) => column.header).join(", ")}.`);
@@ -52,7 +66,7 @@ export async function parseStudentRoster(file: Buffer | ArrayBuffer) {
     const values: Partial<Record<RosterKey, string>> = {};
     let extra = false;
     row.eachCell((cell, columnNumber) => {
-      const text = cell.text.trim();
+      const text = cellText(cell.value).trim();
       const key = columns.get(columnNumber);
       if (key) values[key] = text;
       else if (text) extra = true;
