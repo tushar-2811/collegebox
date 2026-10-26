@@ -1,8 +1,8 @@
 import Form from "next/form";
-import { FileSpreadsheet, Inbox, Search } from "lucide-react";
+import { Inbox, Search } from "lucide-react";
 import { AttendanceTable } from "@/components/attendance-table";
 import { ProductShell } from "@/components/product-shell";
-import { ButtonLink } from "@/components/ui/button";
+import { ExcelDownloadButton } from "@/components/excel-download-button";
 import { PendingLink, PendingSubmitButton } from "@/components/pending-controls";
 import { requireRole } from "@/lib/auth/session";
 import { getUserContext, shellUser } from "@/lib/data/live";
@@ -10,6 +10,7 @@ import { decodeKey, getClassReportOptions, getClassSemesterReport, getTeacherReg
 import { percentageText } from "@/lib/domain/reports";
 import { labsHeldText, subjectColumnLabel } from "@/lib/domain/class-reports";
 import { cn } from "@/lib/utils";
+import { ClassReportPicker } from "./class-report-picker";
 
 type Search = { tab?: string; class?: string; from?: string; to?: string };
 
@@ -51,13 +52,15 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
           <p className="record-note">{tab === "register" ? "Your sessions for one subject of one class: a date-by-date register with totals, in Excel." : "Every subject of one class for the whole semester, including other teachers' subjects. Each download is recorded in the college audit log."}</p>
           {options.length ? (
             <>
-              <div className="field">
-                <label htmlFor="reportClass">{tab === "register" ? "Class and subject" : "Class and semester"}</label>
-                <select className="select" id="reportClass" name="class" defaultValue={selected?.value ?? ""} required>
-                  <option value="" disabled>{tab === "register" ? "Choose a class and subject you taught" : "Choose a class"}</option>
-                  {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </div>
+              {tab === "class" ? <ClassReportPicker options={classOptions.map(({ value, key, batchLabel, programName, termName, className }) => ({ value, key, batchLabel, programName, termName, className }))} initial={selected?.value} /> : (
+                <div className="field">
+                  <label htmlFor="reportClass">Class and subject</label>
+                  <select className="select" id="reportClass" name="class" defaultValue={selected?.value ?? ""} required>
+                    <option value="" disabled>Choose a class and subject you taught</option>
+                    {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </div>
+              )}
               {tab === "register" ? (
                 <div className="two-column-fields">
                   <div className="field"><label htmlFor="reportFrom">From (optional)</label><input className="input" id="reportFrom" name="from" type="date" defaultValue={search.from} /></div>
@@ -79,7 +82,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
             <AttendanceTable firstColumn="Student" rows={register.rows.map((row) => ({ key: row.student.id, label: row.student.name, detail: row.student.rollNumber, present: row.totals.present, total: row.totals.total, percentage: row.percentage }))} />
           ) : <p className="surface-body record-note">No students were on the roster for these classes.</p>}
           <div className="surface-body page-actions">
-            <ButtonLink href={`${downloadPath}?${query}&format=xlsx`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Excel register</ButtonLink>
+            {register.rows.length ? <ExcelDownloadButton href={`${downloadPath}?${query}&format=xlsx`}>Excel register</ExcelDownloadButton> : null}
           </div>
         </section>
       ) : null}
@@ -104,12 +107,10 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
                 </tbody>
               </table>
             </div>
-          ) : <p className="surface-body record-note">No students were on the roster for this class and semester.</p>}
+          ) : <p className="surface-body record-note">No students were on the roster of these sessions, so there is nothing to download yet. Students appear once they have joined the class before a session is taken.</p>}
           <div className="surface-body form-grid">
             <p className="record-note">Subjects: {classReport.subjects.map((subject) => `${subjectColumnLabel(subject)}${labsHeldText(subject.heldByGroup)} — ${subject.teachers.join(", ")}`).join(" · ")}. Each student&rsquo;s lab total counts only the labs held for their own lab group.</p>
-            <div className="page-actions">
-              <ButtonLink href={`${downloadPath}?${query}&format=xlsx`} download prefetch={false} variant="secondary"><FileSpreadsheet size={18} /> Excel report</ButtonLink>
-            </div>
+            {classReport.rows.length ? <div className="page-actions"><ExcelDownloadButton href={`${downloadPath}?${query}&format=xlsx`}>Excel report</ExcelDownloadButton></div> : null}
           </div>
         </section>
       ) : null}
