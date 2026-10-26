@@ -3,7 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { ObjectId, type ClientSession, type Db } from "mongodb";
 import { withTransaction } from "@/lib/db/mongodb";
-import { collections, type StudentPlacement } from "@/lib/db/models";
+import { collections, type StaffPlacement, type StudentPlacement } from "@/lib/db/models";
 import type { UserRole } from "@/lib/domain/types";
 import { emailOrigin, invitationMessage, queueEmail } from "@/lib/email/outbox";
 
@@ -41,13 +41,13 @@ export async function validateStudentPlacement(database: Db, institutionId: Obje
   return { program, domain: domain!, classOption, batch, term };
 }
 
-export async function issueCollegeInvite(database: Db, session: ClientSession, input: { institutionId: ObjectId; collegeName: string; email: string; role: UserRole; actorId: ObjectId; studentPlacement?: StudentPlacement; sendEmail?: boolean; appOrigin?: string }) {
+export async function issueCollegeInvite(database: Db, session: ClientSession, input: { institutionId: ObjectId; collegeName: string; email: string; role: UserRole; actorId: ObjectId; studentPlacement?: StudentPlacement; staffPlacement?: StaffPlacement; sendEmail?: boolean; appOrigin?: string }) {
   const token = createStaffInviteToken();
   const inviteId = new ObjectId();
   const now = new Date();
   const recipient = input.email.trim().toLowerCase();
   const inviteUrl = `${input.appOrigin ?? emailOrigin()}/invite/${token}`;
-  await collections(database).staffInvites.insertOne({ _id: inviteId, institutionId: input.institutionId, normalizedEmail: recipient, tokenHash: hashStaffInviteToken(token), role: input.role, deliveryVersion: 1, status: "ACTIVE", createdByUserId: input.actorId, ...(input.studentPlacement ? { studentPlacement: input.studentPlacement } : {}), expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60_000), createdAt: now, updatedAt: now }, { session });
+  await collections(database).staffInvites.insertOne({ _id: inviteId, institutionId: input.institutionId, normalizedEmail: recipient, tokenHash: hashStaffInviteToken(token), role: input.role, deliveryVersion: 1, status: "ACTIVE", createdByUserId: input.actorId, ...(input.studentPlacement ? { studentPlacement: input.studentPlacement } : {}), ...(input.staffPlacement ? { staffPlacement: input.staffPlacement } : {}), expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60_000), createdAt: now, updatedAt: now }, { session });
   const emailId = input.sendEmail === false ? null : await queueEmail(database, session, { institutionId: input.institutionId, recipient, kind: "INVITATION", inviteId, inviteVersion: 1, message: invitationMessage(input.collegeName, input.role, inviteUrl) });
   await collections(database).auditEvents.insertOne({ institutionId: input.institutionId, actorId: input.actorId, action: "COLLEGE_INVITE_CREATED", resourceType: "staffInvite", resourceId: inviteId, after: { role: input.role, emailQueued: Boolean(emailId) }, createdAt: now }, { session });
   return { id: inviteId.toString(), inviteUrl, emailQueued: Boolean(emailId), expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60_000).toISOString() };

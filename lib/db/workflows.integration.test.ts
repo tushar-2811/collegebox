@@ -27,6 +27,8 @@ import { POST as checkIn } from "@/app/api/v1/check-ins/route";
 import { PATCH as updateMembership } from "@/app/api/v1/staff-memberships/[id]/route";
 import { POST as advanceBatch } from "@/app/api/v1/batches/[id]/advance/route";
 import { POST as importRoster } from "@/app/api/v1/student-invites/route";
+import { POST as importTeachers } from "@/app/api/v1/teacher-invites/route";
+import { POST as completeStaff } from "@/app/api/v1/staff-onboarding/route";
 import { NotInvitedError } from "@/lib/auth/access";
 import { GET as finalizeDue } from "@/app/api/v1/cron/finalize-sessions/route";
 import { upsertUserFromFirebase } from "@/lib/auth/session";
@@ -329,6 +331,58 @@ describe("isolated MongoDB workflows", () => {
     expect(invite?.studentPlacement).toMatchObject({ fullName: "Asha Verma", rollNumber: "X-2", enrollmentNumber: "2024CSE0002", normalizedEnrollmentNumber: "2024cse0002" });
     expect(invite?.studentPlacement?.labGroupId).toBeInstanceOf(ObjectId);
     expect((await importRoster(request("/api/v1/student-invites", "POST", { ...placement, fileBase64: Buffer.from("fullName,email,rollNumber").toString("base64") }))).status).toBe(400);
+  });
+
+  it("invites teachers from an Excel sheet and prefills their onboarding with a fixed employee ID", async () => {
+    const data = collections(state.database!);
+    await data.memberships.updateOne({ institutionId, userId: teacherId }, { $set: { "staffProfile.employeeId": "EMP-TAKEN" } });
+    async function sheet(rows: string[][]) {
+      const book = new ExcelJS.Workbook();
+      const page = book.addWorksheet("Teachers");
+      page.addRow(["Full name", "Employee ID", "Phone number", "Email", "Designation"]);
+      for (const row of rows) page.addRow(row);
+      return Buffer.from(await book.xlsx.writeBuffer()).toString("base64");
+    }
+    state.user = actor(adminId, "admin");
+    const conflicts = await (await importTeachers(request("/api/v1/teacher-invites", "POST", { fileBase64: await sheet([
+      ["Taken Id", "emp-taken", "9876500001", "taken.id@test.example", "Professor"],
+      ["Student Email", "EMP-201", "9876500002", `${studentId}@test.example`, "Professor"],
+      ["Already Teacher", "EMP-202", "9876500003", `${teacherId}@test.example`, "Professor"],
+    ]) }))).json();
+    expect(conflicts.rows.map((row: { status: string }) => row.status)).toEqual(["EMPLOYEE_ID_CONFLICT", "ACCESS_CONFLICT", "ALREADY_REGISTERED"]);
+
+    const email = "meera.shah@test.example";
+    const fileBase64 = await sheet([["Meera Shah", "EMP-300", "+91 98765 00004", "Meera.Shah@test.example", "Associate Professor"]]);
+    expect(await (await importTeachers(request("/api/v1/teacher-invites", "POST", { fileBase64 }))).json()).toMatchObject({ ready: 1 });
+    const imported = await importTeachers(request("/api/v1/teacher-invites", "POST", { fileBase64, dryRun: false, rosterConfirmed: true, sendEmail: false }));
+    expect(imported.status).toBe(200);
+    const body = await imported.json();
+    const links = new ExcelJS.Workbook();
+    await links.xlsx.load(Buffer.from(body.linksWorkbook, "base64") as unknown as ArrayBuffer);
+    const linkRow = links.worksheets[0].getRow(2);
+    expect([1, 2, 3, 5].map((column) => linkRow.getCell(column).text)).toEqual(["Meera Shah", "EMP-300", "Associate Professor", email]);
+    expect((await data.staffInvites.findOne({ normalizedEmail: email, status: "ACTIVE" }))?.staffPlacement).toMatchObject({ employeeId: "EMP-300", normalizedEmployeeId: "emp-300", phoneNumber: "+91 98765 00004" });
+    // The same employee ID can't be invited twice while the first invitation is open.
+    expect((await (await importTeachers(request("/api/v1/teacher-invites", "POST", { fileBase64: await sheet([["Other Person", "emp-300", "9876500005", "other@test.example", "Professor"]]) }))).json()).rows[0].status).toBe("EMPLOYEE_ID_CONFLICT");
+
+    const meeraId = new ObjectId();
+    const token = new URL(body.issued[0].inviteUrl).pathname.split("/").pop()!;
+    state.user = await upsertUserFromFirebase({ uid: meeraId.toString(), email, email_verified: true, auth_time: Math.floor(Date.now() / 1000) } as DecodedIdToken, token);
+    expect(state.user.role).toBe("teacher");
+    expect((await completeStaff(request("/api/v1/staff-onboarding", "POST", { fullName: "Meera Shah", designation: "Associate Professor", employeeId: "EMP-300" }))).status).toBe(400);
+    // Name and phone may be corrected; an attempt to change the employee ID is ignored.
+    expect((await completeStaff(request("/api/v1/staff-onboarding", "POST", { fullName: "Meera R. Shah", designation: "Associate Professor", employeeId: "HACKED", phoneNumber: "+91 98765 11111" }))).status).toBe(200);
+    expect((await data.memberships.findOne({ institutionId, userId: new ObjectId(state.user.id) }))?.staffProfile).toEqual({ fullName: "Meera R. Shah", designation: "Associate Professor", employeeId: "EMP-300", normalizedEmployeeId: "emp-300", phoneNumber: "+91 98765 11111" });
+  });
+
+  it("refuses an employee ID another staff member already has when a teacher completes onboarding", async () => {
+    const data = collections(state.database!);
+    await data.memberships.updateOne({ institutionId, userId: teacherId }, { $set: { "staffProfile.employeeId": "EMP-9", "staffProfile.normalizedEmployeeId": "emp-9" } });
+    const newTeacher = new ObjectId();
+    await data.memberships.insertOne({ institutionId, userId: newTeacher, role: "teacher", status: "APPROVED", createdAt: new Date(), updatedAt: new Date() });
+    state.user = { ...actor(newTeacher, "teacher"), onboardingComplete: false };
+    expect((await completeStaff(request("/api/v1/staff-onboarding", "POST", { fullName: "New Teacher", designation: "Professor", employeeId: "emp-9" }))).status).toBe(409);
+    expect((await completeStaff(request("/api/v1/staff-onboarding", "POST", { fullName: "New Teacher", designation: "Professor", employeeId: "EMP-10" }))).status).toBe(200);
   });
 
   it("creates a college, full initial catalog, and no-email first-admin invitation atomically", async () => {

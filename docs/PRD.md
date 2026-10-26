@@ -1,6 +1,6 @@
 # CollegeBox.com Product Requirements Document
 
-> Status (26 October 2026): this document describes the product as built, including invite-only access for every account with Excel roster import and required student enrollment numbers (§6.2–§6.4, §7.1), subject-wise student regularization requests and teacher regularization of their own sessions all semester (§7.7), a required subject and a required Lecture/Lab type on every attendance session, lab groups (§7.8), one phone per check-in (§7.3), a progress state while signing out (§12), indoor-tolerant location verification (§8.1), and semester-wise student reports and teacher class reports with Excel (xlsx) downloads only — PDF downloads were removed (§9). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, saved room locations (see [Geofencing options](GEOFENCING.md)), an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
+> Status (26 October 2026): this document describes the product as built, including invite-only access for every account with Excel student and teacher roster imports and required student enrollment numbers (§6.2–§6.4, §7.1), subject-wise student regularization requests and teacher regularization of their own sessions all semester (§7.7), a required subject and a required Lecture/Lab type on every attendance session, lab groups (§7.8), one phone per check-in (§7.3), a progress state while signing out (§12), indoor-tolerant location verification (§8.1), and semester-wise student reports and teacher class reports with Excel (xlsx) downloads only — PDF downloads were removed (§9). Requirements that are not yet built are marked **Planned**; the main ones are administrator escalation of regularization requests (see [Corrections plan](CORRECTIONS_PLAN.md)), rotating codes, saved room locations (see [Geofencing options](GEOFENCING.md)), an in-app QR scanner, an admin audit-log view, and account-data access/deletion workflows. Hosting and release gates are in [Deployment](DEPLOYMENT.md).
 
 | Field | Value |
 | --- | --- |
@@ -61,6 +61,7 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - Invite-only access: only invited people, existing college members, and platform operators can sign in.
 - Platform-operator college creation and college administrator provisioning (college self-application and student self-enrolment were removed).
 - Administrator roster import (Excel, .xlsx) that issues exact-email student invitations for a fixed program, batch, domain, and class.
+- Administrator teacher import (Excel, .xlsx) that issues exact-email teacher invitations with the teacher's details prefilled for onboarding.
 - One-time administrator and exact-email staff invitations with direct catalog-based class attendance.
 - Academic terms, programs, duration-based batches, embedded domains/classes, and subjects, imported as a catalog, plus semester advancement.
 - A required subject, chosen from the program's active subjects, and a required type (Lecture or Lab) on every attendance session.
@@ -122,7 +123,7 @@ A teacher can:
 A college administrator can:
 
 - Configure the institution's academic structure.
-- Invite and deactivate teachers and configure the academic catalog.
+- Invite teachers one at a time or from an Excel sheet, deactivate teachers, and configure the academic catalog.
 - Approve, reject, deactivate, and reactivate student memberships, and import a student roster that issues invitations.
 - Advance a batch to its next semester.
 - Set up lab groups for a class and assign students to them (§7.8).
@@ -164,6 +165,7 @@ Each program defines its duration in years, complete semester sequence, domain l
 - Students join only through an administrator's roster invitation; there is no student self-registration.
 - Deactivated or rejected students cannot re-enrol themselves in the same college.
 - A college roll number and a university enrollment number must each be unique within an institution (among memberships and among active invitations).
+- A staff employee ID must be unique within an institution, ignoring case (among staff memberships and among active teacher invitations).
 - Deactivated memberships cannot start sessions, check in, or access new reports.
 
 ### 6.3 Student onboarding information
@@ -194,6 +196,8 @@ Gender is optional; date of birth is required. If a prefilled detail is wrong, t
 
 Roster invitations come from an administrator Excel (.xlsx) import (up to 100 students, 200 KB) for an exact program, batch, domain, and class. The downloadable template has the columns **Roll number**, **Enrollment number**, **Full name**, **Email**, and an optional **Lab group** (the group code), formatted as text so leading zeros survive. Columns may be in any order, and headers are matched ignoring case, spaces, and punctuation, with common aliases such as "Roll No.", "Enrolment No", "Name", and "Group"; blank rows are skipped, and a repeated email, roll number, or enrollment number within the file rejects it. An unknown lab group code blocks the import. A dry run flags each row (ready, roll-number conflict, enrollment-number conflict, access conflict, already registered, placement conflict, already invited, invitation conflict, lab group conflict) before invitations are issued by email or as copyable links; after issuing, the administrator can download the private links as an Excel file (Roll number, Enrollment number, Full name, Email, Invitation link, Expires). Approval does not weaken server-side catalog validation, roll- and enrollment-number uniqueness, exact-class checks, or tenant isolation.
 
+Teacher invitations can also come from an administrator Excel (.xlsx) import (up to 100 teachers, 200 KB) in **Admin → People**, above the student import; administrators are still invited one at a time. The downloadable template has the columns **Full name**, **Employee ID**, **Phone number**, **Email**, and **Designation**, all required, matched the same way (aliases such as "Name", "Emp ID", and "Mobile"); a repeated email or employee ID within the file rejects it. A dry run flags each row (ready, already registered, already invited, access conflict, invitation conflict, employee ID conflict) before invitations are issued; the private links download as an Excel file (Full name, Employee ID, Designation, Phone number, Email, Invitation link, Expires). A teacher invited this way finds name, designation, and phone number prefilled at staff onboarding and may correct them; the phone number is required and the employee ID is fixed to the administrator's value.
+
 ## 7. Core product flows
 
 ### 7.1 Institution setup
@@ -202,7 +206,7 @@ Roster invitations come from an administrator Excel (.xlsx) import (up to 100 st
 2. The operator creates the college at `/internal/add-new-college`, which issues an email-bound one-time link for its first administrator (emailed when email is configured, otherwise copied). Colleges can no longer apply themselves: `/college/register` only explains that CollegeBox is invite only, and `/platform` still reviews applications submitted earlier.
 3. The first administrator accepts the link and completes their profile.
 4. The administrator configures programs with duration, embedded domains/classes, semesters, batches, and subjects.
-5. The administrator invites teachers; approved teachers use the active catalog directly.
+5. The administrator invites teachers, one at a time or from an Excel sheet; approved teachers use the active catalog directly.
 6. The administrator imports student rosters, which invite each student to their exact class.
 
 The institution provides its academic catalog as a nested setup payload containing programs, imported by an administrator at `/admin/setup`, by an operator, or with the `db:import-catalog` CLI. Each program contains its duration, semester sequence, domains with classes, and batches with a start year and active semester number. CollegeBox derives each batch end year from program duration. Programs embed bounded domain/class catalogs with stable IDs; semesters and batches remain separate collections so attendance and historical records remain referentially safe.
@@ -372,7 +376,7 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 ### 9.3 College administrator dashboard
 
 - Institution and academic configuration.
-- Teacher invitations, roles, and academic-catalog configuration.
+- Teacher invitations (one at a time or from an Excel sheet), roles, and academic-catalog configuration.
 - Attendance summaries by term, program, batch, domain, class, subject, teacher, and student.
 - Pending student approvals, Excel roster import (with roll and enrollment numbers and an optional lab group column), lab groups (**Academics → Lab groups**), and semester advancement.
 - Unresolved exception counts; regularization request counts and an administrator request queue are Planned.

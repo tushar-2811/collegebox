@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections, type StudentPlacement } from "@/lib/db/models";
-import { invitationLinksWorkbook, MAX_ROSTER_BYTES, parseStudentRoster, studentRosterTemplate } from "@/lib/domain/roster";
+import { studentInvitationLinksWorkbook, MAX_ROSTER_BYTES, parseStudentRoster, studentRosterTemplate } from "@/lib/domain/roster";
 import { issueCollegeInvite, StaffInviteError, validateStudentPlacement } from "@/lib/auth/staff-invites";
 import { emailConfigured } from "@/lib/email/outbox";
 import { withApiGuard } from "@/lib/security/api-guard";
@@ -72,7 +72,7 @@ async function importRoster(request: Request) {
     }
     return results;
   });
-  const linksWorkbook = (await invitationLinksWorkbook(issued)).toString("base64");
+  const linksWorkbook = (await studentInvitationLinksWorkbook(issued)).toString("base64");
   return NextResponse.json({ issued, skipped: preview.length - issued.length, linksWorkbook });
 }
 
