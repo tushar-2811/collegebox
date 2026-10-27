@@ -1132,6 +1132,19 @@ textarea {
 .request-reason { margin: 0; border-left: 3px solid var(--color-indigo); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
 .request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .download-control { display: grid; justify-items: start; gap: 6px; }
+.date-filter { display: grid; gap: 10px; }
+.date-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.date-filter-icon { color: var(--color-ink-muted); margin-right: 2px; }
+.filter-chip { min-height: 32px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-ink); padding: 4px 12px; font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+.filter-chip:hover { border-color: var(--color-indigo); }
+.filter-chip.active { border-color: var(--color-indigo); background: var(--color-indigo); color: #fff; }
+.filter-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.date-filter-custom { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 180px) auto; justify-content: start; align-items: end; gap: 10px; }
+@media (max-width: 600px) {
+  .date-filter-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .date-filter-custom .button { grid-column: 1 / -1; }
+}
+.list-filter { padding: 14px 20px; border-bottom: 1px solid var(--color-border); }
 .regularize-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .date-with-clear { display: flex; align-items: center; gap: 6px; }
 .regularize-day .surface-header { flex-wrap: wrap; gap: 8px; }

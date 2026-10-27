@@ -3,17 +3,23 @@ import { KindChip } from "@/components/kind-chip";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { requireRole } from "@/lib/auth/session";
-import { getTeacherSessions, getTeacherSessionCounts, getUserContext, shellUser } from "@/lib/data/live";
+import { DateFilter } from "@/components/date-filter";
+import { getTeacherSessionList, getTeacherSessionCounts, getUserContext, shellUser } from "@/lib/data/live";
+import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
 
-export default async function TeacherSessionsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  const rawPage = Number((await searchParams).page);
+export default async function TeacherSessionsPage({ searchParams }: { searchParams: Promise<{ page?: string; from?: string; to?: string }> }) {
+  const params = await searchParams;
+  const rawPage = Number(params.page);
+  const range = parseDayRange(params.from, params.to);
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 && rawPage <= 100000 ? rawPage : 1;
   const user = await requireRole("teacher");
-  const [context, sessions, counts] = await Promise.all([
+  const [context, list, counts] = await Promise.all([
     getUserContext(user),
-    getTeacherSessions(user, page),
+    getTeacherSessionList(user, page, range),
     getTeacherSessionCounts(user),
   ]);
+  const { sessions, total, timezone } = list;
+  const pageHref = (target: number) => `/teacher/sessions?${new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), page: String(target) })}`;
   return (
     <ProductShell
       role="teacher"
@@ -33,20 +39,21 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
         </div>
       </div>
       <section className="surface">
+        {counts.total > 0 ? <div className="list-filter"><DateFilter range={range} today={today(timezone)} label="Filter sessions by date" /></div> : null}
         {sessions.length === 0 ? (
           <div className="empty-state">
             <div>
               <span className="empty-state-icon">
                 <Inbox size={26} />
               </span>
-              <h3>No stored sessions</h3>
-              <p>Your first attendance session will appear here.</p>
+              <h3>{isFiltered(range) ? "No sessions on these dates" : "No stored sessions"}</h3>
+              <p>{isFiltered(range) ? "Choose other dates, or All dates to see every session." : "Your first attendance session will appear here."}</p>
             </div>
           </div>
         ) : (
           <>
             <div className="surface-header">
-              <h2>{counts.total} sessions</h2>
+              <h2>{total} {total === 1 ? "session" : "sessions"}{isFiltered(range) ? ` · ${dayRangeLabel(range)}` : ""}</h2>
             </div>
             <div className="surface-body record-list">
               {sessions.map((session) => (
@@ -64,7 +71,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
                           ? session.openedAt.toLocaleString("en-IN", {
                               dateStyle: "medium",
                               timeStyle: "short",
-                              timeZone: "Asia/Kolkata",
+                              timeZone: timezone,
                             })
                           : "",
                       ]
@@ -85,7 +92,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
           </>
         )}
       </section>
-      <div className="page-actions">{page > 1 ? <ButtonLink href={`/teacher/sessions?page=${page - 1}`} aria-label="Previous page"><ArrowLeft size={18} /></ButtonLink> : null}<span>Page {page} of {Math.max(1, Math.ceil(counts.total / 50))}</span>{page * 50 < counts.total ? <ButtonLink href={`/teacher/sessions?page=${page + 1}`} aria-label="Next page"><ArrowRight size={18} /></ButtonLink> : null}</div>
+      <div className="page-actions">{page > 1 ? <ButtonLink href={pageHref(page - 1)} aria-label="Previous page"><ArrowLeft size={18} /></ButtonLink> : null}<span>Page {page} of {Math.max(1, Math.ceil(total / 50))}</span>{page * 50 < total ? <ButtonLink href={pageHref(page + 1)} aria-label="Next page"><ArrowRight size={18} /></ButtonLink> : null}</div>
     </ProductShell>
   );
 }

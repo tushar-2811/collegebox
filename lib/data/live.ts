@@ -1,4 +1,5 @@
 import "server-only";
+import { dayRangeBounds, type DayRange } from "@/lib/domain/date-range";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
 
 import { ObjectId } from "mongodb";
@@ -87,10 +88,10 @@ export type LiveAttendanceRow = {
   canRequestRegularization: boolean;
 };
 
-export async function getStudentAttendance(user: AppUser, page = 1) {
+export async function getStudentAttendance(user: AppUser, page = 1, range: DayRange = { from: null, to: null }) {
   if (user.activeInstitutionId) await finalizeExpiredSessions({ institutionId: new ObjectId(user.activeInstitutionId) });
   const database = await getDatabase();
-  if (!user.activeInstitutionId) return { rows: [], total: 0, present: 0, absent: 0, unverified: 0, overall: null, classes: [] };
+  if (!user.activeInstitutionId) return { rows: [], total: 0, present: 0, absent: 0, unverified: 0, overall: null, classes: [], rowTotal: 0, timezone: "Asia/Kolkata" };
   const userId = new ObjectId(user.id);
   const institutionId = new ObjectId(user.activeInstitutionId);
   const data = collections(database);
@@ -110,14 +111,19 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
   type Counts = { total: number; present: number; absent: number; unverified: number };
   type ClassGroup = Counts & { _id: { termId: ObjectId; classId: ObjectId; batchId: ObjectId; subjectId?: ObjectId | null }; code: string; name: string; subjectName?: string | null; programName: string; termName: string };
   type JoinedRecord = AttendanceRecordDocument & { _id: ObjectId; session?: AttendanceSessionDocument; requests: Pick<RegularizationRequestDocument, "attempt" | "status" | "decisionNote">[] };
-  const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; rows: JoinedRecord[] }>([
+  // The date filter narrows the listed rows only; the summary and per-class totals always cover everything.
+  const bounds = dayRangeBounds(range, timezone);
+  const rowFilter = bounds ? [{ $match: { "session.openedAt": bounds } }] : [];
+  const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; rows: JoinedRecord[]; rowTotal: { n: number }[] }>([
     { $match: { institutionId, studentId: userId } },
     { $lookup: { from: "attendanceSessions", let: { sessionId: "$sessionId" }, pipeline: [{ $match: { institutionId, $expr: { $eq: ["$_id", "$$sessionId"] } } }], as: "session" } },
     { $unwind: { path: "$session", preserveNullAndEmptyArrays: true } },
     { $facet: {
       summary: [{ $group: { _id: null, ...sums } }],
       classes: [{ $match: { "session.classId": { $exists: true } } }, { $group: { _id: { termId: "$session.termId", classId: "$session.classId", batchId: "$session.batchId", subjectId: "$session.subjectId" }, ...sums, code: { $first: "$session.classCode" }, name: { $first: "$session.className" }, subjectName: { $first: "$session.subjectName" }, programName: { $first: "$session.programName" }, termName: { $first: "$session.termName" } } }],
+      rowTotal: [...rowFilter, { $count: "n" }],
       rows: [
+        ...rowFilter,
         { $sort: { "session.openedAt": -1, _id: -1 } }, { $skip: (Math.max(1, page) - 1) * 50 }, { $limit: 50 },
         { $lookup: { from: "regularizationRequests", let: { recordId: "$_id" }, pipeline: [{ $match: { institutionId, studentId: userId, $expr: { $eq: ["$recordId", "$$recordId"] } } }, { $sort: { attempt: 1 } }, { $project: { _id: 0, attempt: 1, status: 1, decisionNote: 1 } }], as: "requests" } },
       ],
@@ -154,19 +160,24 @@ export async function getStudentAttendance(user: AppUser, page = 1) {
   const overall = resolved === 0 ? null : (present / resolved) * 100;
 
   const classes = (result?.classes ?? []).map((group) => ({ id: [group._id.termId, group._id.classId, group._id.batchId, group._id.subjectId ?? "none"].join(":"), code: group.code, name: group.subjectName ?? group.name, detail: [group.subjectName ? group.name : null, group.programName, group.termName].filter(Boolean).join(" · "), present: group.present, absent: group.absent, unverified: group.unverified }));
-  return { rows, total, present, absent, unverified, overall, classes };
+  return { rows, total, present, absent, unverified, overall, classes, rowTotal: result?.rowTotal[0]?.n ?? 0, timezone };
 }
 
-export async function getTeacherSessions(user: AppUser, page = 1) {
-  if (user.activeInstitutionId) await finalizeExpiredSessions({ institutionId: new ObjectId(user.activeInstitutionId), teacherId: new ObjectId(user.id) });
-  const database = await getDatabase();
-  if (!user.activeInstitutionId) return [];
-  return collections(database).attendanceSessions
-    .find({ institutionId: new ObjectId(user.activeInstitutionId), teacherId: new ObjectId(user.id) })
-    .sort({ openedAt: -1 })
-    .skip((Math.max(1, page) - 1) * 50)
-    .limit(50)
-    .toArray();
+// The teacher's own sessions, newest first, optionally limited to a date range (college timezone), with the
+// matching count for paging.
+export async function getTeacherSessionList(user: AppUser, page = 1, range: DayRange = { from: null, to: null }) {
+  if (!user.activeInstitutionId) return { sessions: [], total: 0, timezone: "Asia/Kolkata" };
+  const institutionId = new ObjectId(user.activeInstitutionId);
+  await finalizeExpiredSessions({ institutionId, teacherId: new ObjectId(user.id) });
+  const data = collections(await getDatabase());
+  const timezone = (await data.institutions.findOne({ _id: institutionId }, { projection: { timezone: 1 } }))?.timezone ?? "Asia/Kolkata";
+  const bounds = dayRangeBounds(range, timezone);
+  const filter = { institutionId, teacherId: new ObjectId(user.id), ...(bounds ? { openedAt: bounds } : {}) };
+  const [sessions, total] = await Promise.all([
+    data.attendanceSessions.find(filter).sort({ openedAt: -1 }).skip((Math.max(1, page) - 1) * 50).limit(50).toArray(),
+    data.attendanceSessions.countDocuments(filter),
+  ]);
+  return { sessions, total, timezone };
 }
 
 export async function getTeacherSessionCounts(user: AppUser) {
