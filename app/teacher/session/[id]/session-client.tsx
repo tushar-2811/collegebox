@@ -319,7 +319,7 @@ export function SessionClient({
                 {roster.map((student) => (
                   <div className="roster-row" key={student.id}>
                     <span className="avatar">{student.avatar}</span>
-                    <div>
+                    <div className="roster-info">
                       <strong>{student.name}</strong>
                       <span>
                         {student.rollNumber}
