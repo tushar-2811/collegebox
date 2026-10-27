@@ -581,6 +581,15 @@ textarea {
   padding-top: 42px;
 }
 
+/* Every page stacks its top-level blocks with one gap, so banners, notices and cards never touch. */
+.product-content,
+.page-skeleton { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 24px; }
+.product-content > .page-heading,
+.product-content > .metric-grid,
+.product-content > .session-banner,
+.page-skeleton > .page-heading,
+.page-skeleton > .metric-grid { margin-bottom: 0; }
+
 .page-heading {
   display: flex;
   align-items: flex-end;
@@ -1067,6 +1076,7 @@ textarea {
   }
   .mobile-topbar .wordmark { font-size: 1.55rem; }
   .product-content { padding-top: 26px; }
+  .product-content, .page-skeleton { gap: 16px; }
   .page-heading { align-items: stretch; flex-direction: column; margin-bottom: 22px; }
   .page-heading h1 { font-size: 3rem; }
   .page-actions { display: grid; }
