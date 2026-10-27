@@ -5,6 +5,7 @@ import {
   Building2,
   BookOpen,
   CalendarCheck,
+  CalendarCheck2,
   FileBarChart,
   History,
   Home,
@@ -40,6 +41,7 @@ const navigation: Record<UserRole, NavItem[]> = {
     { label: "Home", href: "/student", icon: Home },
     { label: "Mark attendance", href: "/student/check-in", icon: ScanLine, mobilePrimary: true },
     { label: "History", href: "/student/history", icon: History },
+    { label: "Regularize", href: "/student/regularize", icon: CalendarCheck2 },
     { label: "Profile", href: "/student/profile", icon: UserRound },
   ],
   teacher: [

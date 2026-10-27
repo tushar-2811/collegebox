@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, FileBarChart, Inbox } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarCheck2, FileBarChart, Inbox } from "lucide-react";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { HistoryRecord } from "./history-record";
@@ -30,9 +30,13 @@ export default async function StudentHistoryPage({ searchParams }: { searchParam
           <p>Marked absent for a class you attended? Request regularization and your teacher can mark you present.</p>
         </div>
         <div className="page-actions">
+          <ButtonLink href="/student/regularize" variant="secondary">
+            <CalendarCheck2 size={18} /> Regularize by date
+          </ButtonLink>
           <ButtonLink href="/student" variant="secondary">
             <FileBarChart size={18} /> Semester report
           </ButtonLink>
+
         </div>
       </div>
       <section className="surface">
