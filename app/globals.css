@@ -1091,9 +1091,12 @@ textarea {
   .compact-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .compact-metrics .metric-card { min-height: 96px; padding: 12px; }
   .compact-metrics .metric-label { font-size: 0.65rem; }
-  .roster-row { grid-template-columns: auto minmax(0, 1fr) auto; padding-inline: 14px; }
-  .roster-row .status-chip { grid-column: 2; justify-self: start; }
-  .roster-actions { grid-column: 3; grid-row: 1 / 3; }
+  /* Phone card: avatar | name and roll, with the status chips underneath | edit button. */
+  .roster-row { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; padding: 12px 14px; }
+  .roster-row > .avatar { grid-column: 1; grid-row: 1 / 3; align-self: start; }
+  .roster-row > .roster-info { grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere; }
+  .roster-row > .record-status { grid-column: 2; grid-row: 2; justify-content: flex-start; }
+  .roster-actions { grid-column: 3; grid-row: 1 / 3; align-self: center; }
   .admin-checklist > div { grid-template-columns: auto 1fr; padding: 12px 0; }
   .admin-checklist .button { grid-column: 2; justify-self: start; }
   .academic-grid { grid-template-columns: 1fr; }
