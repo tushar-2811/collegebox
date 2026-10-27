@@ -2,7 +2,7 @@
 
 import { CalendarRange, LoaderCircle } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { dayPresets, dayRangeLabel, type DayRange } from "@/lib/domain/date-range";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ export function DateFilter({ range, today, label = "Filter by date" }: { range: 
   const pathname = usePathname();
   const params = useSearchParams();
   const [pending, startTransition] = useTransition();
+  const id = useId();
   const presets = dayPresets(today);
   const active = presets.find((preset) => preset.range.from === range.from && preset.range.to === range.to);
   const [custom, setCustom] = useState(!active);
@@ -41,8 +42,8 @@ export function DateFilter({ range, today, label = "Filter by date" }: { range: 
       </div>
       {custom ? (
         <form className="date-filter-custom" onSubmit={(event) => { event.preventDefault(); apply({ from: from || null, to: to || null }); }}>
-          <div className="field"><label htmlFor={`${label}-from`}>From</label><input className="input" id={`${label}-from`} type="date" value={from} max={to || today} onChange={(event) => setFrom(event.target.value)} /></div>
-          <div className="field"><label htmlFor={`${label}-to`}>To</label><input className="input" id={`${label}-to`} type="date" value={to} min={from || undefined} max={today} onChange={(event) => setTo(event.target.value)} /></div>
+          <div className="field"><label htmlFor={`${id}-from`}>From</label><input className="input" id={`${id}-from`} type="date" value={from} max={to || today} onChange={(event) => setFrom(event.target.value)} /></div>
+          <div className="field"><label htmlFor={`${id}-to`}>To</label><input className="input" id={`${id}-to`} type="date" value={to} min={from || undefined} max={today} onChange={(event) => setTo(event.target.value)} /></div>
           <Button type="submit" variant="secondary" disabled={pending || (!from && !to)}>Apply</Button>
         </form>
       ) : null}
