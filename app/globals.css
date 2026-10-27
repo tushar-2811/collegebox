@@ -431,20 +431,12 @@ textarea {
 .vision-principles .editorial-card { min-height: 240px; }
 .vision-principles .editorial-card h3 { margin-top: 40px; max-width: none; }
 .vision-principles .editorial-card p { max-width: 460px; }
-.vision-measures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.vision-measures div { border-top: 2px solid var(--color-ink); padding-top: 16px; }
-.vision-measures strong { display: block; font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 2.6rem; line-height: 1; }
-.vision-measures span { display: block; margin-top: 8px; color: var(--color-ink-muted); font-size: 0.875rem; }
 .vision-note { margin: 24px 0 0; color: var(--color-ink-muted); font-family: var(--font-mono), ui-monospace, monospace; font-size: 0.8rem; }
-@media (max-width: 1023px) {
-  .vision-measures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
-}
 @media (max-width: 767px) {
   .vision-hero { padding: 48px 0 40px; }
   .vision-statement { grid-template-columns: 1fr; gap: 24px; }
   .vision-principles { grid-template-columns: 1fr; }
   .vision-roadmap > li { grid-template-columns: 1fr; gap: 12px; padding: 22px 20px; }
-  .vision-measures strong { font-size: 2.1rem; }
 }
 
 .button {
