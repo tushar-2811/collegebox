@@ -149,7 +149,7 @@ The workflows that create or change several documents use MongoDB transactions:
 - Staff profile completion: membership profile (with the employee ID from the invite's `staffPlacement` for an Excel-imported teacher), global display name, and audit event.
 - Invited student profile completion: membership profile (copied from the invite's placement, with roll and enrollment numbers), semester enrollment, active institution, and audit event.
 - Institution application review (applications already pending): approval activates the institution and issues a first-admin invite; rejection records the reason.
-- Semester advancement: batch active term, current student profiles, new-term enrollments, and audit event.
+- Semester advancement (one transaction per batch, also in bulk): batch active term, current student profiles, new-term enrollments, the batch's open student invitations moved to the new semester, and audit event.
 - Attendance start: teacher evidence, session (with subject, type, and lab group snapshot), roster snapshot (only the chosen lab group's enrollments for a group lab), and audit event.
 - Student check-in: same-device lookup in the session, conditional attendance update (with `deviceHash`), location evidence, and audit event. Claiming the open session first serializes check-ins, so the same-device check cannot race.
 - Session close: session state, absent conversion, and audit event.

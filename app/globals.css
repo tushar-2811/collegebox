@@ -1129,6 +1129,9 @@ textarea {
 .request-reason { margin: 0; border-left: 3px solid var(--color-indigo); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
 .request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .download-control { display: grid; justify-items: start; gap: 6px; }
+.batch-row .checkbox-row span { display: grid; }
+.advance-results { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.advance-results li { display: flex; align-items: flex-start; gap: 6px; }
 .report-cascade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 900px) { .report-cascade { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .report-cascade { grid-template-columns: 1fr; } }
