@@ -581,6 +581,15 @@ textarea {
   padding-top: 42px;
 }
 
+/* Every page stacks its top-level blocks with one gap, so banners, notices and cards never touch. */
+.product-content,
+.page-skeleton { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 24px; }
+.product-content > .page-heading,
+.product-content > .metric-grid,
+.product-content > .session-banner,
+.page-skeleton > .page-heading,
+.page-skeleton > .metric-grid { margin-bottom: 0; }
+
 .page-heading {
   display: flex;
   align-items: flex-end;
@@ -768,6 +777,9 @@ textarea {
   background: #fff;
   color: var(--color-ink);
 }
+/* iOS Safari sizes date inputs to their content and lets them spill out of narrow columns. */
+.input[type="date"] { display: block; min-width: 0; -webkit-appearance: none; appearance: none; text-align: left; }
+.input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .input:hover,
 .select:hover { border-color: #9fa8b9; }
 .input:focus,
@@ -1064,6 +1076,7 @@ textarea {
   }
   .mobile-topbar .wordmark { font-size: 1.55rem; }
   .product-content { padding-top: 26px; }
+  .product-content, .page-skeleton { gap: 16px; }
   .page-heading { align-items: stretch; flex-direction: column; margin-bottom: 22px; }
   .page-heading h1 { font-size: 3rem; }
   .page-actions { display: grid; }
@@ -1142,10 +1155,13 @@ textarea {
 .filter-chip:hover { border-color: var(--color-indigo); }
 .filter-chip.active { border-color: var(--color-indigo); background: var(--color-indigo); color: #fff; }
 .filter-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.date-filter-custom { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 180px) auto; justify-content: start; align-items: end; gap: 10px; }
+/* Wraps instead of overlapping: Safari gives date inputs a fixed minimum width that ignores width: 100%. */
+.date-filter-custom { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.date-filter-custom .field { flex: 1 1 150px; min-width: 0; max-width: 220px; }
+.date-filter-custom .button { flex: 0 0 auto; }
 @media (max-width: 600px) {
-  .date-filter-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .date-filter-custom .button { grid-column: 1 / -1; }
+  .date-filter-custom .field { max-width: none; }
+  .date-filter-custom .button { flex-basis: 100%; }
 }
 .list-filter { padding: 14px 20px; border-bottom: 1px solid var(--color-border); }
 .regularize-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
