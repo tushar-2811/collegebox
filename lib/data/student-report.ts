@@ -46,7 +46,7 @@ export function groupBySubject(entries: { status: AttendanceStatus; subjectId?: 
   return { subjects, overall: { ...overall, percentage: attendanceRate(overall) } };
 }
 
-async function studentScope(user: AppUser) {
+export async function studentScope(user: AppUser) {
   if (user.role !== "student" || !user.activeInstitutionId) return null;
   const institutionId = new ObjectId(user.activeInstitutionId);
   const userId = new ObjectId(user.id);

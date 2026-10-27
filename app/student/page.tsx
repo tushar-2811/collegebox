@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
   CalendarCheck,
+  CalendarCheck2,
   CheckCircle2,
   Inbox,
   ScanLine,
+  Send,
   TrendingUp,
 } from "lucide-react";
 import { AttendanceTable } from "@/components/attendance-table";
@@ -21,7 +23,6 @@ import {
 import { getStudentSemesterReport, getStudentSemesters } from "@/lib/data/student-report";
 import { percentageText } from "@/lib/domain/reports";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
-import { RegularizeSubject } from "./regularize-subject";
 import { SemesterPicker } from "./semester-picker";
 
 export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ term?: string | string[] }> }) {
@@ -59,6 +60,9 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
           <ButtonLink href="/student/check-in" size="large">
             <ScanLine size={19} /> Mark attendance
           </ButtonLink>
+          <ButtonLink href="/student/regularize" variant="secondary" size="large">
+            <CalendarCheck2 size={19} /> Regularize attendance
+          </ButtonLink>
         </div>
       </div>
       <section className="metric-grid" aria-label="Semester attendance summary">
@@ -91,7 +95,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
                   return {
                     key: subject.key, label, present: subject.present, total: subject.total, percentage: subject.percentage,
                     detail: [subject.code, subject.pendingRequests ? `${subject.pendingRequests} awaiting teacher` : null].filter(Boolean).join(" · ") || undefined,
-                    action: subject.requestable.length ? <RegularizeSubject key={subject.requestable.map((absence) => absence.recordId).join(",")} subject={label} absences={subject.requestable} /> : undefined,
+                    action: subject.requestable.length ? <ButtonLink href={`/student/regularize?${new URLSearchParams({ subject: `${subject.subject}|${subject.sessionType}` })}`} variant="secondary"><Send size={15} /> Regularize ({subject.requestable.length})</ButtonLink> : undefined,
                   };
                 })}
                 overall={{ key: "overall", label: "Overall", present: report.overall.present, total: report.overall.total, percentage: report.overall.percentage }}

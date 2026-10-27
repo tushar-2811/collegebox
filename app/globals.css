@@ -27,6 +27,9 @@
 }
 
 .review-dialog {
+  /* The global reset removes the browser's margin: auto that centres a modal dialog. */
+  inset: 0;
+  margin: auto;
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   overflow: auto;
@@ -1129,6 +1132,27 @@ textarea {
 .request-reason { margin: 0; border-left: 3px solid var(--color-indigo); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
 .request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .download-control { display: grid; justify-items: start; gap: 6px; }
+.regularize-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.date-with-clear { display: flex; align-items: center; gap: 6px; }
+.regularize-day .surface-header { flex-wrap: wrap; gap: 8px; }
+.regularize-list { margin: 0; padding: 0; list-style: none; }
+.regularize-list li + li { border-top: 1px solid var(--color-border); }
+.regularize-item { display: grid; grid-template-columns: 18px 72px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 20px; cursor: default; }
+.regularize-list li.claimable .regularize-item { cursor: pointer; }
+.regularize-item input { width: 18px; height: 18px; accent-color: var(--color-indigo); }
+.regularize-time { color: var(--color-ink-muted); font-variant-numeric: tabular-nums; font-size: 0.875rem; }
+.regularize-main { display: grid; gap: 2px; min-width: 0; }
+.regularize-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.regularize-bar { position: sticky; bottom: 16px; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding: 12px 16px; border: 1px solid var(--color-indigo); border-radius: 14px; background: color-mix(in srgb, var(--color-indigo) 8%, var(--color-surface)); box-shadow: 0 8px 24px rgba(22, 32, 51, 0.12); }
+@media (max-width: 1023px) { .regularize-bar { bottom: 88px; } }
+@media (max-width: 600px) {
+  .regularize-filters { grid-template-columns: 1fr; }
+  .regularize-item { grid-template-columns: 18px minmax(0, 1fr) auto; row-gap: 4px; padding: 12px 16px; }
+  .regularize-item > :first-child { grid-row: 1; }
+  .regularize-time { grid-column: 2; grid-row: 1; }
+  .regularize-item .status-chip { grid-column: 3; grid-row: 1; }
+  .regularize-main { grid-column: 2 / 4; grid-row: 2; }
+}
 .batch-row .checkbox-row span { display: grid; }
 .advance-results { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .advance-results li { display: flex; align-items: flex-start; gap: 6px; }
@@ -1255,7 +1279,6 @@ textarea {
 .checkbox-row input { width: 18px; height: 18px; accent-color: var(--color-indigo); }
 .session-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .session-check { font-size: 0.82rem; color: var(--color-ink-muted); }
-.regularize-list { display: grid; gap: 2px; max-height: 280px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 12px; margin: 0; padding: 8px 12px; }
 .shared-device-note { color: var(--color-danger); font-weight: 650; }
 /* Row actions: a column on wide screens, under the row label on phones (keeps the table within the screen). */
 .attendance-action-inline { display: none; }

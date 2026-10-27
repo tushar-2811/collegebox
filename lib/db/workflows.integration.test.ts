@@ -51,6 +51,7 @@ import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/
 import { GET as readSession } from "@/app/api/v1/sessions/[id]/route";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
+import { getStudentSemesterClasses } from "@/lib/data/student-classes";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
 import ExcelJS from "exceljs";
 
@@ -842,6 +843,38 @@ describe("isolated MongoDB workflows", () => {
     // The rejected class can be requested once more.
     const updated = await getStudentSemesterReport(student);
     expect(updated?.subjects[0].requestable).toEqual([expect.objectContaining({ recordId: records[2]._id.toString(), retry: true })]);
+  });
+
+  it("splits a mixed selection into one request per subject and type, and lists the semester's classes by date", async () => {
+    const data = collections(state.database!);
+    const otherSubject = new ObjectId();
+    await data.subjects.insertOne({ _id: otherSubject, institutionId, programId, code: "CN-3301", name: "Computer Networks", status: "ACTIVE", createdAt: new Date(), updatedAt: new Date() });
+    const osAbsence = await absentRecord();
+    const cn = await (await createSession(crypto.randomUUID(), { subjectId: otherSubject.toString() })).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(cn.id), actorId: teacherId });
+    const lab = await (await createSession(crypto.randomUUID(), { sessionType: "LAB" })).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(lab.id), actorId: teacherId });
+    const absences = await data.attendanceRecords.find({ institutionId, studentId, status: "ABSENT" }).toArray();
+    expect(absences).toHaveLength(3);
+
+    const student = actor(studentId, "student");
+    const before = await getStudentSemesterClasses(student);
+    expect(before?.classes).toHaveLength(3);
+    expect(before?.classes.every((item) => item.status === "ABSENT" && item.requestable && /^\d{4}-\d{2}-\d{2}$/.test(item.date))).toBe(true);
+    expect(before?.firstDate).toBe(before?.lastDate);
+    expect(new Set(before?.classes.map((item) => `${item.subject}|${item.sessionType}`)).size).toBe(3);
+
+    const response = await requestUsers.run(student, () => requestRegularization(request("/api/v1/regularization-requests", "POST", { recordIds: absences.map((record) => record._id.toString()), reason: "I attended all of these classes that day.", splitBySubject: true })));
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.requested).toBe(3);
+    expect(body.groups).toHaveLength(3);
+    const requests = await data.regularizationRequests.find({ institutionId, studentId }).toArray();
+    expect(new Set(requests.map((item) => String(item.groupId))).size).toBe(3);
+    expect(new Set(requests.map((item) => `${item.subjectId}:${item.sessionType}`)).size).toBe(3);
+
+    const after = await getStudentSemesterClasses(student);
+    expect(after?.classes.every((item) => item.status === "REQUEST_PENDING" && !item.requestable)).toBe(true);
   });
 
   it("refuses mixed-subject requests and is all-or-nothing", async () => {
