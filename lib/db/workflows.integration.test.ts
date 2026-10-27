@@ -52,6 +52,7 @@ import { GET as readSession } from "@/app/api/v1/sessions/[id]/route";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { getStudentSemesterClasses } from "@/lib/data/student-classes";
+import { getStudentAttendance, getTeacherSessionList } from "@/lib/data/live";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
 import ExcelJS from "exceljs";
 
@@ -849,7 +850,7 @@ describe("isolated MongoDB workflows", () => {
     const data = collections(state.database!);
     const otherSubject = new ObjectId();
     await data.subjects.insertOne({ _id: otherSubject, institutionId, programId, code: "CN-3301", name: "Computer Networks", status: "ACTIVE", createdAt: new Date(), updatedAt: new Date() });
-    const osAbsence = await absentRecord();
+    await absentRecord();
     const cn = await (await createSession(crypto.randomUUID(), { subjectId: otherSubject.toString() })).json();
     await finalizeSession({ institutionId, sessionId: new ObjectId(cn.id), actorId: teacherId });
     const lab = await (await createSession(crypto.randomUUID(), { sessionType: "LAB" })).json();
@@ -875,6 +876,32 @@ describe("isolated MongoDB workflows", () => {
 
     const after = await getStudentSemesterClasses(student);
     expect(after?.classes.every((item) => item.status === "REQUEST_PENDING" && !item.requestable)).toBe(true);
+  });
+
+  it("filters teacher sessions and student classes by date in the college's timezone", async () => {
+    const data = collections(state.database!);
+    const ids: ObjectId[] = [];
+    for (let index = 0; index < 3; index += 1) ids.push((await absentRecord()).sessionId);
+    // 14 Oct 23:30 IST is still 14 Oct locally though it is 18:00 UTC; 13 Oct and 20 Oct fall outside 14–15 Oct.
+    const openedAt = [new Date("2026-10-13T10:00:00Z"), new Date("2026-10-14T18:00:00Z"), new Date("2026-10-20T05:00:00Z")];
+    for (const [index, id] of ids.entries()) await data.attendanceSessions.updateOne({ _id: id }, { $set: { openedAt: openedAt[index] } });
+    const range = { from: "2026-10-14", to: "2026-10-15" };
+
+    const teacher = actor(teacherId, "teacher");
+    expect((await getTeacherSessionList(teacher)).total).toBe(3);
+    const filtered = await getTeacherSessionList(teacher, 1, range);
+    expect(filtered.total).toBe(1);
+    expect(filtered.sessions.map((session) => session._id.toString())).toEqual([ids[1].toString()]);
+    expect((await getTeacherSessionList(teacher, 1, { from: "2026-10-20", to: null })).total).toBe(1);
+
+    const student = actor(studentId, "student");
+    const all = await getStudentAttendance(student);
+    const day = await getStudentAttendance(student, 1, range);
+    expect(all.rowTotal).toBe(3);
+    expect(day.rowTotal).toBe(1);
+    expect(day.rows).toHaveLength(1);
+    // The filter narrows the list only; attendance totals still cover every class.
+    expect(day.total).toBe(all.total);
   });
 
   it("refuses mixed-subject requests and is all-or-nothing", async () => {

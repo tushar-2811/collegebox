@@ -12,17 +12,23 @@ import { ButtonLink } from "@/components/ui/button";
 import { MetricCard } from "@/components/ui/metric-card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { requireRole } from "@/lib/auth/session";
-import { getTeacherSessions, getTeacherSessionCounts, getUserContext, shellUser } from "@/lib/data/live";
+import { DateFilter } from "@/components/date-filter";
+import { getTeacherSessionList, getTeacherSessionCounts, getUserContext, shellUser } from "@/lib/data/live";
+import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
 import { countPendingRegularizations } from "@/lib/data/regularization";
 
-export default async function TeacherDashboard() {
+export default async function TeacherDashboard({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const user = await requireRole("teacher");
-  const [context, sessions, counts, pendingRequests] = await Promise.all([
+  const params = await searchParams;
+  const range = parseDayRange(params.from, params.to);
+  const [context, list, counts, pendingRequests] = await Promise.all([
     getUserContext(user),
-    getTeacherSessions(user),
+    getTeacherSessionList(user, 1, range),
     getTeacherSessionCounts(user),
     countPendingRegularizations(user),
   ]);
+  const { sessions, timezone } = list;
+  const viewAll = `/teacher/sessions${isFiltered(range) ? `?${new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}) })}` : ""}`;
   return (
     <ProductShell
       role="teacher"
@@ -88,7 +94,11 @@ export default async function TeacherDashboard() {
         />
       </section>
       <section className="surface">
-        {sessions.length === 0 ? (
+        {counts.total > 0 ? <div className="surface-header"><h2>Recent sessions{isFiltered(range) ? ` · ${dayRangeLabel(range)}` : ""}</h2><ButtonLink href={viewAll} variant="ghost">View all</ButtonLink></div> : null}
+        {counts.total > 0 ? <div className="list-filter"><DateFilter range={range} today={today(timezone)} label="Filter recent sessions by date" /></div> : null}
+        {sessions.length === 0 && isFiltered(range) ? (
+          <div className="empty-state"><div><span className="empty-state-icon"><Inbox size={26} /></span><h3>No sessions on these dates</h3><p>Choose other dates, or All dates to see your recent sessions.</p></div></div>
+        ) : sessions.length === 0 ? (
           <div className="empty-state">
             <div>
               <span className="empty-state-icon">
@@ -104,12 +114,6 @@ export default async function TeacherDashboard() {
           </div>
         ) : (
           <>
-            <div className="surface-header">
-              <h2>Recent sessions</h2>
-              <ButtonLink href="/teacher/sessions" variant="ghost">
-                View all
-              </ButtonLink>
-            </div>
             <div className="surface-body record-list">
               {sessions.slice(0, 8).map((session) => (
                 <div className="record-row" key={session._id.toString()}>
@@ -130,7 +134,7 @@ export default async function TeacherDashboard() {
                         ? session.openedAt.toLocaleString("en-IN", {
                             dateStyle: "medium",
                             timeStyle: "short",
-                            timeZone: "Asia/Kolkata",
+                            timeZone: timezone,
                           })
                         : ""}
                     </div>
