@@ -10,9 +10,9 @@ import {
   Smartphone,
   Users,
 } from "lucide-react";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { ButtonLink } from "@/components/ui/button";
-import { Wordmark } from "@/components/wordmark";
 import { redirectSignedInUser } from "@/lib/auth/redirect-signed-in";
 
 export default async function LandingPage() {
@@ -208,13 +208,7 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      <footer className="site-footer">
-        <div className="marketing-container site-footer-inner">
-          <Wordmark />
-          <span>Private, transparent attendance for real classrooms.</span>
-          <span>© 2026 CollegeBox</span>
-        </div>
-      </footer>
+      <SiteFooter />
     </main>
   );
 }

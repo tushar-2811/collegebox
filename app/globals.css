@@ -251,6 +251,7 @@ textarea {
 
 .proof-strip {
   display: grid;
+  margin-top: 56px;
   grid-template-columns: repeat(3, 1fr);
   gap: 1px;
   overflow: hidden;
@@ -390,6 +391,10 @@ textarea {
   justify-content: flex-end;
 }
 
+/* The outlined accent button is dark-on-dark inside the CTA panel. */
+.landing-cta .button-accent { border-color: #ffd767; background: #ffd767; color: var(--color-ink); }
+.landing-cta .button-accent:hover:not(:disabled) { background: #ffe38f; }
+
 .site-footer {
   padding: 48px 0;
   border-top: 1px solid var(--color-border);
@@ -397,11 +402,49 @@ textarea {
 
 .site-footer-inner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px 24px;
   color: var(--color-ink-muted);
   font-size: 0.875rem;
+}
+
+.footer-links { display: flex; flex-wrap: wrap; gap: 8px 20px; font-weight: 600; }
+.footer-links a:hover { color: var(--color-berry); }
+
+/* Vision page */
+.vision-hero { padding: 88px 0 72px; }
+.vision-hero h1 { max-width: 900px; margin: 0; font-size: clamp(3.6rem, 8vw, 6.8rem); }
+.vision-hero .hero-support { max-width: 640px; margin-bottom: 0; }
+.vision-statement { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 64px; align-items: start; }
+.vision-statement h2 { margin: 0; font-size: clamp(2.8rem, 5vw, 4.4rem); }
+.vision-statement-copy { display: grid; gap: 18px; color: #35415a; font-size: 1.02rem; line-height: 1.65; }
+.vision-statement-copy p { margin: 0; }
+.vision-roadmap { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.vision-roadmap > li { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 40px; border: 2px solid var(--color-ink); border-radius: var(--radius-panel); padding: 28px; background: var(--color-paper); }
+.vision-roadmap .mono-type { color: var(--color-berry-dark); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.vision-roadmap h3 { margin: 6px 0 0; font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 2rem; line-height: 1; }
+.vision-roadmap p { margin: 0; color: #35415a; }
+.vision-roadmap ul { display: grid; gap: 6px; margin: 12px 0 0; padding-left: 18px; color: #35415a; font-size: 0.92rem; }
+.vision-principles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.vision-principles .editorial-card { min-height: 240px; }
+.vision-principles .editorial-card h3 { margin-top: 40px; max-width: none; }
+.vision-principles .editorial-card p { max-width: 460px; }
+.vision-measures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.vision-measures div { border-top: 2px solid var(--color-ink); padding-top: 16px; }
+.vision-measures strong { display: block; font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 2.6rem; line-height: 1; }
+.vision-measures span { display: block; margin-top: 8px; color: var(--color-ink-muted); font-size: 0.875rem; }
+.vision-note { margin: 24px 0 0; color: var(--color-ink-muted); font-family: var(--font-mono), ui-monospace, monospace; font-size: 0.8rem; }
+@media (max-width: 1023px) {
+  .vision-measures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
+}
+@media (max-width: 767px) {
+  .vision-hero { padding: 48px 0 40px; }
+  .vision-statement { grid-template-columns: 1fr; gap: 24px; }
+  .vision-principles { grid-template-columns: 1fr; }
+  .vision-roadmap > li { grid-template-columns: 1fr; gap: 12px; padding: 22px 20px; }
+  .vision-measures strong { font-size: 2.1rem; }
 }
 
 .button {
@@ -1054,8 +1097,8 @@ textarea {
   .hero h1 { font-size: clamp(4rem, 19vw, 5.4rem); }
   .hero-support { margin-top: 24px; font-size: 0.92rem; }
   .hero-actions { display: grid; }
-  .hero-art { grid-row: 2; width: 124%; margin: -12px -12% 0 -12%; }
-  .proof-strip { grid-template-columns: 1fr; border-radius: 18px; }
+  .hero-art { grid-row: 2; width: 124%; margin: 28px -12% 0 -12%; }
+  .proof-strip { grid-template-columns: 1fr; margin-top: 32px; border-radius: 18px; }
   .proof-item { padding: 18px; }
   .proof-item strong { font-size: 1.65rem; }
   .marketing-section { padding: 76px 0; }
