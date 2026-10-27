@@ -6,7 +6,7 @@ import { ButtonLink } from "@/components/ui/button";
 
 export const metadata: Metadata = {
   title: "Our vision",
-  description: "CollegeBox meets new-to-credit students in college, helps them get a first credit line on UPI through regulated bank partners, and stays with them for life.",
+  description: "CollegeBox meets new-to-credit students in college, helps them get a first credit line on UPI through regulated bank partners, and stays with them for life, on the way to a digital lending bank for young people.",
 };
 
 const journey = [
@@ -34,6 +34,12 @@ const journey = [
     body: "As life moves on, so do the needs: a first bike, a course, a deposit on a flat, insurance, savings. CollegeBox aims to be the trusted place where those journeys begin, always through regulated partners.",
     points: ["Credit, savings and insurance from licensed partners", "Offers chosen for the user, not for the highest fee", "Built on the trust earned in college"],
   },
+  {
+    stage: "The long run",
+    title: "A digital bank for young people.",
+    body: "Our end goal is to become India's first complete digital lending bank built for young people: credit, savings and payments designed around how they study, earn and spend. We will apply for the licence only once we have proven we can lend responsibly through partners.",
+    points: ["Our own regulated lender, with RBI approval", "Credit and savings designed for first-time borrowers", "Everything on the phone, from first rupee to first home"],
+  },
 ];
 
 export default function VisionPage() {
@@ -48,7 +54,7 @@ export default function VisionPage() {
           <p className="hero-support">
             Millions of students in India are new to credit: no history, so no credit, so no history. CollegeBox meets
             them in college, helps them get a fair first credit line on UPI through regulated bank partners, and stays
-            with them for life.
+            with them for life, on the way to becoming a complete digital lending bank built for young people.
           </p>
         </div>
       </section>
@@ -144,7 +150,8 @@ export default function VisionPage() {
           </div>
           <p className="vision-note">
             CollegeBox does not offer credit today. Any future credit line will be provided by an RBI-regulated bank
-            partner and will be subject to its eligibility checks and terms.
+            partner and will be subject to its eligibility checks and terms. CollegeBox is not a bank or a lender; becoming
+            one would require a licence from the Reserve Bank of India.
           </p>
         </div>
       </section>
