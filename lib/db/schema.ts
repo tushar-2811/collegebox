@@ -225,6 +225,7 @@ export const collectionValidators: Record<CollectionName, Document> = {
       openedAt: date,
       closesAt: date,
       closedAt: date,
+      requireCode: { bsonType: "bool" },
       ...timestamps,
     },
   ),

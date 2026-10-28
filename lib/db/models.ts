@@ -269,6 +269,8 @@ export type AttendanceSessionDocument = {
   openedAt: Date;
   closesAt: Date;
   closedAt?: Date;
+  // When true, students must type the six-digit code; otherwise the "Class is live" card checks them in directly.
+  requireCode?: boolean;
   createdAt: Date;
   updatedAt: Date;
 };

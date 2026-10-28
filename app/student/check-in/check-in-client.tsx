@@ -8,8 +8,11 @@ import {
   MapPin,
   Navigation,
   ShieldAlert,
+  WifiOff,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { attendanceBuffer, bufferText } from "@/lib/domain/attendance-buffer";
+import type { LocationReading } from "@/lib/location/capture";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { KindChip } from "@/components/kind-chip";
@@ -24,7 +27,13 @@ type Step =
   | "locating"
   | "success"
   | "review"
+  | "recorded"
+  | "waiting"
   | "error";
+type Standing = { subject: string; sessionType: "LECTURE" | "LAB"; present: number; total: number; minimumPercent: number };
+// How often to retry a check-in that couldn't reach the server, and how old a saved location may be when it's resent.
+const RETRY_MS = 10_000;
+const FRESH_LOCATION_MS = 90_000;
 type SessionSummary = {
   id: string;
   program: string;
@@ -43,24 +52,31 @@ type SessionSummary = {
 export function CheckInClient({
   shellUser,
   initialCode = "",
+  initialSessionId = "",
 }: {
   shellUser: { name: string; detail: string; initials: string };
   initialCode?: string;
+  // From the "Class is live" card: check in to this session without typing the code.
+  initialSessionId?: string;
 }) {
   const [code, setCode] = useState(initialCode);
-  const [step, setStep] = useState<Step>("code");
+  const [step, setStep] = useState<Step>(initialSessionId ? "finding" : "code");
+  const [standing, setStanding] = useState<Standing | null>(null);
+  // A check-in that couldn't reach the server, kept to resend when the phone is back online.
+  const waiting = useRef<{ location: LocationReading | null } | null>(null);
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [accuracy, setAccuracy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [locationIssue, setLocationIssue] = useState<LocationIssue | null>(null);
 
-  async function continueWithCode() {
+  // Without a code, the session from the "Class is live" card is used.
+  const byCode = code.length === 6;
+
+  const findSession = useCallback(async (query: string) => {
     setStep("finding");
     setError(null);
     try {
-      const response = await fetch(
-        `/api/v1/check-ins?code=${encodeURIComponent(code)}`,
-      );
+      const response = await fetch(`/api/v1/check-ins?${query}`);
       const body = (await response.json().catch(() => null)) as {
         error?: string;
         session?: SessionSummary;
@@ -76,42 +92,80 @@ export function CheckInClient({
       setError("Connection lost. Try finding the class again.");
       setStep("code");
     }
+  }, []);
+
+  function continueWithCode() {
+    void findSession(new URLSearchParams({ code }).toString());
   }
 
-  async function submitLocation(
-    location: {
-      latitude: number;
-      longitude: number;
-      accuracyMetres: number;
-      capturedAt: string;
-    } | null,
-  ) {
-    setStep("locating");
-    // A later failure here is about the server, not location, so drop the location help.
-    if (location) setLocationIssue(null);
+  useEffect(() => {
+    if (!initialSessionId) return;
+    const start = window.setTimeout(() => void findSession(new URLSearchParams({ session: initialSessionId }).toString()), 0);
+    return () => window.clearTimeout(start);
+  }, [initialSessionId, findSession]);
+
+  // Sends the check-in. Returns false only when the server couldn't be reached, so the caller can wait and retry.
+  const send = useCallback(async (location: LocationReading | null, retrying: boolean) => {
     try {
       const response = await fetch("/api/v1/check-ins", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code, location }),
+        body: JSON.stringify({ ...(byCode ? { code } : { sessionId: session?.id ?? initialSessionId }), location }),
       });
-      const body = (await response.json().catch(() => null)) as {
-        error?: string;
-        status?: string;
-      } | null;
+      const body = (await response.json().catch(() => null)) as { error?: string; status?: string; standing?: Standing | null } | null;
       if (!response.ok) {
+        // A retry can land after an earlier attempt already got through.
+        if (retrying && response.status === 409) { setStep("recorded"); return true; }
         setError(body?.error ?? "Attendance could not be recorded.");
+        setStep("error");
+        return true;
+      }
+      setStanding(body?.standing ?? null);
+      setStep(body?.status === "PRESENT_VERIFIED" ? "success" : "review");
+      return true;
+    } catch {
+      return false;
+    }
+  }, [byCode, code, session, initialSessionId]);
+
+  async function submitLocation(location: LocationReading | null) {
+    setStep("locating");
+    // A later failure here is about the server, not location, so drop the location help.
+    if (location) setLocationIssue(null);
+    if (!await send(location, false)) {
+      waiting.current = { location };
+      setStep("waiting");
+    }
+  }
+
+  // While waiting for the network, resend when the phone reports it is back online and every few seconds. A saved
+  // location older than 90 seconds is read again first (the server only accepts fresh readings). Retrying stops once
+  // the class has closed.
+  useEffect(() => {
+    if (step !== "waiting") return;
+    let busy = false;
+    const retry = async () => {
+      const pending = waiting.current;
+      if (busy || !pending) return;
+      if (session && Date.now() > new Date(session.closesAt).getTime() + 30_000) {
+        waiting.current = null;
+        setError("The class closed before your phone reconnected. Ask your teacher to mark you present.");
         setStep("error");
         return;
       }
-      setStep(body?.status === "PRESENT_VERIFIED" ? "success" : "review");
-    } catch {
-      setError(
-        "Connection lost. Attendance may have been saved; retry to check the result.",
-      );
-      setStep("error");
-    }
-  }
+      busy = true;
+      let location = pending.location;
+      if (location && Date.now() - Date.parse(location.capturedAt) > FRESH_LOCATION_MS) {
+        location = await captureBestLocation({ maxWaitMs: 5000 }).catch(() => null);
+        pending.location = location;
+      }
+      if (await send(location, true)) waiting.current = null;
+      busy = false;
+    };
+    const timer = window.setInterval(() => void retry(), RETRY_MS);
+    window.addEventListener("online", retry);
+    return () => { window.clearInterval(timer); window.removeEventListener("online", retry); };
+  }, [step, session, send]);
 
   async function shareLocation() {
     setStep("locating");
@@ -237,7 +291,7 @@ export function CheckInClient({
               </Button>
               <Button variant="secondary" onClick={() => void submitLocation(null)}><ShieldAlert size={18} /> Submit for teacher review</Button>
               <Button variant="ghost" onClick={() => setStep("code")}>
-                Use a different code
+                {byCode ? "Use a different code" : "Enter a code instead"}
               </Button>
             </>
           ) : null}
@@ -262,6 +316,7 @@ export function CheckInClient({
                 {accuracy ? ` was accurate to ${accuracy} m and` : ""} has been
                 verified.
               </p>
+              <StandingLine standing={standing} />
               <ButtonLink href="/student">Back to dashboard</ButtonLink>
             </div>
           ) : null}
@@ -276,7 +331,28 @@ export function CheckInClient({
                 Your reading needs teacher review. You have not been
                 automatically marked absent.
               </p>
+              <StandingLine standing={standing} pending />
               <ButtonLink href="/student">Back to dashboard</ButtonLink>
+            </div>
+          ) : null}
+          {step === "recorded" ? (
+            <div className="result-state">
+              <div className="flow-icon success-icon">
+                <CheckCircle2 size={34} />
+              </div>
+              <h2>Your attendance is recorded.</h2>
+              <p>Your check-in reached the server while your connection was down. Your dashboard shows the result.</p>
+              <ButtonLink href="/student">Back to dashboard</ButtonLink>
+            </div>
+          ) : null}
+          {step === "waiting" ? (
+            <div className="result-state">
+              <div className="flow-icon warning-icon">
+                <WifiOff size={32} />
+              </div>
+              <h2>Waiting for network…</h2>
+              <p>Your check-in is saved on this phone and will be sent automatically as soon as you&apos;re back online. Keep this page open.</p>
+              <LoaderCircle className="spin" size={22} aria-label="Retrying" />
             </div>
           ) : null}
           {step === "error" ? (
@@ -297,5 +373,21 @@ export function CheckInClient({
         </section>
       </div>
     </ProductShell>
+  );
+}
+
+// "Operating Systems · Lecture: now 86% · You can miss 3 more and stay at 75% or above". For a check-in in review, the
+// figure assumes the teacher approves it.
+function StandingLine({ standing, pending = false }: { standing: Standing | null; pending?: boolean }) {
+  if (!standing || !standing.total) return null;
+  const present = pending ? standing.present + 1 : standing.present;
+  const percent = (100 * present) / standing.total;
+  const buffer = attendanceBuffer(present, standing.total, standing.minimumPercent);
+  const label = `${standing.subject} · ${standing.sessionType === "LAB" ? "Lab" : "Lecture"}`;
+  return (
+    <div className={`standing-line ${buffer?.kind === "above" && buffer.canMiss > 1 ? "ok" : buffer?.kind === "above" ? "warning" : "danger"}`}>
+      <strong>{label}: {pending ? "once approved, " : "now "}{percent.toFixed(1)}%</strong>
+      <span>{bufferText(buffer, standing.minimumPercent)}</span>
+    </div>
   );
 }

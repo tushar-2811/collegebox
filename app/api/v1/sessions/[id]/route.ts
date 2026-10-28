@@ -9,7 +9,8 @@ import { currentTermId } from "@/lib/data/current-term";
 import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { withApiGuard } from "@/lib/security/api-guard";
 
-const actionSchema = z.object({ action: z.literal("close") });
+// Close attendance, or switch whether students must type the code (e.g. when the teacher suspects proxying).
+const actionSchema = z.discriminatedUnion("action", [z.object({ action: z.literal("close") }), z.object({ action: z.literal("requireCode"), value: z.boolean() })]);
 
 async function authorizedSession(id: string) {
   const user = await getCurrentUser();
@@ -49,7 +50,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const membershipMap = new Map(memberships.map((membership) => [membership.userId.toString(), membership]));
   return NextResponse.json({
     canEdit: result.session.state !== "CANCELLED" && canReviewAttendance(result.user.role, result.session.teacherId.toString(), result.user.id, result.session.termId.toString(), await currentTermId(data, result.session.institutionId, result.session.batchId)),
-    session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ? `${result.session.subjectName} (${result.session.subjectCode})` : null, teacher: result.session.teacherName, code: result.session.code, state: result.session.state, openedAt: result.session.openedAt, closesAt: result.session.closesAt },
+    session: { id: result.session._id.toString(), requireCode: Boolean(result.session.requireCode), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ? `${result.session.subjectName} (${result.session.subjectCode})` : null, teacher: result.session.teacherName, code: result.session.code, state: result.session.state, openedAt: result.session.openedAt, closesAt: result.session.closesAt },
     roster: records.map((record) => { const student = userMap.get(record.studentId.toString()); const profile = membershipMap.get(record.studentId.toString())?.studentProfile; const name = String(student?.displayName ?? profile?.fullName ?? "Student"); return { id: record._id.toString(), name, rollNumber: String(profile?.rollNumber ?? ""), avatar: name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase(), status: record.status, checkedInAt: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : undefined, distanceMetres: record.distanceMetres, reason: record.reason, regularized: record.regularizedAt instanceof Date, sharedWith: record.reason === "SHARED_DEVICE" && record.deviceHash ? (rollByDevice.get(record.deviceHash) ?? []).filter((roll) => roll !== String(record.rollNumber ?? "")) : [] }; }),
   });
 }
@@ -61,6 +62,14 @@ async function closeAttendanceSession(request: Request, { params }: { params: Pr
   const parsed = actionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Unsupported session action" }, { status: 400 });
   if (result.session.state === "CANCELLED") return NextResponse.json({ error: "Session was cancelled." }, { status: 409 });
+  if (parsed.data.action === "requireCode") {
+    if (result.session.state !== "OPEN") return NextResponse.json({ error: "Attendance is already closed." }, { status: 409 });
+    const now = new Date();
+    const data = collections(result.database);
+    await data.attendanceSessions.updateOne({ _id: result.session._id, institutionId: result.session.institutionId }, { $set: { requireCode: parsed.data.value, updatedAt: now } });
+    await data.auditEvents.insertOne({ institutionId: result.session.institutionId, actorId: new ObjectId(result.user.id), action: "SESSION_CODE_REQUIREMENT_CHANGED", resourceType: "attendanceSession", resourceId: result.session._id, before: { requireCode: Boolean(result.session.requireCode) }, after: { requireCode: parsed.data.value }, createdAt: now });
+    return NextResponse.json({ ok: true, requireCode: parsed.data.value });
+  }
   await finalizeSession({ institutionId: result.session.institutionId, sessionId: result.session._id, actorId: new ObjectId(result.user.id) });
   return NextResponse.json({ ok: true });
 }

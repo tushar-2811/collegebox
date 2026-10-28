@@ -28,6 +28,7 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
   const [duration, setDuration] = useState(5);
   const [location, setLocation] = useState<LocationReading | null>(null);
   const [manualMode, setManualMode] = useState(false);
+  const [requireCode, setRequireCode] = useState(false);
   const [manualReason, setManualReason] = useState("");
   const [requestKey, setRequestKey] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "locating" | "starting">("idle");
@@ -120,7 +121,7 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
     const response = await fetch("/api/v1/sessions", {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": identifier },
-      body: JSON.stringify({ programId, batchId, termId, classId, subjectId, sessionType, labGroupId: sessionType === "LAB" && labGroupId ? labGroupId : null, durationMinutes: duration, location: manualMode ? null : location, ...(manualMode ? { manualReason } : {}) }),
+      body: JSON.stringify({ programId, batchId, termId, classId, subjectId, sessionType, labGroupId: sessionType === "LAB" && labGroupId ? labGroupId : null, durationMinutes: duration, requireCode, location: manualMode ? null : location, ...(manualMode ? { manualReason } : {}) }),
     });
     const body = (await response.json().catch(() => null)) as { error?: string; id?: string; openSessionId?: string } | null;
     if (!response.ok || !body?.id) {
@@ -190,6 +191,7 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
             </div>
           ) : null}
           <div className="field session-duration-field"><label htmlFor="duration">Check-in window</label><select className="select" id="duration" value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value={5}>5 minutes</option><option value={8}>8 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option></select></div>
+          <label className="checkbox-row"><input type="checkbox" checked={requireCode} onChange={(event) => { setRequireCode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> <span>Students must type the code<span className="field-hint">Off: students in this class can also check in from the &ldquo;Class is live&rdquo; card on their home screen. Turn on if you suspect proxy check-ins; you can change it during the session.</span></span></label>
           <label className="field"><span><input type="checkbox" checked={manualMode} onChange={(event) => { setManualMode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> Manual attendance</span></label>
           {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><Button variant={location ? "secondary" : "primary"} onClick={() => void captureLocation()} disabled={state !== "idle"}>{state === "locating" ? <LoaderCircle className="spin" size={18} /> : location ? <CheckCircle2 size={18} /> : <Crosshair size={18} />}{state === "locating" ? (locatingAccuracy ? `Improving accuracy · ±${Math.round(locatingAccuracy)} m` : "Finding location…") : location ? `Captured · ±${Math.round(location.accuracyMetres)} m` : "Capture location"}</Button></div>}
           {weakLocation ? <div className="info-panel warning" role="status"><h3>Location too imprecise to verify students</h3><p>Your reading is accurate to ±{Math.round(location!.accuracyMetres)} m. Students are verified only when readings are within ±{LOCATION_ACCURACY_LIMIT_METRES} m, so every check-in would go to your review. Move near a window or open area and capture again, or use a phone instead of a laptop.</p><Button variant="secondary" onClick={() => void captureLocation()} disabled={state !== "idle"}><RotateCw size={17} /> Capture again</Button></div> : null}

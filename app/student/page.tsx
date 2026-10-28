@@ -25,6 +25,7 @@ import { percentageText } from "@/lib/domain/reports";
 import { attendanceBuffer, bufferText, type AttendanceBuffer } from "@/lib/domain/attendance-buffer";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
+import { LiveClassCard } from "./live-class-card";
 import { DateFilter } from "@/components/date-filter";
 import { SubjectFilter } from "@/components/subject-filter";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
@@ -84,6 +85,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
           </ButtonLink>
         </div>
       </div>
+      <LiveClassCard />
       {shortages.length ? (
         <div className="info-panel danger shortage-banner" role="status">
           <AlertTriangle size={20} aria-hidden />

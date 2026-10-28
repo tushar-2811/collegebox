@@ -23,6 +23,8 @@ const createSessionSchema = z.object({
   durationMinutes: z.number().int().min(1).max(15),
   location: locationSchema.nullable(),
   manualReason: z.string().trim().min(2).max(200).optional(),
+  // Students must type the code instead of checking in from the "Class is live" card.
+  requireCode: z.boolean().default(false),
 }).refine((input) => input.location !== null || Boolean(input.manualReason), "A reason is required for manual attendance.")
   .refine((input) => input.sessionType === "LAB" || !input.labGroupId, { message: "Lab groups apply to labs only.", path: ["labGroupId"] });
 
@@ -158,7 +160,7 @@ async function createAttendanceSession(request: Request) {
       { session: transaction },
     );
     await transactionData.attendanceSessions.insertOne(
-      { _id: sessionId, institutionId, programId, programName: program.name, batchId, batchLabel: batch.label, termId, termName: term.name, domainId: domain._id, domainName: domain.name, classId, className: classOption.name, classCode: classOption.code, subjectId, subjectName: subject.name, subjectCode: subject.code, sessionType, labGroupId, labGroupName: labGroup?.name ?? null, teacherId, teacherName: user.name, teacherLocationEvidenceId: location ? evidenceId : null, locationMode: location ? "GPS" : "MANUAL", manualReason: parsed.data.manualReason ?? null, requestKey: requestKey.data, openSlotKey, code, state: "OPEN", durationMinutes: parsed.data.durationMinutes, openedAt: now, closesAt, createdAt: now, updatedAt: now },
+      { _id: sessionId, institutionId, programId, programName: program.name, batchId, batchLabel: batch.label, termId, termName: term.name, domainId: domain._id, domainName: domain.name, classId, className: classOption.name, classCode: classOption.code, subjectId, subjectName: subject.name, subjectCode: subject.code, sessionType, labGroupId, labGroupName: labGroup?.name ?? null, teacherId, teacherName: user.name, teacherLocationEvidenceId: location ? evidenceId : null, locationMode: location ? "GPS" : "MANUAL", manualReason: parsed.data.manualReason ?? null, requestKey: requestKey.data, openSlotKey, code, state: "OPEN", durationMinutes: parsed.data.durationMinutes, requireCode: parsed.data.requireCode, openedAt: now, closesAt, createdAt: now, updatedAt: now },
       { session: transaction },
     );
     if (eligibleEnrollments.length > 0) {

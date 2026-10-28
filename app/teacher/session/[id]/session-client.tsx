@@ -28,6 +28,7 @@ import type { AttendanceStatus } from "@/lib/domain/types";
 
 type SessionData = {
   id: string;
+  requireCode: boolean;
   program: string;
   batch: string;
   term: string;
@@ -223,6 +224,17 @@ export function SessionClient({
     finally { setSaving(false); }
   }
 
+  async function setRequireCode(value: boolean) {
+    const response = await fetch(`/api/v1/sessions/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "requireCode", value }) });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      setError(body?.error ?? "The setting could not be changed.");
+      return;
+    }
+    toast.show(value ? "Students must now type the code." : "Students can check in from their home screen again.");
+    await load();
+  }
+
   async function closeSession() {
     const response = await fetch(`/api/v1/sessions/${id}`, {
       method: "PATCH",
@@ -341,9 +353,10 @@ export function SessionClient({
               <div className="session-code">{session.code}</div>
               <p>
                 {session.state === "OPEN"
-                  ? "Students can scan this QR or enter the code on their phone."
+                  ? session.requireCode ? "Students must scan this QR or type the code." : "Students can check in from their home screen, scan this QR, or enter the code."
                   : "This code is no longer accepting check-ins."}
               </p>
+              {session.state === "OPEN" && canEdit ? <label className="checkbox-row require-code-toggle"><input type="checkbox" checked={session.requireCode} onChange={(event) => void setRequireCode(event.target.checked)} /> Students must type the code</label> : null}
             </div>
             <div className="session-clock">
               <Clock3 size={20} />
