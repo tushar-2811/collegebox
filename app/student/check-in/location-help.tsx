@@ -1,5 +1,7 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
 // Step-by-step help when a check-in can't get the phone's location. "blocked" means the browser or phone refused
 // permission; "weak" means permission was given but no usable reading arrived in time.
 export type LocationIssue = "blocked" | "weak";
@@ -56,8 +58,12 @@ const weakSteps = [
   "Tap Try location again. If it still fails, submit for teacher review.",
 ];
 
+const noSubscription = () => () => undefined;
+
 export function LocationHelp({ issue }: { issue: LocationIssue }) {
-  const help = issue === "blocked" ? blockedSteps[platform()] : { title: "Get a better location reading", steps: weakSteps };
+  // The phone type is only known in the browser; the server renders the general steps.
+  const device = useSyncExternalStore(noSubscription, platform, () => "desktop" as const);
+  const help = issue === "blocked" ? blockedSteps[device] : { title: "Get a better location reading", steps: weakSteps };
   return (
     <div className="location-help">
       <h3>{help.title}</h3>
