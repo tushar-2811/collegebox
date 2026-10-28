@@ -1,8 +1,9 @@
 "use client";
 
-import { BookOpen, LoaderCircle } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useId, useTransition } from "react";
+import { LoadingOverlay } from "@/components/loading-overlay";
 
 // Narrows a class list to one subject. Like the date filter, the choice lives in the URL (?subject=), keeps any
 // chosen dates, and goes back to the first page.
@@ -29,7 +30,7 @@ export function SubjectFilter({ subjects, value }: { subjects: { id: string; nam
         <option value="">All subjects</option>
         {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
       </select>
-      {pending ? <LoaderCircle className="spin" size={16} aria-label="Loading" /> : null}
+      <LoadingOverlay show={pending} />
     </div>
   );
 }
