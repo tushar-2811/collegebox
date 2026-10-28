@@ -25,22 +25,27 @@ import { percentageText } from "@/lib/domain/reports";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
 import { DateFilter } from "@/components/date-filter";
+import { SubjectFilter } from "@/components/subject-filter";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
 
-export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ term?: string | string[]; from?: string; to?: string }> }) {
+export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ term?: string | string[]; from?: string; to?: string; subject?: string }> }) {
   const user = await requireRole("student");
   const params = await searchParams;
   const rawTerm = params.term;
   const range = parseDayRange(params.from, params.to);
+  const subjectId = typeof params.subject === "string" ? params.subject : null;
   const requestedTerm = typeof rawTerm === "string" ? rawTerm : null;
   const [context, attendance, semesters] = await Promise.all([
     getUserContext(user),
-    getStudentAttendance(user, 1, range),
+    getStudentAttendance(user, 1, range, subjectId),
     getStudentSemesters(user),
   ]);
   // Only the student's own semesters can be chosen; anything else falls back to the current semester.
   const report = (requestedTerm && semesters.some((semester) => semester.id === requestedTerm) ? await getStudentSemesterReport(user, requestedTerm) : null) ?? await getStudentSemesterReport(user);
   const overall = report?.overall;
+  const subject = attendance.subjects.find((option) => option.id === subjectId) ?? null;
+  const filtered = isFiltered(range) || Boolean(subjectId);
+  const listQuery = new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...(subjectId ? { subject: subjectId } : {}) }).toString();
   const downloadBase = report ? `/api/v1/reports/student-semester?termId=${report.semester.id}` : null;
 
   return (
@@ -115,12 +120,12 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
         </section>
         <section className="surface">
           <div className="surface-header">
-            <h2>Recent classes{isFiltered(range) ? ` · ${dayRangeLabel(range)}` : ""}</h2>
-            <ButtonLink href={`/student/history${isFiltered(range) ? `?${new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}) })}` : ""}`} variant="ghost">View all</ButtonLink>
+            <h2>Recent classes{subject ? ` · ${subject.name}` : ""}{isFiltered(range) ? ` · ${dayRangeLabel(range)}` : ""}</h2>
+            <ButtonLink href={`/student/history${listQuery ? `?${listQuery}` : ""}`} variant="ghost">View all</ButtonLink>
           </div>
-          {attendance.total > 0 ? <div className="list-filter"><DateFilter range={range} today={today(attendance.timezone)} label="Filter recent classes by date" /></div> : null}
+          {attendance.total > 0 ? <div className="list-filter">{attendance.subjects.length > 1 ? <SubjectFilter subjects={attendance.subjects} value={subjectId} /> : null}<DateFilter range={range} today={today(attendance.timezone)} label="Filter recent classes by date" /></div> : null}
           <div className="surface-body record-list">
-            {attendance.rows.length === 0 ? <p className="record-note">{isFiltered(range) ? "No classes on these dates. Choose other dates, or All dates." : "Ask your teacher to start a session, then enter the six-digit code."}</p> : attendance.rows.slice(0, 6).map((record) => (
+            {attendance.rows.length === 0 ? <p className="record-note">{filtered ? "No classes match these filters. Choose another subject or other dates." : "Ask your teacher to start a session, then enter the six-digit code."}</p> : attendance.rows.slice(0, 6).map((record) => (
               <div className="record-row" key={record.id}>
                 <div>
                   <div className="record-title">{record.subjectName ?? record.className}</div>

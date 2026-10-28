@@ -904,6 +904,31 @@ describe("isolated MongoDB workflows", () => {
     expect(day.total).toBe(all.total);
   });
 
+  it("filters a student's classes by subject, alone or with dates", async () => {
+    const data = collections(state.database!);
+    const otherSubject = new ObjectId();
+    await data.subjects.insertOne({ _id: otherSubject, institutionId, programId, code: "CN-3301", name: "Computer Networks", status: "ACTIVE", createdAt: new Date(), updatedAt: new Date() });
+    const os = [await absentRecord(), await absentRecord()];
+    const session = await (await createSession(crypto.randomUUID(), { subjectId: otherSubject.toString() })).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(session.id), actorId: teacherId });
+    await data.attendanceSessions.updateOne({ _id: os[0].sessionId }, { $set: { openedAt: new Date("2026-10-13T05:00:00Z") } });
+    await data.attendanceSessions.updateOne({ _id: os[1].sessionId }, { $set: { openedAt: new Date("2026-10-20T05:00:00Z") } });
+
+    const student = actor(studentId, "student");
+    const all = await getStudentAttendance(student);
+    expect(all.subjects.map((subject) => subject.name)).toEqual(["Computer Networks", "Operating Systems"]);
+    const osId = all.subjects.find((subject) => subject.name === "Operating Systems")!.id;
+
+    const cn = await getStudentAttendance(student, 1, undefined, otherSubject.toString());
+    expect(cn.rowTotal).toBe(1);
+    expect(cn.rows[0].subjectName).toBe("Computer Networks");
+    const osWeek = await getStudentAttendance(student, 1, { from: "2026-10-19", to: "2026-10-25" }, osId);
+    expect(osWeek.rows.map((row) => row.id)).toEqual([os[1]._id.toString()]);
+    // Totals stay whole, and a malformed subject is ignored rather than failing the page.
+    expect(cn.total).toBe(all.total);
+    expect((await getStudentAttendance(student, 1, undefined, "not-an-id")).rowTotal).toBe(all.rowTotal);
+  });
+
   it("refuses mixed-subject requests and is all-or-nothing", async () => {
     const data = collections(state.database!);
     const otherSubject = new ObjectId();
