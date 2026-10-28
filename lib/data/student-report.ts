@@ -5,6 +5,7 @@ import type { AppUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
 import { collections, type SessionType } from "@/lib/db/models";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
+import { DEFAULT_MINIMUM_ATTENDANCE } from "@/lib/domain/attendance-buffer";
 import { attendanceRate, countAttendance, emptyTotals, type AttendanceTotals } from "@/lib/domain/reports";
 import { canRequestRegularization, type RegularizationState } from "@/lib/domain/regularization";
 import type { AttendanceStatus } from "@/lib/domain/types";
@@ -16,7 +17,7 @@ export type SubjectAttendance = AttendanceTotals & { key: string; subjectId: str
 export type StudentSemesterReport = {
   semester: StudentSemester;
   student: { name: string; rollNumber: string; program: string; batch: string; className: string };
-  college: { name: string; timezone: string };
+  college: { name: string; timezone: string; minimumPercent: number };
   subjects: SubjectAttendance[];
   overall: AttendanceTotals & { percentage: number | null };
 };
@@ -85,7 +86,7 @@ export async function getStudentSemesterReport(user: AppUser, termId?: string | 
       { $lookup: { from: "regularizationRequests", let: { recordId: "$_id" }, pipeline: [{ $match: { institutionId, studentId: userId, $expr: { $eq: ["$recordId", "$$recordId"] } } }, { $project: { _id: 0, attempt: 1, status: 1 } }], as: "requests" } },
       { $project: { status: 1, session: 1, requests: 1 } },
     ]).toArray(),
-    data.institutions.findOne({ _id: institutionId }, { projection: { name: 1, timezone: 1 } }),
+    data.institutions.findOne({ _id: institutionId }, { projection: { name: 1, timezone: 1, minimumAttendancePercent: 1 } }),
     data.programs.findOne({ _id: profile.programId, institutionId }),
     data.batches.findOne({ _id: profile.batchId, institutionId }, { projection: { label: 1 } }),
   ]);
@@ -105,7 +106,7 @@ export async function getStudentSemesterReport(user: AppUser, termId?: string | 
   return {
     semester,
     student: { name: profile.fullName, rollNumber: profile.rollNumber, program: sample?.programName ?? program?.name ?? "", batch: sample?.batchLabel ?? batch?.label ?? "", className: sample?.className ?? classOption?.name ?? "" },
-    college: { name: institution?.name ?? "", timezone: institution?.timezone ?? "Asia/Kolkata" },
+    college: { name: institution?.name ?? "", timezone: institution?.timezone ?? "Asia/Kolkata", minimumPercent: institution?.minimumAttendancePercent ?? DEFAULT_MINIMUM_ATTENDANCE },
     ...grouped,
   };
 }

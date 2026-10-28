@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { percentageText } from "@/lib/domain/reports";
 
-export type AttendanceTableRow = { key: string; label: string; detail?: string; present: number; total: number; percentage: number | null; action?: ReactNode };
+// note: a short line under the percentage, such as how many more classes can be missed.
+export type AttendanceTableRow = { key: string; label: string; detail?: string; present: number; total: number; percentage: number | null; note?: { text: string; tone: "ok" | "warning" | "danger" }; action?: ReactNode };
 
-// Present / total classes per row, with an optional bold overall row. Used by student and teacher reports.
-export function AttendanceTable({ rows, overall, firstColumn, actionColumn }: { rows: AttendanceTableRow[]; overall?: AttendanceTableRow; firstColumn: string; actionColumn?: string }) {
+// Present / total classes per row, with an optional bold overall row. Used by student and teacher reports. Rates
+// under the college minimum are shown in red.
+export function AttendanceTable({ rows, overall, firstColumn, actionColumn, minimum = 75 }: { rows: AttendanceTableRow[]; overall?: AttendanceTableRow; firstColumn: string; actionColumn?: string; minimum?: number }) {
   const showActions = Boolean(actionColumn) && rows.some((row) => row.action);
   return (
     <div className="data-table-wrap">
@@ -18,7 +20,7 @@ export function AttendanceTable({ rows, overall, firstColumn, actionColumn }: { 
               <th scope="row"><span className="attendance-table-label">{row.label}</span>{row.detail ? <span className="attendance-table-detail">{row.detail}</span> : null}{showActions && row.action ? <span className="attendance-action-inline">{row.action}</span> : null}</th>
               <td>{row.present}</td>
               <td>{row.total}</td>
-              <td><span className={`attendance-rate ${row.percentage !== null && row.percentage < 75 ? "low" : ""}`}>{percentageText(row.percentage)}</span></td>
+              <td><span className={`attendance-rate ${row.percentage !== null && row.percentage < minimum ? "low" : ""}`}>{percentageText(row.percentage)}</span>{row.note ? <span className={`attendance-note ${row.note.tone}`}>{row.note.text}</span> : null}</td>
               {showActions ? <td className="attendance-action-col">{row.action}</td> : null}
             </tr>
           ))}
@@ -29,7 +31,7 @@ export function AttendanceTable({ rows, overall, firstColumn, actionColumn }: { 
               <th scope="row">{overall.label}</th>
               <td>{overall.present}</td>
               <td>{overall.total}</td>
-              <td><span className={`attendance-rate ${overall.percentage !== null && overall.percentage < 75 ? "low" : ""}`}>{percentageText(overall.percentage)}</span></td>
+              <td><span className={`attendance-rate ${overall.percentage !== null && overall.percentage < minimum ? "low" : ""}`}>{percentageText(overall.percentage)}</span>{overall.note ? <span className={`attendance-note ${overall.note.tone}`}>{overall.note.text}</span> : null}</td>
               {showActions ? <td className="attendance-action-col" /> : null}
             </tr>
           </tfoot>

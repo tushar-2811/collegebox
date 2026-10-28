@@ -6,6 +6,7 @@ import { ExcelDownloadButton } from "@/components/excel-download-button";
 import { PendingLink, PendingSubmitButton } from "@/components/pending-controls";
 import { requireRole } from "@/lib/auth/session";
 import { getUserContext, shellUser } from "@/lib/data/live";
+import { getAttendanceMinimum } from "@/lib/data/attendance-minimum";
 import { decodeKey, getClassReportOptions, getClassSemesterReport, getTeacherRegister, getTeacherRegisterOptions, type ClassKey, type RegisterKey } from "@/lib/data/teacher-register";
 import { percentageText } from "@/lib/domain/reports";
 import { labsHeldText, subjectColumnLabel } from "@/lib/domain/class-reports";
@@ -25,7 +26,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
   const raw = await searchParams;
   const search: Search = { tab: value(raw.tab), class: value(raw.class), from: isoDate(value(raw.from)), to: isoDate(value(raw.to)) };
   const tab = search.tab === "class" ? "class" : "register";
-  const [context, registerOptions, classOptions] = await Promise.all([getUserContext(user), getTeacherRegisterOptions(user), getClassReportOptions(user)]);
+  const [context, registerOptions, classOptions, minimum] = await Promise.all([getUserContext(user), getTeacherRegisterOptions(user), getClassReportOptions(user), getAttendanceMinimum(user)]);
   const options = tab === "register" ? registerOptions : classOptions;
   const selected = options.find((option) => option.value === search.class);
   const register = tab === "register" && selected ? await getTeacherRegister(user, decodeKey(selected.value, true) as RegisterKey, { from: search.from, to: search.to }) : null;
@@ -79,7 +80,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
         <section className="surface">
           <div className="surface-header"><h2>{register.subject} · {register.sessions.length} {register.sessions.length === 1 ? "class" : "classes"}</h2></div>
           {register.rows.length ? (
-            <AttendanceTable firstColumn="Student" rows={register.rows.map((row) => ({ key: row.student.id, label: row.student.name, detail: row.student.rollNumber, present: row.totals.present, total: row.totals.total, percentage: row.percentage }))} />
+            <AttendanceTable firstColumn="Student" minimum={minimum} rows={register.rows.map((row) => ({ key: row.student.id, label: row.student.name, detail: row.student.rollNumber, present: row.totals.present, total: row.totals.total, percentage: row.percentage }))} />
           ) : <p className="surface-body record-note">No students were on the roster for these classes.</p>}
           <div className="surface-body page-actions">
             {register.rows.length ? <ExcelDownloadButton href={`${downloadPath}?${query}&format=xlsx`}>Excel register</ExcelDownloadButton> : null}
@@ -101,7 +102,7 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
                     <tr key={row.student.id}>
                       <th scope="row"><span className="attendance-table-label">{row.student.name}</span><span className="attendance-table-detail">{row.student.rollNumber}</span></th>
                       {row.subjects.map((totals, index) => <td key={classReport.subjects[index].key}>{totals.total ? `${totals.present}/${totals.total}` : "–"}</td>)}
-                      <td><span className={cn("attendance-rate", row.percentage !== null && row.percentage < 75 && "low")}>{percentageText(row.percentage)}</span> <span className="attendance-table-detail">{row.overall.present}/{row.overall.total}</span></td>
+                      <td><span className={cn("attendance-rate", row.percentage !== null && row.percentage < minimum && "low")}>{percentageText(row.percentage)}</span> <span className="attendance-table-detail">{row.overall.present}/{row.overall.total}</span></td>
                     </tr>
                   ))}
                 </tbody>

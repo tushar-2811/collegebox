@@ -78,6 +78,8 @@ export type InstitutionDocument = {
   slug: string;
   timezone: string;
   registrationStatus: "PENDING" | "APPROVED" | "REJECTED";
+  // The college's attendance minimum (percent); students below it are warned. Missing means 75.
+  minimumAttendancePercent?: number;
   status: RecordStatus;
   createdByUserId?: ObjectId;
   createdAt: Date;

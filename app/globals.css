@@ -982,6 +982,8 @@ textarea {
 .included-list span { border-bottom: 1px solid #eceef2; padding: 11px 0; font-size: 0.76rem; }
 .included-list span::before { margin-right: 9px; color: var(--color-success); content: "✓"; font-weight: 800; }
 .profile-card { max-width: 760px; }
+.inline-field { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.inline-field .input { width: 120px; }
 
 .legal-page { min-height: 100vh; padding: 72px 20px; }
 .legal-content { display: grid; width: min(760px, 100%); gap: 28px; margin: 0 auto; }
@@ -1290,6 +1292,12 @@ textarea {
 .attendance-table tfoot th, .attendance-table tfoot td { border-top: 2px solid var(--color-border); font-weight: 750; }
 .attendance-rate { font-weight: 700; }
 .attendance-rate.low { color: var(--color-danger); }
+.attendance-note { display: block; max-width: 210px; margin-top: 3px; font-size: 0.72rem; font-weight: 600; line-height: 1.35; }
+.attendance-note.ok { color: var(--color-success); }
+.attendance-note.warning { color: #8a5a00; }
+.attendance-note.danger { color: var(--color-danger); }
+.shortage-banner { display: flex; align-items: flex-start; gap: 12px; }
+.shortage-banner > svg { flex: none; margin-top: 2px; color: var(--color-danger); }
 .attendance-table th[scope="row"] { position: sticky; left: 0; z-index: 1; background: var(--color-surface); }
 @media (max-width: 767px) {
   .data-table.attendance-table th, .data-table.attendance-table td { padding: 12px 8px; }
