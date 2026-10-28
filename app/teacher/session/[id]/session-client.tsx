@@ -1,7 +1,11 @@
 "use client";
 
 import {
+  Check,
+  CheckCheck,
+  Maximize2,
   Pencil,
+  Search,
   X,
   Clock3,
   Copy,
@@ -13,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useToast } from "@/components/toast";
 import { QRCodeSVG } from "qrcode.react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -39,6 +44,12 @@ type SessionData = {
   openedAt: string;
   closesAt: string;
 };
+type RosterFilter = "all" | "review" | "absent" | "present";
+// How long a quick mark can be undone before it is saved.
+const UNDO_MS = 6000;
+const isPresentStatus = (status: AttendanceStatus) => status === "PRESENT_VERIFIED" || status === "PRESENT_MANUAL";
+const canQuickMark = (status: AttendanceStatus) => status === "PRESENT_UNVERIFIED" || status === "NOT_MARKED" || status === "ABSENT";
+
 type RosterRow = {
   id: string;
   name: string;
@@ -74,6 +85,14 @@ export function SessionClient({
   const [canEdit, setCanEdit] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (review) dialog.current?.showModal(); }, [review]);
+  const toast = useToast();
+  const [filter, setFilter] = useState<RosterFilter>("all");
+  const [query, setQuery] = useState("");
+  const [projecting, setProjecting] = useState(false);
+  // Quick marks waiting out their Undo window, shown on the roster straight away.
+  const [overrides, setOverrides] = useState<Record<string, AttendanceStatus>>({});
+  const queued = useRef(new Map<number, { ids: string[]; timer: number }>());
+  const queueSeq = useRef(1);
 
   const load = useCallback(async () => {
     const response = await fetch(`/api/v1/sessions/${id}`, {
@@ -112,15 +131,67 @@ export function SessionClient({
     };
   }, [load]);
 
+  const shown = useMemo(() => roster.map((row) => (overrides[row.id] ? { ...row, status: overrides[row.id] } : row)), [roster, overrides]);
   const counts = useMemo(
     () => ({
-      present: roster.filter((row) => row.status === "PRESENT_VERIFIED" || row.status === "PRESENT_MANUAL").length,
-      review: roster.filter((row) => row.status === "PRESENT_UNVERIFIED")
-        .length,
-      waiting: roster.filter((row) => row.status === "NOT_MARKED").length,
+      present: shown.filter((row) => isPresentStatus(row.status)).length,
+      review: shown.filter((row) => row.status === "PRESENT_UNVERIFIED").length,
+      waiting: shown.filter((row) => row.status === "NOT_MARKED").length,
+      notPresent: shown.filter((row) => row.status === "NOT_MARKED" || row.status === "ABSENT").length,
     }),
-    [roster],
+    [shown],
   );
+  const search = query.trim().toLowerCase();
+  const visible = shown.filter((row) =>
+    (filter === "all" || (filter === "review" && row.status === "PRESENT_UNVERIFIED") || (filter === "absent" && (row.status === "NOT_MARKED" || row.status === "ABSENT")) || (filter === "present" && isPresentStatus(row.status))) &&
+    (!search || row.name.toLowerCase().includes(search) || row.rollNumber.toLowerCase().includes(search)));
+  // Same-phone check-ins are left out of "Approve all" so the teacher looks at them first.
+  const approvable = shown.filter((row) => row.status === "PRESENT_UNVERIFIED" && !row.sharedWith?.length);
+  const sharedInReview = counts.review - approvable.length;
+
+  const commit = useCallback(async (key: number, leaving = false) => {
+    const item = queued.current.get(key);
+    if (!item) return;
+    queued.current.delete(key);
+    window.clearTimeout(item.timer);
+    try {
+      // keepalive lets the request finish if the teacher is leaving the page.
+      const response = await fetch(`/api/v1/sessions/${id}/mark-present`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recordIds: item.ids }), keepalive: leaving });
+      if (!response.ok && !leaving) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        setError(body?.error ?? "Attendance could not be updated.");
+      }
+    } catch {
+      if (!leaving) setError("Connection lost. Refresh the roster before retrying.");
+    }
+    if (leaving) return;
+    await load();
+    setOverrides((current) => { const next = { ...current }; for (const recordId of item.ids) delete next[recordId]; return next; });
+  }, [id, load]);
+
+  function undo(key: number) {
+    const item = queued.current.get(key);
+    if (!item) return;
+    window.clearTimeout(item.timer);
+    queued.current.delete(key);
+    setOverrides((current) => { const next = { ...current }; for (const recordId of item.ids) delete next[recordId]; return next; });
+  }
+
+  function markPresent(ids: string[], message: string) {
+    if (!ids.length) return;
+    setOverrides((current) => ({ ...current, ...Object.fromEntries(ids.map((recordId) => [recordId, "PRESENT_MANUAL" as AttendanceStatus])) }));
+    const key = queueSeq.current++;
+    queued.current.set(key, { ids, timer: window.setTimeout(() => void commit(key), UNDO_MS) });
+    toast.show(message, { duration: UNDO_MS, action: { label: "Undo", onClick: () => undo(key) } });
+  }
+
+  // Save anything still in its Undo window if the teacher leaves.
+  useEffect(() => {
+    const pending = queued.current;
+    const flush = () => { for (const key of [...pending.keys()]) void commit(key, true); };
+    window.addEventListener("pagehide", flush);
+    return () => { window.removeEventListener("pagehide", flush); flush(); };
+  }, [commit]);
   const secondsLeft = session
     ? Math.max(
         0,
@@ -146,6 +217,7 @@ export function SessionClient({
       return;
     }
     setReview(null);
+    toast.show(`${review?.name ?? "Student"} marked ${reviewStatus === "ABSENT" ? "absent" : "present"}.`);
     await load();
     } catch { setError("Connection lost. Refresh the roster before retrying."); }
     finally { setSaving(false); }
@@ -164,6 +236,8 @@ export function SessionClient({
       setError(body?.error ?? "Session could not be closed.");
       return;
     }
+    setProjecting(false);
+    toast.show("Attendance closed and saved.");
     await load();
   }
 
@@ -225,6 +299,11 @@ export function SessionClient({
               </p>
             </div>
             <div className="page-actions">
+              {session.state === "OPEN" ? (
+                <Button variant="secondary" onClick={() => setProjecting(true)}>
+                  <Maximize2 size={18} /> Project code
+                </Button>
+              ) : null}
               {session.state === "OPEN" ? (
                 <Button variant="danger" onClick={closeSession}>
                   <StopCircle size={18} /> Close attendance
@@ -297,13 +376,27 @@ export function SessionClient({
           <section className="surface">
             <div className="surface-header">
               <h2>Class roster · {roster.length} students</h2>
-              <Button
-                variant="ghost"
-                onClick={() => navigator.clipboard.writeText(session.code)}
-              >
-                <Copy size={17} /> Copy code
-              </Button>
+              <div className="request-actions">
+                {canEdit && approvable.length ? <Button variant="secondary" onClick={() => markPresent(approvable.map((row) => row.id), `${approvable.length} ${approvable.length === 1 ? "student" : "students"} approved.`)}><CheckCheck size={17} /> Approve {approvable.length} in review</Button> : null}
+                <Button
+                  variant="ghost"
+                  onClick={() => { void navigator.clipboard.writeText(session.code).then(() => toast.show("Session code copied."), () => toast.show("Copy failed. Read the code from the screen.", { tone: "error" })); }}
+                >
+                  <Copy size={17} /> Copy code
+                </Button>
+              </div>
             </div>
+            {roster.length ? (
+              <div className="roster-toolbar">
+                <div className="roster-search"><Search size={16} aria-hidden /><input className="input" type="search" aria-label="Search by name or roll number" placeholder="Search name or roll" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+                <div className="date-filter-chips" role="group" aria-label="Show students">
+                  {([["all", `All ${shown.length}`], ["review", `Needs review ${counts.review}`], ["absent", `Not present ${counts.notPresent}`], ["present", `Present ${counts.present}`]] as const).map(([key, label]) => (
+                    <button key={key} type="button" className={`filter-chip${filter === key ? " active" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
+                  ))}
+                </div>
+                {canEdit && sharedInReview > 0 ? <p className="record-note">{sharedInReview} same-phone {sharedInReview === 1 ? "check-in is" : "check-ins are"} left out of Approve all. Check {sharedInReview === 1 ? "it" : "them"} one by one.</p> : null}
+              </div>
+            ) : null}
             {roster.length === 0 ? (
               <div className="empty-state">
                 <div>
@@ -316,7 +409,8 @@ export function SessionClient({
               </div>
             ) : (
               <div className="roster-list">
-                {roster.map((student) => (
+                {visible.length === 0 ? <p className="surface-body record-note">No students match. Choose another filter or clear the search.</p> : null}
+                {visible.map((student) => (
                   <div className="roster-row" key={student.id}>
                     <span className="avatar">{student.avatar}</span>
                     <div className="roster-info">
@@ -333,15 +427,46 @@ export function SessionClient({
                       <StatusChip status={student.status} />
                       {student.regularized ? <StatusChip status="REGULARIZED" compact /> : null}
                     </div>
-                    <div className="roster-actions"><Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={!canEdit} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
+                    <div className="roster-actions">{canEdit && canQuickMark(student.status) ? <Button size="icon" variant="secondary" aria-label={`Mark ${student.name} present`} title={`Mark ${student.name} present`} onClick={() => markPresent([student.id], `${student.name} marked present.`)}><Check size={17} /></Button> : null}<Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={!canEdit} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
                   </div>
                 ))}
               </div>
             )}
           </section>
+          {projecting && session.state === "OPEN" ? <ProjectorView session={session} origin={origin} timeLeft={timeLeft} checkedIn={counts.present + counts.review} total={roster.length} onClose={() => setProjecting(false)} /> : null}
           {review ? <dialog ref={dialog} className="review-dialog" aria-labelledby="review-title" onCancel={(event) => { event.preventDefault(); if (!saving) setReview(null); }}><form className="form-grid" onSubmit={(event) => { event.preventDefault(); void updateRecord(review.id, reviewReason); }}><div className="surface-header"><h2 id="review-title">Review {review.name}</h2><Button type="button" size="icon" variant="ghost" aria-label="Close review" title="Close review" disabled={saving} onClick={() => setReview(null)}><X size={18} /></Button></div><div className="field"><label htmlFor="review-status">Attendance result</label><select className="select" id="review-status" value={reviewStatus} onChange={(event) => setReviewStatus(event.target.value as "PRESENT_MANUAL" | "ABSENT")}><option value="PRESENT_MANUAL">Present - manually verified</option><option value="ABSENT">Absent</option></select></div><div className="field"><label htmlFor="review-reason">Reason</label><textarea className="input" id="review-reason" autoFocus value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} minLength={2} maxLength={200} required /></div><Button type="submit" disabled={saving || reviewReason.trim().length < 2}>{saving ? <LoaderCircle className="spin" size={17} /> : <UserCheck size={17} />} Save decision</Button></form></dialog> : null}
         </>
       )}
     </ProductShell>
+  );
+}
+
+// The check-in QR and code, full screen and large enough to read from the back of the room, with the countdown and a
+// live check-in count. Escape or the close button returns to the roster.
+function ProjectorView({ session, origin, timeLeft, checkedIn, total, onClose }: { session: SessionData; origin: string; timeLeft: string; checkedIn: number; total: number; onClose: () => void }) {
+  const view = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = view.current;
+    element?.requestFullscreen?.().catch(() => undefined);
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, [onClose]);
+  return (
+    <div className="projector-view" ref={view} role="dialog" aria-modal="true" aria-label="Projected check-in code">
+      <Button className="projector-close" variant="secondary" onClick={onClose}><X size={18} /> Close</Button>
+      <p className="projector-class">{[session.className, session.subject, session.sessionType === "LAB" ? (session.labGroupName ? `Lab · ${session.labGroupName}` : "Lab") : "Lecture"].filter(Boolean).join(" · ")}</p>
+      <div className="projector-body">
+        <div className="projector-qr">{origin ? <QRCodeSVG value={`${origin}/student/check-in?code=${session.code}`} size={512} bgColor="#ffffff" fgColor="#162033" style={{ width: "100%", height: "100%" }} aria-label="Session check-in QR code" /> : <QrCode size={160} />}</div>
+        <div className="projector-info">
+          <span className="mono-type">Scan, or enter the code</span>
+          <div className="projector-code">{session.code}</div>
+          <div className="projector-stats"><span><Clock3 size={22} aria-hidden /> {timeLeft} left</span><span><UserCheck size={22} aria-hidden /> {checkedIn} / {total} checked in</span></div>
+        </div>
+      </div>
+    </div>
   );
 }
