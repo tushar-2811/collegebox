@@ -1,12 +1,12 @@
 "use client";
 
-import { CheckCircle2, Crosshair, Inbox, LoaderCircle, MapPin, Play, RotateCw } from "lucide-react";
+import { CheckCircle2, Crosshair, History, Inbox, LoaderCircle, MapPin, Play, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
-import type { SubjectOption, TeacherClassOption } from "@/lib/data/live";
+import type { RecentClassChoice, SubjectOption, TeacherClassOption } from "@/lib/data/live";
 import { LOCATION_ACCURACY_LIMIT_METRES } from "@/lib/domain/attendance";
 import { captureBestLocation, type LocationReading } from "@/lib/location/capture";
 type SelectOption = { id: string; label: string };
@@ -15,7 +15,7 @@ function uniqueOptions(options: SelectOption[]) {
   return [...new Map(options.map((option) => [option.id, option])).values()];
 }
 
-export function StartSessionClient({ options, subjects, shellUser }: { options: TeacherClassOption[]; subjects: Record<string, SubjectOption[]>; shellUser: { name: string; detail: string; initials: string } }) {
+export function StartSessionClient({ options, subjects, recent = [], shellUser }: { options: TeacherClassOption[]; subjects: Record<string, SubjectOption[]>; recent?: RecentClassChoice[]; shellUser: { name: string; detail: string; initials: string } }) {
   const router = useRouter();
   const initial = options[0];
   const [programId, setProgramId] = useState(initial?.programId ?? "");
@@ -84,6 +84,29 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
     }
   }
 
+  // Recent classes the teacher can still start: the class must still be offered (in its batch's current semester), the
+  // subject still active, and a lab group still present.
+  const quickChoices = recent.flatMap((choice) => {
+    const option = options.find((candidate) => candidate.programId === choice.programId && candidate.batchId === choice.batchId && candidate.classId === choice.classId);
+    const subject = (subjects[choice.programId] ?? []).find((candidate) => candidate.id === choice.subjectId);
+    const group = choice.labGroupId ? option?.labGroups.find((candidate) => candidate.id === choice.labGroupId) : null;
+    if (!option || !subject || (choice.labGroupId && !group)) return [];
+    const label = [option.classCode || option.className, subject.name, choice.sessionType === "LAB" ? (group ? `Lab · ${group.name}` : "Lab") : "Lecture"].join(" · ");
+    return [{ key: [option.termId, choice.classId, choice.subjectId, choice.sessionType, choice.labGroupId ?? ""].join(":"), label, option, choice }];
+  }).filter((item, index, all) => all.findIndex((other) => other.key === item.key) === index);
+
+  function applyChoice(item: (typeof quickChoices)[number]) {
+    setRequestKey(null);
+    setProgramId(item.option.programId);
+    setBatchId(item.option.batchId);
+    setTermId(item.option.termId);
+    setClassId(item.option.classId);
+    setSubjectId(item.choice.subjectId);
+    setSessionType(item.choice.sessionType);
+    setLabGroupId(item.choice.labGroupId ?? "");
+  }
+  const isChosen = (item: (typeof quickChoices)[number]) => programId === item.option.programId && batchId === item.option.batchId && termId === item.option.termId && classId === item.option.classId && subjectId === item.choice.subjectId && sessionType === item.choice.sessionType && labGroupId === (item.choice.labGroupId ?? "");
+
   const weakLocation = !manualMode && location !== null && location.accuracyMetres > LOCATION_ACCURACY_LIMIT_METRES;
 
   async function start() {
@@ -119,6 +142,14 @@ export function StartSessionClient({ options, subjects, shellUser }: { options: 
       <div className="page-heading"><div><span className="eyebrow">New session</span><h1>Set the class.<br />Open the room.</h1><p>Select an active program, batch, semester, exact class, and the subject you are teaching.</p></div></div>
       {options.length === 0 ? <section className="surface empty-state"><div><span className="empty-state-icon"><Inbox size={26} /></span><h3>No active classes</h3><p>Ask your college administrator to configure an active program, batch, semester, and class.</p><ButtonLink href="/teacher">Back to dashboard</ButtonLink></div></section> : <section className="surface">
         <div className="surface-body form-grid session-setup-grid">
+          {quickChoices.length ? (
+            <div className="quick-start" role="group" aria-label="Start again">
+              <span className="quick-start-label"><History size={16} aria-hidden /> Start again</span>
+              <div className="quick-start-chips">
+                {quickChoices.map((item) => <button key={item.key} type="button" className={`filter-chip${isChosen(item) ? " active" : ""}`} aria-pressed={isChosen(item)} onClick={() => applyChoice(item)}>{item.label}</button>)}
+              </div>
+            </div>
+          ) : null}
           <div className="session-selector-grid">
             <div className="field"><label htmlFor="program">Program</label><select className="select" id="program" value={programId} onChange={(event) => chooseProgram(event.target.value)}>{programs.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></div>
             <div className="field"><label htmlFor="batch">Batch</label><select className="select" id="batch" value={batchId} onChange={(event) => chooseBatch(event.target.value)}>{batches.map((option) => <option value={option.id} key={option.id}>{option.label}</option>)}</select></div>
