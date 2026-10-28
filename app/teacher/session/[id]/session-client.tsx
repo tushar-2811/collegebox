@@ -90,6 +90,7 @@ export function SessionClient({
   const [filter, setFilter] = useState<RosterFilter>("all");
   const [query, setQuery] = useState("");
   const [projecting, setProjecting] = useState(false);
+  const [lookingAt, setLookingAt] = useState<RosterRow | null>(null);
   // Quick marks waiting out their Undo window, shown on the roster straight away.
   const [overrides, setOverrides] = useState<Record<string, AttendanceStatus>>({});
   const queued = useRef(new Map<number, { ids: string[]; timer: number }>());
@@ -427,7 +428,7 @@ export function SessionClient({
                   <div className="roster-row" key={student.id}>
                     <span className="avatar">{student.avatar}</span>
                     <div className="roster-info">
-                      <strong>{student.name}</strong>
+                      <button type="button" className="roster-name" onClick={() => setLookingAt(student)} aria-label={`Quick look at ${student.name}`}><strong>{student.name}</strong></button>
                       <span>
                         {student.rollNumber}
                         {student.distanceMetres != null
@@ -446,6 +447,14 @@ export function SessionClient({
               </div>
             )}
           </section>
+          {session.state === "OPEN" ? (
+            <div className="session-action-bar" role="region" aria-label="Session actions">
+              <span className="session-action-clock"><Clock3 size={18} aria-hidden /> <strong>{timeLeft}</strong></span>
+              <Button variant="secondary" onClick={() => setProjecting(true)}><Maximize2 size={17} /> Project</Button>
+              <Button variant="danger" onClick={closeSession}><StopCircle size={17} /> Close</Button>
+            </div>
+          ) : null}
+          {lookingAt ? <StudentQuickLook sessionId={id} student={lookingAt} onClose={() => setLookingAt(null)} /> : null}
           {projecting && session.state === "OPEN" ? <ProjectorView session={session} origin={origin} timeLeft={timeLeft} checkedIn={counts.present + counts.review} total={roster.length} onClose={() => setProjecting(false)} /> : null}
           {review ? <dialog ref={dialog} className="review-dialog" aria-labelledby="review-title" onCancel={(event) => { event.preventDefault(); if (!saving) setReview(null); }}><form className="form-grid" onSubmit={(event) => { event.preventDefault(); void updateRecord(review.id, reviewReason); }}><div className="surface-header"><h2 id="review-title">Review {review.name}</h2><Button type="button" size="icon" variant="ghost" aria-label="Close review" title="Close review" disabled={saving} onClick={() => setReview(null)}><X size={18} /></Button></div><div className="field"><label htmlFor="review-status">Attendance result</label><select className="select" id="review-status" value={reviewStatus} onChange={(event) => setReviewStatus(event.target.value as "PRESENT_MANUAL" | "ABSENT")}><option value="PRESENT_MANUAL">Present - manually verified</option><option value="ABSENT">Absent</option></select></div><div className="field"><label htmlFor="review-reason">Reason</label><textarea className="input" id="review-reason" autoFocus value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} minLength={2} maxLength={200} required /></div><Button type="submit" disabled={saving || reviewReason.trim().length < 2}>{saving ? <LoaderCircle className="spin" size={17} /> : <UserCheck size={17} />} Save decision</Button></form></dialog> : null}
         </>
@@ -481,5 +490,52 @@ function ProjectorView({ session, origin, timeLeft, checkedIn, total, onClose }:
         </div>
       </div>
     </div>
+  );
+}
+
+type QuickLook = { subject: string; sessionType: "LECTURE" | "LAB"; present: number; total: number; percentage: number | null; awaitingReview: number; minimumPercent: number; recent: { date: string; status: AttendanceStatus; regularized: boolean }[] };
+
+// Tapping a student's name: their attendance in this subject this semester and their last five classes of it, to help
+// decide on a doubtful check-in.
+function StudentQuickLook({ sessionId, student, onClose }: { sessionId: string; student: RosterRow; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [data, setData] = useState<QuickLook | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+    let active = true;
+    fetch(`/api/v1/sessions/${sessionId}/students/${student.id}`, { cache: "no-store" })
+      .then(async (response) => {
+        const body = (await response.json().catch(() => null)) as (QuickLook & { error?: string }) | null;
+        if (!active) return;
+        if (response.ok && body) setData(body); else setError(body?.error ?? "Could not load this student.");
+      })
+      .catch(() => { if (active) setError("Connection lost."); });
+    return () => { active = false; };
+  }, [sessionId, student.id]);
+  return (
+    <dialog ref={dialog} className="review-dialog quick-look" aria-labelledby="quick-look-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
+      <div className="form-grid">
+        <div className="surface-header">
+          <h2 id="quick-look-title">{student.name}<span className="record-subtitle">{student.rollNumber}</span></h2>
+          <Button type="button" size="icon" variant="ghost" aria-label="Close" title="Close" onClick={onClose}><X size={18} /></Button>
+        </div>
+        {error ? <p className="form-error" role="alert">{error}</p> : !data ? <p className="record-note"><LoaderCircle className="spin" size={16} /> Loading…</p> : (
+          <>
+            <div className="quick-look-summary">
+              <span>{data.subject} · {data.sessionType === "LAB" ? "Lab" : "Lecture"} this semester</span>
+              <strong className={data.percentage !== null && data.percentage < data.minimumPercent ? "low" : undefined}>{data.percentage === null ? "No classes yet" : `${data.percentage.toFixed(1)}%`}</strong>
+              <span>{data.present} of {data.total} classes present{data.awaitingReview ? ` · ${data.awaitingReview} awaiting review` : ""}</span>
+            </div>
+            {data.recent.length ? (
+              <>
+                <h3 className="quick-look-heading">Last {data.recent.length} {data.recent.length === 1 ? "class" : "classes"}</h3>
+                <ul className="quick-look-list">{data.recent.map((item) => <li key={item.date}><span>{item.date}</span><span className="record-status"><StatusChip status={item.status} compact />{item.regularized ? <StatusChip status="REGULARIZED" compact /> : null}</span></li>)}</ul>
+              </>
+            ) : <p className="record-note">No earlier classes of this subject yet.</p>}
+          </>
+        )}
+      </div>
+    </dialog>
   );
 }

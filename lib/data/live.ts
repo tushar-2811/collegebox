@@ -1,5 +1,5 @@
 import "server-only";
-import { dayRangeBounds, type DayRange } from "@/lib/domain/date-range";
+import { dayRangeBounds, today, type DayRange } from "@/lib/domain/date-range";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
 
 import { ObjectId } from "mongodb";
@@ -187,6 +187,26 @@ export async function getTeacherSessionList(user: AppUser, page = 1, range: DayR
     data.attendanceSessions.countDocuments(filter),
   ]);
   return { sessions, total, timezone };
+}
+
+// The teacher's sessions opened today (in the college's timezone), oldest first, with how many students were present.
+export type TodaySession = { id: string; time: string; title: string; className: string; sessionType: "LECTURE" | "LAB"; labGroupName: string | null; state: "OPEN" | "CLOSED" | "CANCELLED"; present: number; total: number };
+
+export async function getTeacherToday(user: AppUser): Promise<TodaySession[]> {
+  if (!user.activeInstitutionId) return [];
+  const institutionId = new ObjectId(user.activeInstitutionId);
+  const data = collections(await getDatabase());
+  const timezone = (await data.institutions.findOne({ _id: institutionId }, { projection: { timezone: 1 } }))?.timezone ?? "Asia/Kolkata";
+  const day = today(timezone);
+  const sessions = await data.attendanceSessions.aggregate<AttendanceSessionDocument & { _id: ObjectId; present: number; total: number }>([
+    { $match: { institutionId, teacherId: new ObjectId(user.id), state: { $ne: "CANCELLED" }, openedAt: dayRangeBounds({ from: day, to: day }, timezone)! } },
+    { $sort: { openedAt: 1 } },
+    { $limit: 20 },
+    { $lookup: { from: "attendanceRecords", let: { sessionId: "$_id" }, pipeline: [{ $match: { institutionId, $expr: { $eq: ["$sessionId", "$$sessionId"] } } }, { $group: { _id: null, total: { $sum: 1 }, present: { $sum: { $cond: [{ $in: ["$status", ["PRESENT_VERIFIED", "PRESENT_MANUAL"]] }, 1, 0] } } } }], as: "counts" } },
+    { $set: { present: { $ifNull: [{ $arrayElemAt: ["$counts.present", 0] }, 0] }, total: { $ifNull: [{ $arrayElemAt: ["$counts.total", 0] }, 0] } } },
+    { $project: { counts: 0 } },
+  ], { maxTimeMS: 10_000 }).toArray();
+  return sessions.map((session) => ({ id: session._id.toString(), time: session.openedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone }), title: session.subjectName ?? session.className, className: session.className, sessionType: session.sessionType ?? "LECTURE", labGroupName: session.labGroupName ?? null, state: session.state, present: session.present, total: session.total }));
 }
 
 export async function getTeacherSessionCounts(user: AppUser) {

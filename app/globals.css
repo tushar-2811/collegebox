@@ -1522,3 +1522,37 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
 .shortage-table .record-subtitle { display: block; }
 .shortage-subjects { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .shortage-subjects b { color: var(--color-danger); }
+
+/* Live session: tap a name for a quick look; sticky actions on phones */
+.roster-name { display: block; max-width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.roster-name strong { text-decoration: underline; text-decoration-color: var(--color-border); text-underline-offset: 3px; }
+.roster-name:hover strong { text-decoration-color: var(--color-indigo); }
+.quick-look { width: min(440px, calc(100vw - 32px)); }
+.quick-look h2 .record-subtitle { display: block; margin-top: 2px; font-weight: 500; }
+.quick-look-summary { display: grid; gap: 4px; border-radius: 14px; padding: 14px 16px; background: #f4f3ff; }
+.quick-look-summary > span { color: var(--color-ink-muted); font-size: 0.82rem; }
+.quick-look-summary strong { font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 2.2rem; line-height: 1; }
+.quick-look-summary strong.low { color: var(--color-danger); }
+.quick-look-heading { margin: 0; font-size: 0.85rem; }
+.quick-look-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 0.84rem; }
+.quick-look-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--color-border); padding-bottom: 8px; }
+.session-action-bar { display: none; }
+@media (max-width: 899px) {
+  .session-action-bar { position: fixed; right: 12px; bottom: 88px; left: 12px; z-index: 35; display: flex; align-items: center; gap: 8px; border: 1px solid var(--color-border); border-radius: 16px; padding: 10px; background: rgba(255, 255, 255, 0.97); box-shadow: 0 10px 28px rgba(22, 32, 51, 0.16); }
+  .session-action-bar .button { min-height: 44px; padding: 8px 12px; }
+  .session-action-clock { display: inline-flex; flex: 1; align-items: center; gap: 6px; font-size: 1.05rem; }
+  /* Leave room so the bar never covers the last roster rows. */
+  .product-content:has(.session-action-bar) { padding-bottom: 76px; }
+}
+
+/* Teacher home: today's sessions */
+.today-strip { display: grid; gap: 10px; }
+.today-strip h2 { margin: 0; font-size: 1rem; }
+.today-items { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x mandatory; }
+.today-item { display: grid; flex: 0 0 200px; gap: 3px; border: 1px solid var(--color-border); border-radius: 14px; padding: 12px 14px; background: #fff; color: var(--color-ink); scroll-snap-align: start; }
+.today-item:hover { border-color: var(--color-indigo); }
+.today-item.live { border: 2px solid var(--color-indigo); background: #f4f3ff; }
+.today-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-ink-muted); font-size: 0.78rem; font-weight: 700; }
+.today-live { border-radius: 999px; padding: 2px 8px; background: var(--color-indigo); color: #fff; font-size: 0.68rem; }
+.today-item strong { overflow: hidden; font-size: 0.92rem; text-overflow: ellipsis; white-space: nowrap; }
+.today-count { margin-top: 4px; font-size: 0.82rem; font-weight: 700; }

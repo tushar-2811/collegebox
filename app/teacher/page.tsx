@@ -13,7 +13,8 @@ import { MetricCard } from "@/components/ui/metric-card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { requireRole } from "@/lib/auth/session";
 import { DateFilter } from "@/components/date-filter";
-import { getTeacherSessionList, getTeacherSessionCounts, getUserContext, shellUser } from "@/lib/data/live";
+import { getTeacherSessionList, getTeacherSessionCounts, getTeacherToday, getUserContext, shellUser } from "@/lib/data/live";
+import Link from "next/link";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
 import { countPendingRegularizations } from "@/lib/data/regularization";
 
@@ -21,11 +22,12 @@ export default async function TeacherDashboard({ searchParams }: { searchParams:
   const user = await requireRole("teacher");
   const params = await searchParams;
   const range = parseDayRange(params.from, params.to);
-  const [context, list, counts, pendingRequests] = await Promise.all([
+  const [context, list, counts, pendingRequests, todaySessions] = await Promise.all([
     getUserContext(user),
     getTeacherSessionList(user, 1, range),
     getTeacherSessionCounts(user),
     countPendingRegularizations(user),
+    getTeacherToday(user),
   ]);
   const { sessions, timezone } = list;
   const viewAll = `/teacher/sessions${isFiltered(range) ? `?${new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}) })}` : ""}`;
@@ -62,6 +64,21 @@ export default async function TeacherDashboard({ searchParams }: { searchParams:
           </div>
           <ButtonLink href="/teacher/requests" variant="secondary">Review requests</ButtonLink>
         </div>
+      ) : null}
+      {todaySessions.length ? (
+        <section className="today-strip" aria-label="Today's sessions">
+          <h2>Today</h2>
+          <div className="today-items">
+            {todaySessions.map((item) => (
+              <Link key={item.id} href={`/teacher/session/${item.id}`} className={`today-item${item.state === "OPEN" ? " live" : ""}`}>
+                <span className="today-time">{item.time}{item.state === "OPEN" ? <span className="today-live">Live</span> : null}</span>
+                <strong>{item.title}</strong>
+                <span className="record-subtitle">{item.className} · {item.sessionType === "LAB" ? (item.labGroupName ? `Lab · ${item.labGroupName}` : "Lab") : "Lecture"}</span>
+                <span className="today-count">{item.present} / {item.total} present</span>
+              </Link>
+            ))}
+          </div>
+        </section>
       ) : null}
       <section className="metric-grid">
         <MetricCard
