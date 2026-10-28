@@ -26,6 +26,7 @@ import type { UserRole } from "@/lib/domain/types";
 import { cn } from "@/lib/utils";
 import { Wordmark } from "@/components/wordmark";
 import { useSignOut } from "@/lib/auth/use-sign-out";
+import { InstallPrompt } from "@/components/install-prompt";
 
 type NavItem = {
   label: string;
@@ -181,6 +182,7 @@ export function ProductShell({
         </header>
 
         <div className="product-content">{children}</div>
+        <InstallPrompt />
       </main>
 
       <nav className="mobile-bottom-nav" aria-label={`${role} mobile navigation`}>
