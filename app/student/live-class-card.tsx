@@ -44,8 +44,8 @@ export function LiveClassCard() {
               <span>{item.className} · {item.teacher} · <b>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</b> left</span>
             </div>
             {item.requireCode
-              ? <ButtonLink href="/student/check-in" size="large" variant="accent"><KeyRound size={19} /> Enter code</ButtonLink>
-              : <ButtonLink href={`/student/check-in?session=${item.id}`} size="large" variant="accent"><ScanLine size={19} /> Check in</ButtonLink>}
+              ? <ButtonLink href="/student/check-in" size="large"><KeyRound size={19} /> Enter code</ButtonLink>
+              : <ButtonLink href={`/student/check-in?session=${item.id}`} size="large"><ScanLine size={19} /> Check in</ButtonLink>}
           </div>
         );
       })}

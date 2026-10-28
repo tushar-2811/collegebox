@@ -17,15 +17,15 @@ export function LowAttendanceView({ label, minimum, students, rows, downloadHref
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.student.id}>
-                    <td><strong>{row.student.name}</strong><span className="record-subtitle">{row.student.rollNumber}</span></td>
-                    <td>
+                    <td data-label="Student"><strong>{row.student.name}</strong><span className="record-subtitle">{row.student.rollNumber}</span></td>
+                    <td data-label={`Below ${minimum}% in`}>
                       {row.subjects.length ? (
                         <ul className="shortage-subjects">
                           {row.subjects.map((subject) => <li key={subject.label}><span>{subject.label}</span> <b>{percentageText(subject.percentage)}</b> <span className="record-subtitle">{subject.present}/{subject.total} · {subject.mustAttend === null ? `can't reach ${minimum}%` : `attend next ${subject.mustAttend}`}</span></li>)}
                         </ul>
                       ) : <span className="record-subtitle">Overall only</span>}
                     </td>
-                    <td><span className={`attendance-rate ${row.overallBelow ? "low" : ""}`}>{percentageText(row.overall.percentage)}</span><span className="record-subtitle">{row.overall.present}/{row.overall.total}</span></td>
+                    <td data-label="Overall"><span className={`attendance-rate ${row.overallBelow ? "low" : ""}`}>{percentageText(row.overall.percentage)}</span><span className="record-subtitle">{row.overall.present}/{row.overall.total}</span></td>
                   </tr>
                 ))}
               </tbody>

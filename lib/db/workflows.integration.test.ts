@@ -1094,7 +1094,7 @@ describe("isolated MongoDB workflows", () => {
     const response = await download(actor(adminId, "admin"));
     expect(response.status).toBe(200);
     const book = new ExcelJS.Workbook();
-    await book.xlsx.load(Buffer.from(await response.arrayBuffer()));
+    await book.xlsx.load(await response.arrayBuffer());
     const sheet = book.getWorksheet("Low attendance")!;
     expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(["Roll number", "Student", "Subject", "Classes in a row to reach 75%"]));
     expect(sheet.getRow(2).values).toEqual(expect.arrayContaining(["Operating Systems (OS-2212) · Lecture", "1/3", "5"]));
