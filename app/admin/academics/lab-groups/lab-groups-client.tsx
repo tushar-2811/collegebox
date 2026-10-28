@@ -3,6 +3,7 @@
 import { LoaderCircle, Plus, Save, Shuffle, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import type { LabGroupRoster } from "@/lib/data/lab-groups";
 
@@ -10,6 +11,7 @@ type Pending = "groups" | "assign" | "split" | null;
 
 export function LabGroupsEditor({ roster }: { roster: LabGroupRoster }) {
   const router = useRouter();
+  const toast = useToast();
   const [groups, setGroups] = useState(roster.groups.map((group) => ({ id: group.id as string | undefined, name: group.name, code: group.code })));
   const [assignments, setAssignments] = useState<Record<string, string>>(Object.fromEntries(roster.students.map((student) => [student.userId, student.labGroupId ?? ""])));
   const [pending, setPending] = useState<Pending>(null);
@@ -24,7 +26,7 @@ export function LabGroupsEditor({ roster }: { roster: LabGroupRoster }) {
       const response = await fetch("/api/v1/lab-groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...roster.key, ...body }) });
       const result = (await response.json().catch(() => null)) as { error?: string } | null;
       if (!response.ok) throw new Error(result?.error ?? "The change could not be saved.");
-      setMessage({ tone: "ok", text: success });
+      toast.show(success);
       router.refresh();
     } catch (error) {
       setMessage({ tone: "error", text: error instanceof Error ? error.message : "The change could not be saved." });

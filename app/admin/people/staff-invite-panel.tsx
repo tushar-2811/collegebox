@@ -3,6 +3,7 @@
 import { ChevronDown, Copy, Download, Link2, LoaderCircle, Mail, RotateCw, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { downloadWorkbook } from "./roster-file";
 
@@ -29,6 +30,7 @@ const canRevoke = (invite: InviteRow) => invite.status === "ACTIVE";
 
 export function StaffInvitePanel({ invites, emailReady = false }: { invites: InviteRow[]; emailReady?: boolean }) {
   const router = useRouter();
+  const toast = useToast();
   const [pending, setPending] = useState<"create" | string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
@@ -63,7 +65,10 @@ export function StaffInvitePanel({ invites, emailReady = false }: { invites: Inv
       if (!response.ok || !body) throw new Error(body?.error ?? "The invitations could not be updated.");
       const skipped = body.skipped ?? [];
       const verb = action === "revoke" ? "revoked" : sendEmail ? "resent" : "given new links";
-      setNotice(`${body.done ?? 0} ${body.done === 1 ? "invitation" : "invitations"} ${verb}.${skipped.length ? ` ${skipped.length} skipped: ${skipped.slice(0, 3).map((item) => `${item.email ?? "invitation"} (${item.reason})`).join("; ")}${skipped.length > 3 ? "; …" : ""}` : ""}`);
+      const summary = `${body.done ?? 0} ${body.done === 1 ? "invitation" : "invitations"} ${verb}.`;
+      // Skipped invitations need reading, so they stay on the page; a clean run is just a confirmation.
+      if (skipped.length) setNotice(`${summary} ${skipped.length} skipped: ${skipped.slice(0, 3).map((item) => `${item.email ?? "invitation"} (${item.reason})`).join("; ")}${skipped.length > 3 ? "; …" : ""}`);
+      else toast.show(summary);
       if (body.linksWorkbook) setBulkLinks(body.linksWorkbook);
       setSelected(new Set());
       router.refresh();
@@ -87,7 +92,7 @@ export function StaffInvitePanel({ invites, emailReady = false }: { invites: Inv
       const body = (await response.json().catch(() => null)) as { error?: string; inviteUrl?: string; emailQueued?: boolean } | null;
       if (!response.ok || !body?.inviteUrl) throw new Error(body?.error ?? "The staff invitation could not be created.");
       setInviteUrl(body.inviteUrl);
-      setNotice(body.emailQueued ? "Invitation email queued." : "Private invitation link created.");
+      toast.show(body.emailQueued ? "Invitation email queued." : "Private invitation link created.");
       form.reset();
       router.refresh();
     } catch (createError) {
@@ -130,7 +135,7 @@ export function StaffInvitePanel({ invites, emailReady = false }: { invites: Inv
       const body = await response.json() as { error?: string; inviteUrl?: string; emailQueued?: boolean };
       if (!response.ok) throw new Error(body.error ?? "Invitation could not be resent.");
       if (body.inviteUrl) setInviteUrl(body.inviteUrl);
-      setNotice(body.emailQueued ? "Email queued." : "New private link created. The previous link is invalid.");
+      toast.show(body.emailQueued ? "Email queued." : "New private link created. The previous link no longer works.");
       router.refresh();
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Connection lost."); }
     finally { setPending(null); }
