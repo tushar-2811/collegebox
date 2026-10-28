@@ -1452,8 +1452,6 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
   .dot { width: 7px; height: 7px; }
 }
 
-.request-updates ul { display: grid; gap: 10px; margin: 0; padding: 14px 20px 18px; list-style: none; font-size: 0.85rem; line-height: 1.5; }
-.request-updates h2 { display: inline-flex; align-items: center; gap: 8px; }
 
 .location-help { width: min(520px, 100%); border: 1px solid var(--color-border); border-radius: 14px; padding: 14px 16px; background: var(--color-sky-soft); text-align: left; }
 .location-help h3 { margin: 0 0 8px; font-size: 0.9rem; }

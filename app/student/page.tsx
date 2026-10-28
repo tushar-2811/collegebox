@@ -21,7 +21,6 @@ import {
   shellUser,
 } from "@/lib/data/live";
 import { getStudentSemesterReport, getStudentSemesters } from "@/lib/data/student-report";
-import { getStudentRequestUpdates } from "@/lib/data/student-calendar";
 import { percentageText } from "@/lib/domain/reports";
 import { attendanceBuffer, bufferText, type AttendanceBuffer } from "@/lib/domain/attendance-buffer";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
@@ -37,11 +36,10 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   const range = parseDayRange(params.from, params.to);
   const subjectId = typeof params.subject === "string" ? params.subject : null;
   const requestedTerm = typeof rawTerm === "string" ? rawTerm : null;
-  const [context, attendance, semesters, requests] = await Promise.all([
+  const [context, attendance, semesters] = await Promise.all([
     getUserContext(user),
     getStudentAttendance(user, 1, range, subjectId),
     getStudentSemesters(user),
-    getStudentRequestUpdates(user),
   ]);
   // Only the student's own semesters can be chosen; anything else falls back to the current semester.
   const report = (requestedTerm && semesters.some((semester) => semester.id === requestedTerm) ? await getStudentSemesterReport(user, requestedTerm) : null) ?? await getStudentSemesterReport(user);
@@ -94,20 +92,6 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
             <p>{shortages.map((row) => `${row.subject} · ${sessionTypeLabel(row.sessionType)} (${percentageText(row.percentage)})`).join(", ")}. Attend the next classes to recover; the table below shows how many you need.</p>
           </div>
         </div>
-      ) : null}
-      {requests.updates.length || requests.waiting ? (
-        <section className="surface request-updates" aria-label="Regularization requests">
-          <div className="surface-header"><h2><Send size={17} aria-hidden /> Your requests</h2><ButtonLink href="/student/history" variant="ghost">History</ButtonLink></div>
-          <ul>
-            {requests.waiting ? <li><span className="status-chip info">Waiting</span> {requests.waiting} {requests.waiting === 1 ? "class is" : "classes are"} waiting for a teacher&apos;s decision.</li> : null}
-            {requests.updates.map((update) => (
-              <li key={update.key}>
-                <span className={`status-chip ${update.declined && !update.approved ? "danger" : update.declined ? "warning" : "success"}`}>{update.declined && !update.approved ? "Declined" : update.declined ? "Partly approved" : "Approved"}</span>{" "}
-                <strong>{update.subject} · {sessionTypeLabel(update.sessionType)}</strong>: {[update.approved ? `${update.approved} approved` : null, update.declined ? `${update.declined} declined` : null].filter(Boolean).join(", ")} · {relativeDays(update.decidedAt)}
-              </li>
-            ))}
-          </ul>
-        </section>
       ) : null}
       <section className="metric-grid" aria-label="Semester attendance summary">
         <MetricCard label="Attendance" value={percentageText(overall?.percentage ?? null)} detail="Present ÷ classes held" accent="indigo" icon={TrendingUp} />
@@ -181,9 +165,4 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
 function bufferTone(buffer: AttendanceBuffer): "ok" | "warning" | "danger" {
   if (buffer.kind !== "above") return "danger";
   return buffer.canMiss <= 1 ? "warning" : "ok";
-}
-
-function relativeDays(date: Date) {
-  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
-  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }

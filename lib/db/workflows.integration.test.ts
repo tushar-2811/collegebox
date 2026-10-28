@@ -51,7 +51,7 @@ import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/
 import { GET as readSession } from "@/app/api/v1/sessions/[id]/route";
 import { POST as markPresentInSession } from "@/app/api/v1/sessions/[id]/mark-present/route";
 import { PATCH as updateCollegeSettings } from "@/app/api/v1/institution-settings/route";
-import { getStudentMonth, getStudentRequestUpdates } from "@/lib/data/student-calendar";
+import { getStudentMonth } from "@/lib/data/student-calendar";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { getStudentSemesterClasses } from "@/lib/data/student-classes";
@@ -1037,7 +1037,7 @@ describe("isolated MongoDB workflows", () => {
     expect(await getTeacherRecentClasses(actor(new ObjectId(), "teacher"))).toEqual([]);
   });
 
-  it("shows a student's classes by day and their decided requests", async () => {
+  it("shows a student's classes by day in the college's timezone", async () => {
     const data = collections(state.database!);
     const absence = await absentRecord();
     await data.attendanceSessions.updateOne({ _id: absence.sessionId }, { $set: { openedAt: new Date("2026-10-14T18:00:00Z") } });
@@ -1048,14 +1048,5 @@ describe("isolated MongoDB workflows", () => {
     expect(october["2026-10-14"][0]).toMatchObject({ status: "ABSENT", subject: "Operating Systems", sessionType: "LECTURE" });
     expect(await getStudentMonth(student, "2026-09", null)).toEqual({});
     expect(await getStudentMonth(student, "2026-10", new ObjectId().toString())).toEqual({});
-
-    expect(await getStudentRequestUpdates(student)).toEqual({ updates: [], waiting: 0 });
-    expect((await raise(absence._id)).status).toBe(201);
-    expect((await getStudentRequestUpdates(student)).waiting).toBe(1);
-    expect((await decide((await latestRequest(absence._id)).id, { decision: "approve" })).status).toBe(200);
-    const after = await getStudentRequestUpdates(student);
-    expect(after.waiting).toBe(0);
-    expect(after.updates).toHaveLength(1);
-    expect(after.updates[0]).toMatchObject({ subject: "Operating Systems", sessionType: "LECTURE", approved: 1, declined: 0 });
   });
 });
