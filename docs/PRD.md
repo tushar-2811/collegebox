@@ -242,6 +242,12 @@ If the teacher's location is unavailable, the teacher may start a manual (degrad
 
 **One phone per check-in.** The first check-in from a browser sets a random device cookie that holds nothing personal and is not tied to the account. If a second student checks in to the same session from the same phone, that check-in is recorded as **Present — Unverified** for teacher review, and the roster shows "Same phone as <roll number>". The first student is unaffected. This catches casual proxying (one student checking in friends); a private window, cleared cookies, or another browser produces a new token, so it does not stop determined cheating. The privacy page explains this check under "Device check".
 
+**Class is live.** While a session for the student's class is open and they have not checked in, the student home shows a card ("Operating Systems · Lecture is open · 3:42 left") with a **Check in** button that opens the check-in at the location step without typing the code; location is still checked as above. The card refreshes every 20 seconds. A teacher can tick **Students must type the code** when starting a session or switch it on during the session (audited as `SESSION_CODE_REQUIREMENT_CHANGED`); the card then says **Enter code**, and a check-in sent without the code is refused.
+
+**After checking in**, the result screen shows the student's new attendance in that subject and type this semester and how many more classes they can miss against the college minimum ("Operating Systems · Lecture: now 86.0% · You can miss 3 more and stay at 75% or above"). For a check-in in review, it shows the figure once approved.
+
+**Poor network.** If the check-in cannot reach the server, the screen shows **Waiting for network…** and keeps the attempt on the phone. It is resent when the phone comes back online and every 10 seconds, with a fresh location reading if the saved one is more than 90 seconds old. If an earlier attempt already got through, the student sees **Your attendance is recorded**. Retrying stops 30 seconds after the session closes, with advice to ask the teacher to mark them present.
+
 A valid classroom code with denied or unavailable student location creates an unverified submission; the student is offered **Submit for teacher review**. An invalid or expired code does not create an attendance record.
 
 ### 7.4 Session closing
@@ -369,6 +375,9 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 - Active college programs, batches, semesters, and classes.
 - Start-attendance action, with **Start again** chips for the teacher's recent class, subject, type and lab group combinations (mapped onto each class's current semester); one tap fills in every field.
 - Active session and live roster. The roster can be searched by name or roll number and filtered (All, Needs review, Not present, Present). Each student who is not yet present has a one-tap **Mark present**, and **Approve N in review** approves every check-in in review except same-phone ones, which the teacher checks one by one. Quick marks show at once with a 6-second **Undo** and are saved after it (or straight away if the teacher leaves the page), with the reason "Confirmed by teacher in class."; after closing they count as teacher regularizations.
+- On phones, a bar pinned above the bottom navigation keeps the countdown, **Project** and **Close** in reach during a live session.
+- Tapping a student's name on the roster opens a quick look: their attendance in that class, subject and type this semester (against the college minimum) and their last five classes of it.
+- The dashboard shows **Today**: each session the teacher opened today, with time, subject, class, type, present / total, and **Live** on the open one.
 - **Project code** shows the QR code, six-digit code, countdown and "checked in" count full screen for a classroom projector.
 - Session lists that show "Subject · Class" with a Lecture/Lab chip (for example "Lab · G1").
 - Unverified submission queue.
@@ -378,6 +387,7 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 - **Reports** (`/teacher/reports`) with two tabs:
   - **My class register** — choose one class, subject, and type (and lab group, for labs) the teacher taught (from their own closed sessions), optionally a date range, preview each student's present, total, and percentage, and download. The Excel file is a date-by-date register (P present, A absent, R awaiting review and counted absent, – not on the roster for that session) followed by Present, Total classes, and Attendance % (**Excel register**); printed copies are made from Excel.
   - **Class semester report** — choose any class and semester in the college that has closed sessions, using four pickers in order: **Batch**, then **Program**, **Semester** and **Class**, each narrowed by the one before (a level with a single choice is picked automatically). It covers every subject of that class for the semester, including sessions taught by other teachers, so class teachers and mentors can see the whole picture. It has one column per subject and type ("Name (CODE) · Lecture" or "· Lab"). The Excel file shows each student's present/total per subject and type plus overall totals and percentage, with each subject's code, number of classes, and teacher(s) in the report details (**Excel report**); lab columns show the labs held per group (for example "held: G1 8 · G2 8 · G3 7"), and the report notes that each student's lab total counts only their group's labs. Every download is recorded in the audit log; the on-screen preview is not. When the sessions had no students on their rosters, the page says so and offers no download.
+  - **Low attendance** — choose a class and semester with the same four pickers. It lists every student below the college minimum in any subject and type, or overall, lowest overall first, with each short subject's percentage, present/total, and how many classes in a row the student must attend to recover ("can't reach" when impossible). **Download Excel** gives one row per student and short subject; downloads are audited as `LOW_ATTENDANCE_EXPORTED`. Administrators open the same list from **Reports → Low attendance** (`/reports/low-attendance`).
 - Excel (xlsx) downloads only; PDF and CSV are not offered for any download.
 
 ### 9.3 College administrator dashboard
@@ -405,6 +415,7 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 
 ### 9.5 Feedback and installing
 
+- Actions that change or remove things (revoking invitations, approving, rejecting, deactivating or reactivating members, advancing batches, auto-splitting lab groups, reminding students who haven't joined, reviewing college applications) ask for confirmation in an in-app dialog that says what will happen, with a red button for actions that remove or stop something.
 - Short confirmations (saved, sent, approved, copied) appear as a toast at the bottom of the screen, above the phone navigation; results that list skipped items stay on the page. Changing a filter, picker or tab shows an "Updating…" overlay.
 - CollegeBox can be added to a phone's home screen and opens full screen at sign-in. Signed-in users on a phone see a one-time suggestion: an **Install** button where the browser supports it (Android), or the **Share → Add to Home Screen** steps on iPhone Safari. It is not shown once installed or after it is dismissed.
 
