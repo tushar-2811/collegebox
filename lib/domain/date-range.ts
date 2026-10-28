@@ -72,3 +72,34 @@ export function dayRangeLabel(range: DayRange) {
   if (range.to) return `Until ${short(range.to)}`;
   return "All dates";
 }
+
+// Months for the calendar view: YYYY-MM in the college's timezone.
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function parseMonth(value: string | string[] | undefined, todayValue: string) {
+  return typeof value === "string" && MONTH.test(value) ? value : todayValue.slice(0, 7);
+}
+
+export function addMonths(month: string, months: number) {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 7);
+}
+
+export function monthRange(month: string): DayRange {
+  return { from: `${month}-01`, to: addDays(`${addMonths(month, 1)}-01`, -1) };
+}
+
+export function monthLabel(month: string) {
+  return new Date(`${month}-01T12:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+// The month as weeks starting on Monday; days outside the month are null.
+export function monthWeeks(month: string): (string | null)[][] {
+  const { from, to } = monthRange(month);
+  const lead = (new Date(`${from}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const days: (string | null)[] = Array.from({ length: lead }, () => null);
+  for (let day = from!; day <= to!; day = addDays(day, 1)) days.push(day);
+  while (days.length % 7) days.push(null);
+  return Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, week * 7 + 7));
+}
