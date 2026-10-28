@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildClassSemesterReport, buildRegister, registerCell, type ReportRecord, type ReportSession } from "./class-reports";
+import { buildClassSemesterReport, buildRegister, buildShortageList, registerCell, type ReportRecord, type ReportSession } from "./class-reports";
 
 vi.mock("server-only", () => ({}));
 import { groupBySubject, UNRECORDED_SUBJECT } from "@/lib/data/student-report";
@@ -48,6 +48,29 @@ describe("class semester report", () => {
     expect(first.overall).toMatchObject({ present: 3, total: 4 });
     const second = report.rows.find((row) => row.student.id === "2")!;
     expect(second.subjects.map((totals) => totals.total)).toEqual([1, 0, 0]);
+  });
+});
+
+describe("low-attendance list", () => {
+  it("lists students below the minimum in any subject or overall, lowest first, with classes needed to recover", () => {
+    const sessions = [session("a", 1, os), session("b", 2, os), session("c", 3, os), session("d", 4, db)];
+    const records = [
+      record("a", "1", "PRESENT_VERIFIED"), record("b", "1", "PRESENT_VERIFIED"), record("c", "1", "PRESENT_VERIFIED"), record("d", "1", "PRESENT_VERIFIED"),
+      record("a", "2", "PRESENT_VERIFIED"), record("b", "2", "ABSENT"), record("c", "2", "PRESENT_UNVERIFIED"), record("d", "2", "PRESENT_VERIFIED"),
+      record("a", "3", "ABSENT"), record("b", "3", "ABSENT"), record("c", "3", "PRESENT_VERIFIED"), record("d", "3", "ABSENT"),
+    ];
+    const list = buildShortageList(buildClassSemesterReport(sessions, records), 75);
+    // Student 1 is at 100% everywhere and is left out; student 3 (25% overall) comes before student 2 (50%).
+    expect(list.map((row) => row.student.id)).toEqual(["3", "2"]);
+    expect(list[0].overallBelow).toBe(true);
+    expect(list[0].subjects.map((subject) => subject.label)).toEqual(["Databases (DB-2204) · Lecture", "Operating Systems (OS-2212) · Lecture"]);
+    // 1 of 3 OS classes: attending the next 5 gives 6/8 = 75%.
+    expect(list[0].subjects[1]).toMatchObject({ present: 1, total: 3, mustAttend: 5 });
+    // Awaiting review counts as absent: student 2 has 1/3 in OS, but is fine in Databases.
+    expect(list[1].subjects.map((subject) => subject.label)).toEqual(["Operating Systems (OS-2212) · Lecture"]);
+    // At a 25% minimum only student 3's Databases (0 of 1) is short; 25% overall is not below 25%.
+    const lenient = buildShortageList(buildClassSemesterReport(sessions, records), 25);
+    expect(lenient.map((row) => [row.student.id, row.overallBelow, row.subjects.map((subject) => subject.label)])).toEqual([["3", false, ["Databases (DB-2204) · Lecture"]]]);
   });
 });
 

@@ -1516,3 +1516,9 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
 .standing-line strong { color: var(--color-ink); }
 .checkbox-row .field-hint { display: block; margin-top: 2px; font-weight: 400; }
 .require-code-toggle { margin-top: 10px; font-size: 0.85rem; font-weight: 600; }
+
+/* Low-attendance list */
+.shortage-table td { vertical-align: top; }
+.shortage-table .record-subtitle { display: block; }
+.shortage-subjects { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.shortage-subjects b { color: var(--color-danger); }

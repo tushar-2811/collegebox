@@ -6,6 +6,7 @@ import {
   RotateCcw,
   BarChart3,
   Rows3,
+  AlertTriangle,
 } from "lucide-react";
 import Form from "next/form";
 import { useState } from "react";
@@ -63,6 +64,7 @@ export function ReportsClient({
             result as Excel.
           </p>
         </div>
+        {role === "admin" ? <div className="page-actions"><ButtonLink href="/reports/low-attendance" variant="secondary"><AlertTriangle size={18} /> Low attendance</ButtonLink></div> : null}
       </div>
       <div className="people-page-stack">
         <section className="surface">
