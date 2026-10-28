@@ -1,13 +1,13 @@
 "use client";
 
-import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { LoadingOverlay } from "@/components/loading-overlay";
 import type { StudentSemester } from "@/lib/data/student-report";
 
 export function SemesterPicker({ semesters, selectedId }: { semesters: StudentSemester[]; selectedId: string }) {
   const router = useRouter();
-  // Changing ?term= re-renders the same page, so no route loading screen appears; show our own pending state.
+  // Changing ?term= re-renders the same page, so no route loading screen appears; show the updating overlay instead.
   const [pending, startTransition] = useTransition();
   return (
     <div className="field semester-picker" aria-busy={pending}>
@@ -17,7 +17,7 @@ export function SemesterPicker({ semesters, selectedId }: { semesters: StudentSe
           <option key={semester.id} value={semester.id}>{semester.name}{semester.current ? " (current)" : ""}</option>
         ))}
       </select>
-      {pending ? <span className="pending-label" role="status"><LoaderCircle className="spin" size={14} /> Updating…</span> : null}
+      <LoadingOverlay show={pending} />
     </div>
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import { CalendarRange, LoaderCircle } from "lucide-react";
+import { CalendarRange } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useId, useState, useTransition } from "react";
+import { LoadingOverlay } from "@/components/loading-overlay";
 import { Button } from "@/components/ui/button";
 import { dayPresets, dayRangeLabel, type DayRange } from "@/lib/domain/date-range";
 import { cn } from "@/lib/utils";
@@ -38,7 +39,7 @@ export function DateFilter({ range, today, label = "Filter by date" }: { range: 
           <button key={preset.key} type="button" className={cn("filter-chip", active?.key === preset.key && !custom && "active")} aria-pressed={active?.key === preset.key && !custom} onClick={() => { setCustom(false); setFrom(preset.range.from ?? ""); setTo(preset.range.to ?? ""); apply(preset.range); }}>{preset.label}</button>
         ))}
         <button type="button" className={cn("filter-chip", custom && "active")} aria-pressed={custom} aria-expanded={custom} onClick={() => setCustom(!custom)}>{!active ? dayRangeLabel(range) : "Custom"}</button>
-        {pending ? <LoaderCircle className="spin" size={16} aria-label="Loading" /> : null}
+        <LoadingOverlay show={pending} />
       </div>
       {custom ? (
         <form className="date-filter-custom" onSubmit={(event) => { event.preventDefault(); apply({ from: from || null, to: to || null }); }}>
