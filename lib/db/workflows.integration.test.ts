@@ -49,10 +49,13 @@ import { POST as manageLabGroups } from "@/app/api/v1/lab-groups/route";
 import { POST as teacherRegularize } from "@/app/api/v1/attendance-records/regularize/route";
 import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/route";
 import { GET as readSession } from "@/app/api/v1/sessions/[id]/route";
+import { POST as markPresentInSession } from "@/app/api/v1/sessions/[id]/mark-present/route";
+import { PATCH as updateCollegeSettings } from "@/app/api/v1/institution-settings/route";
+import { getStudentMonth, getStudentRequestUpdates } from "@/lib/data/student-calendar";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { getStudentSemesterClasses } from "@/lib/data/student-classes";
-import { getStudentAttendance, getTeacherSessionList } from "@/lib/data/live";
+import { getStudentAttendance, getTeacherRecentClasses, getTeacherSessionList } from "@/lib/data/live";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
 import ExcelJS from "exceljs";
 
@@ -982,5 +985,77 @@ describe("isolated MongoDB workflows", () => {
     const friendRow = roster.roster.find((row: { rollNumber: string }) => row.rollNumber === "L001");
     expect(friendRow.sharedWith).toEqual(["R0"]);
     expect(JSON.stringify(roster)).not.toContain(stored!.deviceHash!);
+  });
+
+  it("marks students present in bulk from the live roster, with the teacher's rules", async () => {
+    const data = collections(state.database!);
+    const mark = (sessionId: string, recordIds: string[], user = actor(teacherId, "teacher")) => requestUsers.run(user, () => markPresentInSession(request(`/api/v1/sessions/${sessionId}/mark-present`, "POST", { recordIds }), { params: Promise.resolve({ id: sessionId }) }));
+    const open = await (await createSession()).json();
+    const waiting = (await data.attendanceRecords.findOne({ institutionId, sessionId: new ObjectId(open.id), studentId }))!;
+    expect((await mark(open.id, [waiting._id.toString()], actor(new ObjectId(), "teacher"))).status).toBe(403);
+    expect(await (await mark(open.id, [waiting._id.toString()])).json()).toEqual({ marked: 1 });
+    const live = await data.attendanceRecords.findOne({ _id: waiting._id });
+    expect(live).toMatchObject({ status: "PRESENT_MANUAL", reason: "Confirmed by teacher in class." });
+    expect(live?.regularizedAt).toBeUndefined();
+    // Already present: nothing changes the second time.
+    expect(await (await mark(open.id, [waiting._id.toString()])).json()).toEqual({ marked: 0 });
+
+    // After closing, marking present is a teacher regularization and closes the student's open request.
+    await finalizeSession({ institutionId, sessionId: new ObjectId(open.id), actorId: teacherId });
+    const absence = await absentRecord();
+    expect((await raise(absence._id)).status).toBe(201);
+    expect(await (await mark(absence.sessionId.toString(), [absence._id.toString()])).json()).toEqual({ marked: 1 });
+    expect(await data.attendanceRecords.findOne({ _id: absence._id })).toMatchObject({ status: "PRESENT_MANUAL", regularizedBy: "TEACHER" });
+    expect(await data.regularizationRequests.findOne({ recordId: absence._id })).toMatchObject({ status: "CLOSED" });
+    expect(await data.auditEvents.countDocuments({ institutionId, action: "ATTENDANCE_RECORD_UPDATED" })).toBe(2);
+  });
+
+  it("lets an administrator set the attendance minimum students are warned against", async () => {
+    const data = collections(state.database!);
+    const update = (body: unknown, user: AppUser) => requestUsers.run(user, () => updateCollegeSettings(request("/api/v1/institution-settings", "PATCH", body)));
+    expect((await update({ minimumAttendancePercent: 80 }, actor(teacherId, "teacher"))).status).toBe(403);
+    expect((await update({ minimumAttendancePercent: 0 }, actor(adminId, "admin"))).status).toBe(400);
+    expect((await update({ minimumAttendancePercent: 80.5 }, actor(adminId, "admin"))).status).toBe(400);
+    expect((await getStudentSemesterReport(actor(studentId, "student")))?.college.minimumPercent ?? 75).toBe(75);
+    expect((await update({ minimumAttendancePercent: 80 }, actor(adminId, "admin"))).status).toBe(200);
+    expect((await data.institutions.findOne({ _id: institutionId }))?.minimumAttendancePercent).toBe(80);
+    expect(await data.auditEvents.findOne({ institutionId, action: "ATTENDANCE_MINIMUM_UPDATED" })).toMatchObject({ before: { minimumAttendancePercent: 75 }, after: { minimumAttendancePercent: 80 } });
+    await absentRecord();
+    expect((await getStudentSemesterReport(actor(studentId, "student")))?.college.minimumPercent).toBe(80);
+  });
+
+  it("offers a teacher's recent class, subject and type combinations, newest first", async () => {
+    const data = collections(state.database!);
+    const lecture = await absentRecord();
+    const lab = await (await createSession(crypto.randomUUID(), { sessionType: "LAB" })).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(lab.id), actorId: teacherId });
+    await absentRecord();
+    await data.attendanceSessions.updateOne({ _id: lecture.sessionId }, { $set: { openedAt: new Date("2026-01-01T05:00:00Z") } });
+    const recent = await getTeacherRecentClasses(actor(teacherId, "teacher"));
+    expect(recent.map((choice) => choice.sessionType)).toEqual(["LECTURE", "LAB"]);
+    expect(recent[0]).toMatchObject({ programId: programId.toString(), batchId: batchId.toString(), classId: classId.toString(), subjectId: subjectId.toString(), labGroupId: null });
+    expect(await getTeacherRecentClasses(actor(new ObjectId(), "teacher"))).toEqual([]);
+  });
+
+  it("shows a student's classes by day and their decided requests", async () => {
+    const data = collections(state.database!);
+    const absence = await absentRecord();
+    await data.attendanceSessions.updateOne({ _id: absence.sessionId }, { $set: { openedAt: new Date("2026-10-14T18:00:00Z") } });
+    const student = actor(studentId, "student");
+    // 23:30 IST on 14 Oct still counts as 14 Oct in the college's timezone.
+    const october = await getStudentMonth(student, "2026-10", null);
+    expect(Object.keys(october)).toEqual(["2026-10-14"]);
+    expect(october["2026-10-14"][0]).toMatchObject({ status: "ABSENT", subject: "Operating Systems", sessionType: "LECTURE" });
+    expect(await getStudentMonth(student, "2026-09", null)).toEqual({});
+    expect(await getStudentMonth(student, "2026-10", new ObjectId().toString())).toEqual({});
+
+    expect(await getStudentRequestUpdates(student)).toEqual({ updates: [], waiting: 0 });
+    expect((await raise(absence._id)).status).toBe(201);
+    expect((await getStudentRequestUpdates(student)).waiting).toBe(1);
+    expect((await decide((await latestRequest(absence._id)).id, { decision: "approve" })).status).toBe(200);
+    const after = await getStudentRequestUpdates(student);
+    expect(after.waiting).toBe(0);
+    expect(after.updates).toHaveLength(1);
+    expect(after.updates[0]).toMatchObject({ subject: "Operating Systems", sessionType: "LECTURE", approved: 1, declined: 0 });
   });
 });

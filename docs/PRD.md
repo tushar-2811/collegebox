@@ -356,17 +356,21 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 - The dashboard (`/student`) is semester-wise. A semester selector lists only the semesters the student has been enrolled in (current and previous, newest first, with the current semester flagged).
 - Metric cards for the selected semester: Attendance %, Present, Classes held, and Awaiting review.
 - A subject table (Subject, Type, Present, Total classes, Attendance) with one row per subject and type (Lecture or Lab) and an Overall row. Sessions recorded before subjects existed are grouped under "Subject not recorded". A note appears when classes are awaiting review. Rows with eligible absences in the current semester show **Regularize (n)** (§7.7).
+- **How many can I miss?** In the current semester, each subject row and the Overall row say how many more classes the student can miss and stay at or above the college's attendance minimum ("You can miss 2 more and stay at 75% or above"), or how many in a row they must attend to get back to it ("Attend the next 4 classes to reach 75%"). Rates under the minimum are red, and a banner at the top lists every subject below it. The minimum is a college setting (default 75%) that administrators change in **Settings → Attendance rules**; awaiting-review classes count as absent, as in §8.2.
+- **Your requests**: regularization requests decided in the last two weeks (approved, declined or partly approved, per subject and type) and how many classes still wait for a teacher.
 - **Download Excel** for the selected semester. The file contains the same table (with the Type column) plus the student's name, roll number, program, batch, class, semester, and awaiting-review count.
 - Attendance trend over time (Planned beyond the current metric card).
 - Session-level history with status and timestamp; each row is titled by subject with a Lecture/Lab chip, with class, program, and semester below.
 - Regularization request status (pending, declined with the teacher's note, or regularized) on history rows.
-- The history page keeps the record list and links back to the semester report for downloads.
+- The history page keeps the record list and links back to the semester report for downloads. A **List / Calendar** switch shows a month grid with one dot per class (green present, amber in review, red absent); the subject filter applies, the arrows move between months, and tapping a day opens that day's classes in the list.
+- When check-in cannot get a location, the student sees step-by-step help for their phone and browser (iPhone Safari or Chrome, Android Chrome, laptop) when permission is blocked, or tips for a weak reading, alongside **Try location again** and **Submit for teacher review**.
 
 ### 9.2 Teacher dashboard
 
 - Active college programs, batches, semesters, and classes.
-- Start-attendance action.
-- Active session and live roster.
+- Start-attendance action, with **Start again** chips for the teacher's recent class, subject, type and lab group combinations (mapped onto each class's current semester); one tap fills in every field.
+- Active session and live roster. The roster can be searched by name or roll number and filtered (All, Needs review, Not present, Present). Each student who is not yet present has a one-tap **Mark present**, and **Approve N in review** approves every check-in in review except same-phone ones, which the teacher checks one by one. Quick marks show at once with a 6-second **Undo** and are saved after it (or straight away if the teacher leaves the page), with the reason "Confirmed by teacher in class."; after closing they count as teacher regularizations.
+- **Project code** shows the QR code, six-digit code, countdown and "checked in" count full screen for a classroom projector.
 - Session lists that show "Subject · Class" with a Lecture/Lab chip (for example "Lab · G1").
 - Unverified submission queue.
 - **Requests** (`/teacher/requests`, with a pending-count badge in navigation and a waiting-requests banner on the dashboard) with two tabs: **Student requests** (one card per student request, with the subject, type, and a checkbox per session) and **Mark present** (teacher regularization of their own sessions, §7.7).
@@ -382,6 +386,9 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 - Institution and academic configuration.
 - Teacher invitations (one at a time or from an Excel sheet), roles, and academic-catalog configuration.
 - Attendance summaries by term, program, batch, domain, class, subject, teacher, and student.
+- College members can be searched by name, roll or enrollment number, or email and filtered by role, 25 at a time; each student links to their attendance in Reports.
+- **Not joined yet** groups every open student invitation by class (with expired links marked) and offers **Remind all** per class, which issues fresh links: emailed when email is configured, otherwise downloaded as Excel.
+- **Settings → Attendance rules**: the college's attendance minimum (whole percent, 1–100, default 75), audited as `ATTENDANCE_MINIMUM_UPDATED`.
 - Pending student approvals, Excel roster import (with roll and enrollment numbers and an optional lab group column), lab groups (**Academics → Lab groups**), and semester advancement.
 - Unresolved exception counts; regularization request counts and an administrator request queue are Planned.
 - Audit-log access (Planned).
@@ -396,6 +403,11 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 - Detailed files include attendance result, verification reason, derived distance when permitted, and timestamps in the college's timezone. Detailed files include a **Subject** column ("Name (CODE)") after **Class**, followed by **Type** (Lecture or Lab) and **Lab group**. Summary files are grouped per student per subject and type and give subject, type, classes held, present, absent, awaiting review (counted absent), and attendance percentage. Detailed files also include a **Regularized** column ("Yes" when a record was regularized).
 - Downloads are Excel (xlsx) only; PDF downloads are not offered. Excel provides row-level data plus a "Report details" sheet (purpose-built reports list the report title first), and printing is done from Excel.
 - Export files are generated only after authorization and downloaded directly; CollegeBox does not create public sharing links.
+
+### 9.5 Feedback and installing
+
+- Short confirmations (saved, sent, approved, copied) appear as a toast at the bottom of the screen, above the phone navigation; results that list skipped items stay on the page. Changing a filter, picker or tab shows an "Updating…" overlay.
+- CollegeBox can be added to a phone's home screen and opens full screen at sign-in. Signed-in users on a phone see a one-time suggestion: an **Install** button where the browser supports it (Android), or the **Share → Add to Home Screen** steps on iPhone Safari. It is not shown once installed or after it is dismissed.
 
 ## 10. In-app workflow updates and email
 

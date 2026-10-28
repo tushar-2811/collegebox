@@ -87,7 +87,7 @@ Teachers invited from an administrator's Excel sheet carry `staffInvites.staffPl
 | Collection | Purpose | Primary uniqueness |
 | --- | --- | --- |
 | `users` | Global Firebase-linked identity | Firebase UID; normalized email |
-| `institutions` | Registered college tenant | Slug |
+| `institutions` | Registered college tenant; optional `minimumAttendancePercent` (1–100, default 75 when missing) used for student attendance warnings | Slug |
 | `memberships` | User role and status inside one college; embeds bounded student or staff profile | Institution + user; institution + student roll number; institution + student enrollment number (partial, when present); institution + staff employee ID (partial, when normalized) |
 | `staffInvites` | Hashed one-time provisioning links for first admins, teachers, additional admins, and roster-imported students (role `student` with a `studentPlacement` including roll and enrollment numbers, optionally `labGroupId`), and Excel-imported teachers (role `teacher` with a `staffPlacement` including the employee ID) | Unique token hash; one active invite per institution and email; one active student invite per institution and roll number, and per institution and enrollment number; one active teacher invite per institution and employee ID |
 | `institutionApplications` | College registration requests submitted before self-application was removed; pending ones are still reviewed by a platform operator. New colleges are created at `/internal/add-new-college` | One `PENDING` application per applicant; one application per institution |
