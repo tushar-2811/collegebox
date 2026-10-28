@@ -1198,7 +1198,10 @@ textarea {
   .date-filter-custom .field { max-width: none; }
   .date-filter-custom .button { flex-basis: 100%; }
 }
-.list-filter { padding: 14px 20px; border-bottom: 1px solid var(--color-border); }
+.list-filter { display: grid; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--color-border); }
+.subject-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.subject-filter label { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink-muted); font-size: 0.8rem; font-weight: 700; }
+.subject-filter .select { width: min(320px, 100%); min-height: 40px; padding-block: 6px; }
 .regularize-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .date-with-clear { display: flex; align-items: center; gap: 6px; }
 .regularize-day .surface-header { flex-wrap: wrap; gap: 8px; }

@@ -88,10 +88,10 @@ export type LiveAttendanceRow = {
   canRequestRegularization: boolean;
 };
 
-export async function getStudentAttendance(user: AppUser, page = 1, range: DayRange = { from: null, to: null }) {
+export async function getStudentAttendance(user: AppUser, page = 1, range: DayRange = { from: null, to: null }, subjectId: string | null = null) {
   if (user.activeInstitutionId) await finalizeExpiredSessions({ institutionId: new ObjectId(user.activeInstitutionId) });
   const database = await getDatabase();
-  if (!user.activeInstitutionId) return { rows: [], total: 0, present: 0, absent: 0, unverified: 0, overall: null, classes: [], rowTotal: 0, timezone: "Asia/Kolkata" };
+  if (!user.activeInstitutionId) return { rows: [], total: 0, present: 0, absent: 0, unverified: 0, overall: null, classes: [], subjects: [], rowTotal: 0, timezone: "Asia/Kolkata" };
   const userId = new ObjectId(user.id);
   const institutionId = new ObjectId(user.activeInstitutionId);
   const data = collections(database);
@@ -111,16 +111,20 @@ export async function getStudentAttendance(user: AppUser, page = 1, range: DayRa
   type Counts = { total: number; present: number; absent: number; unverified: number };
   type ClassGroup = Counts & { _id: { termId: ObjectId; classId: ObjectId; batchId: ObjectId; subjectId?: ObjectId | null }; code: string; name: string; subjectName?: string | null; programName: string; termName: string };
   type JoinedRecord = AttendanceRecordDocument & { _id: ObjectId; session?: AttendanceSessionDocument; requests: Pick<RegularizationRequestDocument, "attempt" | "status" | "decisionNote">[] };
-  // The date filter narrows the listed rows only; the summary and per-class totals always cover everything.
+  // The date and subject filters narrow the listed rows only; the summary and per-class totals always cover everything.
   const bounds = dayRangeBounds(range, timezone);
-  const rowFilter = bounds ? [{ $match: { "session.openedAt": bounds } }] : [];
-  const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; rows: JoinedRecord[]; rowTotal: { n: number }[] }>([
+  const subject = subjectId && ObjectId.isValid(subjectId) ? new ObjectId(subjectId) : null;
+  const rowMatch = { ...(bounds ? { "session.openedAt": bounds } : {}), ...(subject ? { "session.subjectId": subject } : {}) };
+  const rowFilter = Object.keys(rowMatch).length ? [{ $match: rowMatch }] : [];
+  const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; subjects: { _id: ObjectId; name: string; termName: string }[]; rows: JoinedRecord[]; rowTotal: { n: number }[] }>([
     { $match: { institutionId, studentId: userId } },
     { $lookup: { from: "attendanceSessions", let: { sessionId: "$sessionId" }, pipeline: [{ $match: { institutionId, $expr: { $eq: ["$_id", "$$sessionId"] } } }], as: "session" } },
     { $unwind: { path: "$session", preserveNullAndEmptyArrays: true } },
     { $facet: {
       summary: [{ $group: { _id: null, ...sums } }],
       classes: [{ $match: { "session.classId": { $exists: true } } }, { $group: { _id: { termId: "$session.termId", classId: "$session.classId", batchId: "$session.batchId", subjectId: "$session.subjectId" }, ...sums, code: { $first: "$session.classCode" }, name: { $first: "$session.className" }, subjectName: { $first: "$session.subjectName" }, programName: { $first: "$session.programName" }, termName: { $first: "$session.termName" } } }],
+      // Every subject the student has a class in, for the subject filter.
+      subjects: [{ $match: { "session.subjectId": { $type: "objectId" } } }, { $sort: { "session.openedAt": -1 } }, { $group: { _id: "$session.subjectId", name: { $first: "$session.subjectName" }, termName: { $first: "$session.termName" } } }],
       rowTotal: [...rowFilter, { $count: "n" }],
       rows: [
         ...rowFilter,
@@ -160,7 +164,12 @@ export async function getStudentAttendance(user: AppUser, page = 1, range: DayRa
   const overall = resolved === 0 ? null : (present / resolved) * 100;
 
   const classes = (result?.classes ?? []).map((group) => ({ id: [group._id.termId, group._id.classId, group._id.batchId, group._id.subjectId ?? "none"].join(":"), code: group.code, name: group.subjectName ?? group.name, detail: [group.subjectName ? group.name : null, group.programName, group.termName].filter(Boolean).join(" · "), present: group.present, absent: group.absent, unverified: group.unverified }));
-  return { rows, total, present, absent, unverified, overall, classes, rowTotal: result?.rowTotal[0]?.n ?? 0, timezone };
+  // Two subjects can share a name across semesters; the semester tells them apart.
+  const subjectRows = (result?.subjects ?? []).map((group) => ({ id: group._id.toString(), name: group.name || "Subject", termName: group.termName }));
+  const subjects = subjectRows
+    .map((option) => ({ id: option.id, name: subjectRows.filter((other) => other.name === option.name).length > 1 ? `${option.name} · ${option.termName}` : option.name }))
+    .sort((first, second) => first.name.localeCompare(second.name));
+  return { rows, total, present, absent, unverified, overall, classes, subjects, rowTotal: result?.rowTotal[0]?.n ?? 0, timezone };
 }
 
 // The teacher's own sessions, newest first, optionally limited to a date range (college timezone), with the

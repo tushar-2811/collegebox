@@ -349,6 +349,8 @@ Many colleges teach a subject as lectures to the whole class and as labs to smal
 
 **Date filter on session lists.** The teacher dashboard's **Recent sessions**, the teacher's **Sessions** page, the student dashboard's **Recent classes**, and the student's **History** page share one date filter: **All dates**, **Today**, **Yesterday**, **Last 7 days**, **This month**, or a **Custom** from–to range. Days are counted in the college's timezone and both ends are included. The choice is kept in the page address (`?from=&to=`), so it survives a refresh, carries over through **View all**, and sends paging back to page 1. It narrows the list only: attendance totals and percentages still cover every class.
 
+**Subject filter for students.** On **Recent classes** and **History**, a student with classes in more than one subject also gets a **Subject** picker (**All subjects** or any subject they have had a class in). It combines with the date filter, is kept in the page address (`?subject=`), carries over through **View all**, and likewise narrows the list only.
+
 ### 9.1 Student dashboard
 
 - The dashboard (`/student`) is semester-wise. A semester selector lists only the semesters the student has been enrolled in (current and previous, newest first, with the current semester flagged).
