@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, LoaderCircle, Search, X } from "lucide-react"
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type BatchRow = { id: string; label: string; current: string; next: { id: string; name: string } | null };
 type Check = { batchId: string; label: string; programName: string; current: string | null; next: { id: string; name: string } | null; students: number; invites: number; blocker: string | null };
@@ -13,6 +14,7 @@ type Result = { batchId: string; label: string; status: "ADVANCED" | "SKIPPED"; 
 // happen to each, and advance the ready ones together.
 export function BatchAdvancePanel({ batches }: { batches: BatchRow[] }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [results, setResults] = useState<Result[] | null>(null);
@@ -43,7 +45,14 @@ export function BatchAdvancePanel({ batches }: { batches: BatchRow[] }) {
   }
 
   async function advanceReady() {
-    if (!ready.length || !window.confirm(`Advance ${ready.length} ${ready.length === 1 ? "batch" : "batches"} to their next semester? Student placements and open student invitations move forward; past attendance stays in its semester.`)) return;
+    if (!ready.length) return;
+    const students = ready.reduce((sum, check) => sum + check.students, 0);
+    const invites = ready.reduce((sum, check) => sum + check.invites, 0);
+    if (!await confirm({
+      title: `Advance ${ready.length} ${ready.length === 1 ? "batch" : "batches"}?`,
+      message: <><p>{students} {students === 1 ? "student moves" : "students move"} to the next semester{invites ? `, and ${invites} open ${invites === 1 ? "invitation moves" : "invitations move"} with them` : ""}:</p><ul>{ready.map((check) => <li key={check.batchId}>{check.programName} {check.label}: {check.current} → {check.next?.name}</li>)}</ul><p>Past attendance stays in its own semester.</p></>,
+      confirmLabel: `Advance ${ready.length} ${ready.length === 1 ? "batch" : "batches"}`,
+    })) return;
     setPending("advance"); setError(null);
     try {
       const body = await post("/api/v1/batches/advance", { batchIds: ready.map((check) => check.batchId), dryRun: false });
@@ -54,7 +63,7 @@ export function BatchAdvancePanel({ batches }: { batches: BatchRow[] }) {
   }
 
   async function advanceOne(batch: BatchRow) {
-    if (!batch.next || !window.confirm(`Advance ${batch.label} to ${batch.next.name}? Student placements and open student invitations move forward; past attendance stays in its semester.`)) return;
+    if (!batch.next || !await confirm({ title: `Advance ${batch.label} to ${batch.next.name}?`, message: <p>Every student in {batch.label} moves from {batch.current} to {batch.next.name}, and their open invitations move with them. Past attendance stays in its own semester.</p>, confirmLabel: `Advance to ${batch.next.name}` })) return;
     setPending(batch.id); setError(null); setResults(null); setChecks(null);
     try {
       const body = await post(`/api/v1/batches/${batch.id}/advance`, { termId: batch.next.id });

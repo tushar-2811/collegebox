@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Barlow_Condensed, IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
+import { ConfirmProvider } from "@/components/confirm-dialog";
 import { ToastProvider } from "@/components/toast";
 
 const inter = Inter({
@@ -42,7 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body
         className={`${inter.variable} ${barlowCondensed.variable} ${ibmPlexMono.variable}`}
       >
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider><ConfirmProvider>{children}</ConfirmProvider></ToastProvider>
       </body>
     </html>
   );

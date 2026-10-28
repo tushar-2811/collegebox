@@ -6,11 +6,13 @@ import { useState } from "react";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import type { LabGroupRoster } from "@/lib/data/lab-groups";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type Pending = "groups" | "assign" | "split" | null;
 
 export function LabGroupsEditor({ roster }: { roster: LabGroupRoster }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const toast = useToast();
   const [groups, setGroups] = useState(roster.groups.map((group) => ({ id: group.id as string | undefined, name: group.name, code: group.code })));
   const [assignments, setAssignments] = useState<Record<string, string>>(Object.fromEntries(roster.students.map((student) => [student.userId, student.labGroupId ?? ""])));
@@ -58,7 +60,7 @@ export function LabGroupsEditor({ roster }: { roster: LabGroupRoster }) {
         <section className="surface">
           <div className="surface-header semester-report-header">
             <h2>Students · {roster.termName}</h2>
-            <Button variant="secondary" onClick={() => { if (window.confirm(`Split all ${roster.students.length} students evenly into ${roster.groups.length} groups by roll number? Current assignments will be replaced.`)) void send("split", { action: "autoSplit" }, "Students split evenly by roll number."); }} disabled={pending !== null || !roster.students.length}>{pending === "split" ? <LoaderCircle className="spin" size={17} /> : <Shuffle size={17} />} Auto-split into {roster.groups.length} groups</Button>
+            <Button variant="secondary" onClick={async () => { if (await confirm({ title: `Split into ${roster.groups.length} groups?`, message: <p>All {roster.students.length} students are split evenly by roll number. Everyone&rsquo;s current group is replaced; you can still change individual students afterwards.</p>, confirmLabel: "Split evenly" })) void send("split", { action: "autoSplit" }, "Students split evenly by roll number."); }} disabled={pending !== null || !roster.students.length}>{pending === "split" ? <LoaderCircle className="spin" size={17} /> : <Shuffle size={17} />} Auto-split into {roster.groups.length} groups</Button>
           </div>
           {unassigned ? <p className="surface-body form-error" role="status">{unassigned} {unassigned === 1 ? "student has" : "students have"} no lab group and won&rsquo;t be on group lab rosters.</p> : null}
           <div className="data-table-wrap">

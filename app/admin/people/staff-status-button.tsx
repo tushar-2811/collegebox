@@ -4,15 +4,23 @@ import { LoaderCircle, UserCheck, UserX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/confirm-dialog";
 
 export function StaffStatusButton({ membershipId, status, name, requestedAction }: { membershipId: string; status: string; name: string; requestedAction?: "approve" | "reject" }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const action = requestedAction ?? (status === "PENDING" ? "approve" : status === "DEACTIVATED" || status === "REJECTED" ? "reactivate" : "deactivate");
 
   async function updateStatus() {
-    if (!window.confirm(`${action} access for ${name}? Confirm their identity and academic placement against your college roster.`)) return;
+    const copy = {
+      approve: { title: `Approve ${name}?`, message: "They get access to CollegeBox. Check their identity and class against your college roster first.", confirmLabel: "Approve", tone: "primary" as const },
+      reject: { title: `Reject ${name}?`, message: "They won't get access. They can be invited again later.", confirmLabel: "Reject", tone: "danger" as const },
+      reactivate: { title: `Reactivate ${name}?`, message: "They can sign in again with the same role and details.", confirmLabel: "Reactivate", tone: "primary" as const },
+      deactivate: { title: `Deactivate ${name}?`, message: "They can no longer sign in. Their attendance records are kept, and you can reactivate them later.", confirmLabel: "Deactivate", tone: "danger" as const },
+    }[action];
+    if (!await confirm({ ...copy, message: <p>{copy.message}</p> })) return;
     setPending(true);
     setError(null);
     try {

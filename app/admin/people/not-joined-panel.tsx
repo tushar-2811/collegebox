@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { downloadWorkbook } from "./roster-file";
+import { useConfirm } from "@/components/confirm-dialog";
 
 export type NotJoinedClass = { key: string; label: string; detail: string; students: { inviteId: string; name: string; rollNumber: string; expired: boolean }[] };
 
@@ -13,6 +14,7 @@ export type NotJoinedClass = { key: string; label: string; detail: string; stude
 // links (emailed when email is on, otherwise downloaded as Excel), so expired links work again.
 export function NotJoinedPanel({ classes, emailReady }: { classes: NotJoinedClass[]; emailReady: boolean }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const toast = useToast();
   const [open, setOpen] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -20,7 +22,7 @@ export function NotJoinedPanel({ classes, emailReady }: { classes: NotJoinedClas
   const total = classes.reduce((sum, group) => sum + group.students.length, 0);
 
   async function remind(group: NotJoinedClass) {
-    if (!window.confirm(`Send fresh invitation links to ${group.students.length} ${group.students.length === 1 ? "student" : "students"} in ${group.label}? Their previous links stop working.`)) return;
+    if (!await confirm({ title: `Remind ${group.students.length} ${group.students.length === 1 ? "student" : "students"} in ${group.label}?`, message: <p>{emailReady ? "Each gets an email with a fresh invitation link." : "Fresh invitation links download as an Excel file for you to share."} Their previous links stop working.</p>, confirmLabel: emailReady ? "Send reminders" : "Create fresh links" })) return;
     setPending(group.key); setError(null);
     try {
       let done = 0;
