@@ -3,10 +3,11 @@ import { ObjectId } from "mongodb";
 import { ProductShell } from "@/components/product-shell";
 import { requireRole } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
-import { collections } from "@/lib/db/models";
+import { collections, type StudentPlacement } from "@/lib/db/models";
 import { getTeacherClassOptions, getUserContext, shellUser } from "@/lib/data/live";
 import { StaffInvitePanel } from "./staff-invite-panel";
-import { StaffStatusButton } from "./staff-status-button";
+import { MemberDirectory, type MemberRow } from "./member-directory";
+import { NotJoinedPanel, type NotJoinedClass } from "./not-joined-panel";
 import { emailConfigured } from "@/lib/email/outbox";
 import { StudentInvitePanel } from "./student-invite-panel";
 import { TeacherInvitePanel } from "./teacher-invite-panel";
@@ -18,7 +19,7 @@ export default async function AdminPeoplePage() {
   const data = collections(database);
   const institutionId = new ObjectId(user.activeInstitutionId!);
   const classOptions = await getTeacherClassOptions(user);
-  const [memberships, inviteDocuments] = await Promise.all([
+  const [memberships, inviteDocuments, openStudentInvites] = await Promise.all([
     data.memberships.find({ institutionId }).sort({ createdAt: -1 }).toArray(),
     data.staffInvites
       .aggregate<{
@@ -46,6 +47,11 @@ export default async function AdminPeoplePage() {
         },
       ])
       .toArray(),
+    // Every open student invitation, for "Not joined yet".
+    data.staffInvites.aggregate<{ _id: ObjectId; studentPlacement: StudentPlacement; expired: boolean }>([
+      { $match: { institutionId, role: "student", status: "ACTIVE", studentPlacement: { $exists: true } } },
+      { $project: { studentPlacement: 1, expired: { $lte: ["$expiresAt", "$$NOW"] } } },
+    ]).toArray(),
   ]);
   const userIds = memberships.map((membership) => membership.userId);
   const people = userIds.length
@@ -77,6 +83,34 @@ export default async function AdminPeoplePage() {
     profileComplete: Boolean(invite.acceptedByUserId && (membershipMap.get(invite.acceptedByUserId.toString())?.studentProfile || membershipMap.get(invite.acceptedByUserId.toString())?.staffProfile)),
   }));
 
+  const classLabel = new Map(classOptions.map((option) => [`${option.batchId}:${option.termId}:${option.classId}`, option]));
+  const groups = new Map<string, NotJoinedClass>();
+  for (const invite of openStudentInvites) {
+    const placement = invite.studentPlacement;
+    const key = `${placement.batchId}:${placement.termId}:${placement.classId}`;
+    const option = classLabel.get(key);
+    const group = groups.get(key) ?? { key, label: option ? option.classCode || option.className : "Class", detail: option ? [option.programName, option.batchLabel, option.termName].join(" · ") : "Class no longer active", students: [] };
+    group.students.push({ inviteId: invite._id.toString(), name: placement.fullName, rollNumber: placement.rollNumber, expired: invite.expired });
+    groups.set(key, group);
+  }
+  const notJoined = [...groups.values()]
+    .map((group) => ({ ...group, students: group.students.sort((first, second) => first.rollNumber.localeCompare(second.rollNumber, undefined, { numeric: true })) }))
+    .sort((first, second) => second.students.length - first.students.length);
+  const members: MemberRow[] = memberships.map((membership) => {
+    const person = peopleMap.get(membership.userId.toString());
+    return {
+      id: membership._id.toString(),
+      name: String(person?.displayName ?? membership.studentProfile?.fullName ?? membership.staffProfile?.fullName ?? "Member"),
+      role: membership.role,
+      contact: String(membership.studentProfile?.rollNumber ?? person?.email ?? ""),
+      rollNumber: membership.studentProfile?.rollNumber ?? null,
+      enrollmentNumber: membership.studentProfile?.enrollmentNumber ?? null,
+      email: person?.email ? String(person.email) : null,
+      designation: membership.staffProfile?.designation ?? null,
+      status: membership.status,
+    };
+  });
+
   return (
     <ProductShell
       role="admin"
@@ -97,6 +131,7 @@ export default async function AdminPeoplePage() {
         <StaffInvitePanel invites={invites} emailReady={emailConfigured()} />
         <TeacherInvitePanel emailReady={emailConfigured()} />
         <StudentInvitePanel options={classOptions} emailReady={emailConfigured()} />
+        <NotJoinedPanel classes={notJoined} emailReady={emailConfigured()} />
         <section className="surface">
           <div className="surface-header">
             <h2>College members · {memberships.length}</h2>
@@ -112,72 +147,7 @@ export default async function AdminPeoplePage() {
               </div>
             </div>
           ) : (
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Role</th>
-                    <th>Email / roll</th>
-                    <th>Designation</th>
-                    <th>Status</th>
-                    <th aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {memberships.map((membership) => {
-                    const person = peopleMap.get(membership.userId.toString());
-                    const name = String(
-                      person?.displayName ??
-                        membership.studentProfile?.fullName ??
-                        membership.staffProfile?.fullName ??
-                        "Member",
-                    );
-                    return (
-                      <tr key={membership._id.toString()}>
-                        <td>
-                          <strong>{name}</strong>
-                        </td>
-                        <td>
-                          {membership.role === "admin"
-                            ? "Administrator"
-                            : membership.role === "teacher"
-                              ? "Teacher"
-                              : "Student"}
-                        </td>
-                        <td>
-                          {String(
-                            membership.studentProfile?.rollNumber ??
-                              person?.email ??
-                              "",
-                          )}
-                        </td>
-                        <td>
-                          {String(membership.staffProfile?.designation ?? "—")}
-                        </td>
-                        <td>
-                          <span
-                            className={`status-chip ${membership.status === "APPROVED" ? "success" : "warning"}`}
-                          >
-                            {membership.status}
-                          </span>
-                        </td>
-                        <td>
-                          {membership.role === "teacher" || membership.role === "student" ? (
-                            <StaffStatusButton
-                              membershipId={membership._id.toString()}
-                              status={membership.status}
-                              name={name}
-                            />
-                          ) : null}
-                          {membership.role === "student" && membership.status === "PENDING" ? <StaffStatusButton membershipId={membership._id.toString()} status={membership.status} name={name} requestedAction="reject" /> : null}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <MemberDirectory members={members} />
           )}
         </section>
       </div>

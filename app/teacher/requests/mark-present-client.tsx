@@ -3,11 +3,13 @@
 import { CheckCheck, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import type { RegularizableStudent } from "@/lib/data/teacher-register";
 
 export function MarkPresentForm({ students }: { students: RegularizableStudent[] }) {
   const router = useRouter();
+  const toast = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -31,7 +33,8 @@ export function MarkPresentForm({ students }: { students: RegularizableStudent[]
       const response = await fetch("/api/v1/attendance-records/regularize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recordIds: [...selected], reason }) });
       const body = (await response.json().catch(() => null)) as { error?: string; regularized?: number } | null;
       if (!response.ok) throw new Error(body?.error ?? "Attendance could not be updated.");
-      setMessage({ tone: "ok", text: `${body?.regularized ?? selected.size} attendance record(s) marked present.` });
+      const marked = body?.regularized ?? selected.size;
+      toast.show(`${marked} ${marked === 1 ? "class" : "classes"} marked present.`);
       setSelected(new Set());
       setReason("");
       router.refresh();

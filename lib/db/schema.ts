@@ -125,6 +125,7 @@ export const collectionValidators: Record<CollectionName, Document> = {
       registrationStatus: { enum: ["PENDING", "APPROVED", "REJECTED"] },
       status: { enum: ["ACTIVE", "INACTIVE"] },
       createdByUserId: objectId,
+      minimumAttendancePercent: { bsonType: ["int", "long", "double"], minimum: 1, maximum: 100 },
       ...timestamps,
     },
   ),

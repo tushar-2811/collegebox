@@ -4,6 +4,7 @@ import { Check, LoaderCircle, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { KindChip } from "@/components/kind-chip";
+import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import type { TeacherRegularizationRow } from "@/lib/data/regularization";
 
@@ -26,6 +27,7 @@ export function PendingRequests({ requests }: { requests: TeacherRegularizationR
 
 function RequestCard({ group }: { group: RequestGroup }) {
   const router = useRouter();
+  const toast = useToast();
   const dialog = useRef<HTMLDialogElement>(null);
   const first = group.items[0];
   const [selected, setSelected] = useState<Set<string>>(new Set(group.items.map((item) => item.id)));
@@ -57,6 +59,7 @@ function RequestCard({ group }: { group: RequestGroup }) {
       if (!response.ok) throw new Error(body?.error ?? "The decision could not be saved.");
       setRejecting(false);
       setNote("");
+      toast.show(`${ids.length} ${ids.length === 1 ? "class" : "classes"} ${action === "approve" ? "approved" : "declined"}.`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The decision could not be saved.");

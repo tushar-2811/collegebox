@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Barlow_Condensed, IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
+import { ToastProvider } from "@/components/toast";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -29,7 +30,11 @@ export const metadata: Metadata = {
   },
   description:
     "Fast, transparent, location-assisted attendance for colleges, teachers, and students.",
+  // Opened from the Home Screen, CollegeBox runs full screen like an app.
+  appleWebApp: { capable: true, title: "CollegeBox", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: "#162033" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -37,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body
         className={`${inter.variable} ${barlowCondensed.variable} ${ibmPlexMono.variable}`}
       >
-        {children}
+        <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
   );

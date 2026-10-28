@@ -21,7 +21,9 @@ import {
   shellUser,
 } from "@/lib/data/live";
 import { getStudentSemesterReport, getStudentSemesters } from "@/lib/data/student-report";
+import { getStudentRequestUpdates } from "@/lib/data/student-calendar";
 import { percentageText } from "@/lib/domain/reports";
+import { attendanceBuffer, bufferText, type AttendanceBuffer } from "@/lib/domain/attendance-buffer";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
 import { DateFilter } from "@/components/date-filter";
@@ -35,10 +37,11 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   const range = parseDayRange(params.from, params.to);
   const subjectId = typeof params.subject === "string" ? params.subject : null;
   const requestedTerm = typeof rawTerm === "string" ? rawTerm : null;
-  const [context, attendance, semesters] = await Promise.all([
+  const [context, attendance, semesters, requests] = await Promise.all([
     getUserContext(user),
     getStudentAttendance(user, 1, range, subjectId),
     getStudentSemesters(user),
+    getStudentRequestUpdates(user),
   ]);
   // Only the student's own semesters can be chosen; anything else falls back to the current semester.
   const report = (requestedTerm && semesters.some((semester) => semester.id === requestedTerm) ? await getStudentSemesterReport(user, requestedTerm) : null) ?? await getStudentSemesterReport(user);
@@ -46,6 +49,15 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   const subject = attendance.subjects.find((option) => option.id === subjectId) ?? null;
   const filtered = isFiltered(range) || Boolean(subjectId);
   const listQuery = new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...(subjectId ? { subject: subjectId } : {}) }).toString();
+  // "How many can I miss" only makes sense for the semester still running.
+  const minimum = report?.college.minimumPercent ?? 75;
+  const live = Boolean(report?.semester.current);
+  const noteFor = (present: number, total: number) => {
+    const buffer = live ? attendanceBuffer(present, total, minimum) : null;
+    const text = bufferText(buffer, minimum);
+    return buffer && text ? { text, tone: bufferTone(buffer) } : undefined;
+  };
+  const shortages = live && report ? report.subjects.filter((row) => row.percentage !== null && row.percentage < minimum) : [];
   const downloadBase = report ? `/api/v1/reports/student-semester?termId=${report.semester.id}` : null;
 
   return (
@@ -74,6 +86,29 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
           </ButtonLink>
         </div>
       </div>
+      {shortages.length ? (
+        <div className="info-panel danger shortage-banner" role="status">
+          <AlertTriangle size={20} aria-hidden />
+          <div>
+            <h3>{shortages.length} {shortages.length === 1 ? "subject is" : "subjects are"} below {minimum}%</h3>
+            <p>{shortages.map((row) => `${row.subject} · ${sessionTypeLabel(row.sessionType)} (${percentageText(row.percentage)})`).join(", ")}. Attend the next classes to recover; the table below shows how many you need.</p>
+          </div>
+        </div>
+      ) : null}
+      {requests.updates.length || requests.waiting ? (
+        <section className="surface request-updates" aria-label="Regularization requests">
+          <div className="surface-header"><h2><Send size={17} aria-hidden /> Your requests</h2><ButtonLink href="/student/history" variant="ghost">History</ButtonLink></div>
+          <ul>
+            {requests.waiting ? <li><span className="status-chip info">Waiting</span> {requests.waiting} {requests.waiting === 1 ? "class is" : "classes are"} waiting for a teacher&apos;s decision.</li> : null}
+            {requests.updates.map((update) => (
+              <li key={update.key}>
+                <span className={`status-chip ${update.declined && !update.approved ? "danger" : update.declined ? "warning" : "success"}`}>{update.declined && !update.approved ? "Declined" : update.declined ? "Partly approved" : "Approved"}</span>{" "}
+                <strong>{update.subject} · {sessionTypeLabel(update.sessionType)}</strong>: {[update.approved ? `${update.approved} approved` : null, update.declined ? `${update.declined} declined` : null].filter(Boolean).join(", ")} · {relativeDays(update.decidedAt)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <section className="metric-grid" aria-label="Semester attendance summary">
         <MetricCard label="Attendance" value={percentageText(overall?.percentage ?? null)} detail="Present ÷ classes held" accent="indigo" icon={TrendingUp} />
         <MetricCard label="Present" value={String(overall?.present ?? 0)} detail="Verified or teacher-approved" accent="mint" icon={CheckCircle2} />
@@ -102,12 +137,13 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
                 rows={report.subjects.map((subject) => {
                   const label = `${subject.subject} · ${sessionTypeLabel(subject.sessionType)}`;
                   return {
-                    key: subject.key, label, present: subject.present, total: subject.total, percentage: subject.percentage,
+                    key: subject.key, label, present: subject.present, total: subject.total, percentage: subject.percentage, note: noteFor(subject.present, subject.total),
                     detail: [subject.code, subject.pendingRequests ? `${subject.pendingRequests} awaiting teacher` : null].filter(Boolean).join(" · ") || undefined,
                     action: subject.requestable.length ? <ButtonLink href={`/student/regularize?${new URLSearchParams({ subject: `${subject.subject}|${subject.sessionType}` })}`} variant="secondary"><Send size={15} /> Regularize ({subject.requestable.length})</ButtonLink> : undefined,
                   };
                 })}
-                overall={{ key: "overall", label: "Overall", present: report.overall.present, total: report.overall.total, percentage: report.overall.percentage }}
+                overall={{ key: "overall", label: "Overall", present: report.overall.present, total: report.overall.total, percentage: report.overall.percentage, note: noteFor(report.overall.present, report.overall.total) }}
+                minimum={minimum}
               />
               <div className="surface-body semester-report-footer">
                 {report.overall.pendingReview ? <p className="record-note">Includes {report.overall.pendingReview} {report.overall.pendingReview === 1 ? "class" : "classes"} awaiting teacher review, counted as absent until approved.</p> : null}
@@ -140,4 +176,14 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
       </div>
     </ProductShell>
   );
+}
+
+function bufferTone(buffer: AttendanceBuffer): "ok" | "warning" | "danger" {
+  if (buffer.kind !== "above") return "danger";
+  return buffer.canMiss <= 1 ? "warning" : "ok";
+}
+
+function relativeDays(date: Date) {
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }

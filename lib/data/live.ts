@@ -222,6 +222,23 @@ export type TeacherClassOption = {
 
 export type SubjectOption = { id: string; name: string; code: string };
 
+// The class, subject and type of a teacher's recent sessions (newest first, one per combination), so the Start screen
+// can offer them as one-tap choices. The page maps each onto the class's current semester.
+export type RecentClassChoice = { programId: string; batchId: string; classId: string; subjectId: string; sessionType: "LECTURE" | "LAB"; labGroupId: string | null };
+
+export async function getTeacherRecentClasses(user: AppUser, limit = 6): Promise<RecentClassChoice[]> {
+  if (!user.activeInstitutionId) return [];
+  const recent = await collections(await getDatabase()).attendanceSessions.aggregate<{ _id: { programId: ObjectId; batchId: ObjectId; classId: ObjectId; subjectId: ObjectId; sessionType?: "LECTURE" | "LAB"; labGroupId?: ObjectId | null } }>([
+    { $match: { institutionId: new ObjectId(user.activeInstitutionId), teacherId: new ObjectId(user.id), state: { $ne: "CANCELLED" }, subjectId: { $type: "objectId" } } },
+    { $sort: { openedAt: -1 } },
+    { $limit: 200 },
+    { $group: { _id: { programId: "$programId", batchId: "$batchId", classId: "$classId", subjectId: "$subjectId", sessionType: "$sessionType", labGroupId: "$labGroupId" }, last: { $max: "$openedAt" } } },
+    { $sort: { last: -1 } },
+    { $limit: limit },
+  ], { maxTimeMS: 10_000 }).toArray();
+  return recent.map(({ _id }) => ({ programId: _id.programId.toString(), batchId: _id.batchId.toString(), classId: _id.classId.toString(), subjectId: _id.subjectId.toString(), sessionType: _id.sessionType ?? "LECTURE", labGroupId: _id.labGroupId?.toString() ?? null }));
+}
+
 // Active subjects grouped by program; teachers choose one when starting a session.
 export async function getProgramSubjects(user: AppUser): Promise<Record<string, SubjectOption[]>> {
   if (!user.activeInstitutionId) return {};

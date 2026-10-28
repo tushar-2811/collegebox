@@ -15,6 +15,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
+import { LocationHelp, type LocationIssue } from "./location-help";
 
 type Step =
   | "code"
@@ -51,6 +52,7 @@ export function CheckInClient({
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [accuracy, setAccuracy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [locationIssue, setLocationIssue] = useState<LocationIssue | null>(null);
 
   async function continueWithCode() {
     setStep("finding");
@@ -85,6 +87,8 @@ export function CheckInClient({
     } | null,
   ) {
     setStep("locating");
+    // A later failure here is about the server, not location, so drop the location help.
+    if (location) setLocationIssue(null);
     try {
       const response = await fetch("/api/v1/check-ins", {
         method: "POST",
@@ -112,6 +116,7 @@ export function CheckInClient({
   async function shareLocation() {
     setStep("locating");
     setError(null);
+    setLocationIssue(null);
     let reading;
     try {
       reading = await captureBestLocation();
@@ -120,9 +125,12 @@ export function CheckInClient({
         void submitLocation(null);
         return;
       }
-      setError(
-        "Location was not shared. Enable browser permission and try again, or ask your teacher for a manual mark.",
-      );
+      // GeolocationPositionError code 1 means permission was refused; anything else is a weak or missing reading.
+      const blocked = typeof caught === "object" && caught !== null && "code" in caught && caught.code === 1;
+      setLocationIssue(blocked ? "blocked" : "weak");
+      setError(blocked
+        ? "Location is blocked for this site, so CollegeBox couldn't check you're in the room."
+        : "Your phone couldn't find a location reading in time.");
       setStep("error");
       return;
     }
@@ -278,6 +286,7 @@ export function CheckInClient({
               </div>
               <h2>Check-in not completed.</h2>
               <p>{error}</p>
+              {locationIssue ? <LocationHelp issue={locationIssue} /> : null}
               <Button onClick={() => void shareLocation()}>Try location again</Button>
               <Button variant="secondary" onClick={() => void submitLocation(null)}><ShieldAlert size={18} /> Submit for teacher review</Button>
               <Button variant="ghost" onClick={() => setStep("code")}>

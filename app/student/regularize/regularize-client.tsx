@@ -4,6 +4,7 @@ import { CalendarSearch, LoaderCircle, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KindChip } from "@/components/kind-chip";
+import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import type { ClassStatus, StudentClass } from "@/lib/data/student-classes";
 
@@ -24,6 +25,7 @@ const dayHeading = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateS
 // reason, and send. The server turns the selection into one request per subject so each teacher reviews their own.
 export function RegularizeClient({ classes, firstDate, lastDate, initialSubject }: { classes: StudentClass[]; firstDate: string | null; lastDate: string | null; initialSubject?: string }) {
   const router = useRouter();
+  const toast = useToast();
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState("");
   const [subject, setSubject] = useState(initialSubject && classes.some((item) => subjectKey(item) === initialSubject) ? initialSubject : "");
@@ -33,7 +35,6 @@ export function RegularizeClient({ classes, firstDate, lastDate, initialSubject 
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => { if (confirming) dialog.current?.showModal(); }, [confirming]);
 
   const subjects = useMemo(() => [...new Map(classes.map((item) => [subjectKey(item), subjectLabel(item)])).entries()].sort((first, second) => first[1].localeCompare(second[1])), [classes]);
@@ -59,7 +60,7 @@ export function RegularizeClient({ classes, firstDate, lastDate, initialSubject 
       const body = (await response.json().catch(() => null)) as { error?: string; groups?: { subject: string; sessionType: string; requested: number }[] } | null;
       if (!response.ok) throw new Error(body?.error ?? "The request could not be sent.");
       const groups = body?.groups ?? [];
-      setNotice(`${groups.length} ${groups.length === 1 ? "request" : "requests"} sent: ${groups.map((group) => `${group.subject} ${group.sessionType === "LAB" ? "Lab" : "Lecture"} (${group.requested})`).join(", ")}. Each teacher reviews their own subject.`);
+      toast.show(`${groups.length} ${groups.length === 1 ? "request" : "requests"} sent: ${groups.map((group) => `${group.subject} ${group.sessionType === "LAB" ? "Lab" : "Lecture"} (${group.requested})`).join(", ")}. Each teacher reviews their own subject.`, { duration: 8000 });
       setSelected(new Set()); setReason(""); setConfirming(false);
       router.refresh();
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The request could not be sent."); }
@@ -87,7 +88,6 @@ export function RegularizeClient({ classes, firstDate, lastDate, initialSubject 
             </div>
           </div>
           {!date ? <label className="checkbox-row"><input type="checkbox" checked={onlyAbsences} onChange={(event) => setOnlyAbsences(event.target.checked)} /> Only absences I can regularize ({requestableCount})</label> : <p className="record-note">Showing every class held on {dayHeading(date)}{subject ? " for this subject" : ""}.</p>}
-          {notice ? <p className="info-panel" role="status">{notice}</p> : null}
         </div>
       </section>
 
