@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { randomInt } from "node:crypto";
+import { notifySessionOpened } from "@/lib/push/send";
 import { MongoServerError, ObjectId, type ClientSession } from "mongodb";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -59,6 +60,15 @@ async function openSessionConflict(data: ReturnType<typeof collections>, slot: O
 // The teacher's own open session is linked so they can go back to it; another teacher's is only described.
 function conflictResponse(conflict: SessionConflict, timezone: string) {
   return NextResponse.json({ error: sessionConflictMessage(conflict, timezone), reason: conflict.reason, ...(conflict.reason === "TEACHER_BUSY" ? { openSessionId: conflict.session.id } : {}) }, { status: 409 });
+}
+
+// Runs a task after the response is sent; outside a request (scripts, tests) it simply runs now.
+function afterResponse(task: () => Promise<void>) {
+  try {
+    after(task);
+  } catch {
+    void task();
+  }
 }
 
 async function createAttendanceSession(request: Request) {
@@ -175,6 +185,9 @@ async function createAttendanceSession(request: Request) {
     );
     return true;
       });
+      // Tell the students on the roster, after responding so starting attendance stays instant. A failure here never
+      // affects the session.
+      afterResponse(() => notifySessionOpened(database, institutionId, sessionId, teacherId).then(() => undefined, (error) => console.error("Attendance notifications failed", error)));
       return NextResponse.json({ id: sessionId.toString(), code, closesAt }, { status: 201 });
     } catch (error) {
       if (error instanceof OpenSessionConflict) {

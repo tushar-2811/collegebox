@@ -357,6 +357,30 @@ export type RateLimitBucketDocument = {
   expiresAt: Date;
 };
 
+// Coarse facts about each browser a person uses CollegeBox on (keyed by the hash of the anonymous device cookie), so
+// notifications and instructions can fit Android and iPhone, plus the web-push subscription when they allowed it.
+// The full browser identification string is never stored.
+export type DevicePlatform = "android" | "ios" | "desktop" | "other";
+export type DeviceBrowser = "chrome" | "safari" | "samsung" | "edge" | "firefox" | "other";
+export type NotificationPermissionState = "granted" | "denied" | "default" | "unsupported";
+export type UserDeviceDocument = {
+  institutionId: ObjectId;
+  userId: ObjectId;
+  role: UserRole;
+  deviceHash: string;
+  platform: DevicePlatform;
+  browser: DeviceBrowser;
+  // Major.minor, e.g. "17.4" on iPhone (web push needs 16.4+) or "14" on Android; null when unknown.
+  osVersion: string | null;
+  // Opened from the home-screen icon (needed for notifications on iPhone).
+  installed: boolean;
+  notificationPermission: NotificationPermissionState;
+  push?: { endpoint: string; p256dh: string; auth: string } | null;
+  lastSeenAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 export const collectionNames = [
   "users",
   "institutions",
@@ -376,6 +400,7 @@ export const collectionNames = [
   "institutionApplications",
   "platformOperators",
   "regularizationRequests",
+  "userDevices",
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];
@@ -399,6 +424,7 @@ export type CollegeBoxCollections = {
   institutionApplications: Collection<InstitutionApplicationDocument>;
   platformOperators: Collection<PlatformOperatorDocument>;
   regularizationRequests: Collection<RegularizationRequestDocument>;
+  userDevices: Collection<UserDeviceDocument>;
 };
 
 export function collections(database: Db): CollegeBoxCollections {
@@ -421,5 +447,6 @@ export function collections(database: Db): CollegeBoxCollections {
     institutionApplications: database.collection<InstitutionApplicationDocument>("institutionApplications"),
     platformOperators: database.collection<PlatformOperatorDocument>("platformOperators"),
     regularizationRequests: database.collection<RegularizationRequestDocument>("regularizationRequests"),
+    userDevices: database.collection<UserDeviceDocument>("userDevices"),
   };
 }

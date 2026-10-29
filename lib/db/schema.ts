@@ -285,6 +285,28 @@ export const collectionValidators: Record<CollectionName, Document> = {
       expiresAt: date,
     },
   ),
+  userDevices: objectSchema(
+    ["institutionId", "userId", "role", "deviceHash", "platform", "browser", "installed", "notificationPermission", "lastSeenAt", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      userId: objectId,
+      role: { enum: ["student", "teacher", "admin"] },
+      deviceHash: { bsonType: "string", pattern: "^[0-9a-f]{64}$" },
+      platform: { enum: ["android", "ios", "desktop", "other"] },
+      browser: { enum: ["chrome", "safari", "samsung", "edge", "firefox", "other"] },
+      osVersion: { bsonType: ["string", "null"], maxLength: 12 },
+      installed: { bsonType: "bool" },
+      notificationPermission: { enum: ["granted", "denied", "default", "unsupported"] },
+      push: {
+        bsonType: ["object", "null"],
+        additionalProperties: false,
+        required: ["endpoint", "p256dh", "auth"],
+        properties: { endpoint: { bsonType: "string", maxLength: 1024 }, p256dh: { bsonType: "string", maxLength: 200 }, auth: { bsonType: "string", maxLength: 100 } },
+      },
+      lastSeenAt: date,
+      ...timestamps,
+    },
+  ),
   auditEvents: objectSchema(
     ["institutionId", "actorId", "action", "resourceType", "resourceId", "createdAt"],
     {
@@ -356,6 +378,12 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "locationEvidence", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
   { collection: "locationEvidence", key: { institutionId: 1, sessionId: 1 } },
   { collection: "auditEvents", key: { institutionId: 1, resourceType: 1, resourceId: 1, createdAt: -1 } },
+  { collection: "userDevices", key: { userId: 1, deviceHash: 1 }, options: { unique: true } },
+  { collection: "userDevices", key: { institutionId: 1, userId: 1 } },
+  // One phone's push subscription belongs to one account (the last to turn notifications on there).
+  { collection: "userDevices", key: { "push.endpoint": 1 }, options: { unique: true, partialFilterExpression: { "push.endpoint": { $type: "string" } } } },
+  // Devices not seen for 180 days are deleted.
+  { collection: "userDevices", key: { lastSeenAt: 1 }, options: { expireAfterSeconds: 180 * 24 * 60 * 60 } },
   { collection: "regularizationRequests", key: { institutionId: 1, recordId: 1 }, options: { unique: true, partialFilterExpression: { status: "PENDING" } } },
   { collection: "regularizationRequests", key: { institutionId: 1, recordId: 1, attempt: 1 }, options: { unique: true } },
   { collection: "regularizationRequests", key: { institutionId: 1, teacherId: 1, status: 1, createdAt: -1 } },
