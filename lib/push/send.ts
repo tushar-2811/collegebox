@@ -29,7 +29,7 @@ const CONCURRENCY = 10;
 export async function notifySessionOpened(database: Db, institutionId: ObjectId, sessionId: ObjectId, actorId: ObjectId) {
   const publicKey = pushPublicKey();
   if (!publicKey) return { devices: 0, sent: 0, removed: 0 };
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || "mailto:support@collegebox.app", publicKey, process.env.VAPID_PRIVATE_KEY!.trim());
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || process.env.APP_BASE_URL?.trim() || "https://collegebox.vercel.app", publicKey, process.env.VAPID_PRIVATE_KEY!.trim());
   const data = collections(database);
   const session = await data.attendanceSessions.findOne({ _id: sessionId, institutionId, state: "OPEN" });
   if (!session) return { devices: 0, sent: 0, removed: 0 };
@@ -64,7 +64,7 @@ export async function notifySessionOpened(database: Db, institutionId: ObjectId,
 export async function sendTestNotification(push: { endpoint: string; p256dh: string; auth: string }) {
   const publicKey = pushPublicKey();
   if (!publicKey) return "off" as const;
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || "mailto:support@collegebox.app", publicKey, process.env.VAPID_PRIVATE_KEY!.trim());
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || process.env.APP_BASE_URL?.trim() || "https://collegebox.vercel.app", publicKey, process.env.VAPID_PRIVATE_KEY!.trim());
   try {
     await webpush.sendNotification({ endpoint: push.endpoint, keys: { p256dh: push.p256dh, auth: push.auth } }, JSON.stringify({ title: "CollegeBox notifications are on", body: "You'll get one like this when a teacher opens attendance for your class.", url: "/student", tag: "collegebox-test" }), { TTL: 120, urgency: "high", timeout: 10_000 });
     return "sent" as const;

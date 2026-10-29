@@ -1584,3 +1584,5 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
 .phone-stats strong { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 2rem; line-height: 1; }
 .phone-stats span { color: var(--color-ink-muted); font-size: 0.8rem; }
 .phone-stats .reach strong { color: var(--color-indigo); }
+/* Icons inside instructions sit in the sentence, not on their own line. */
+.notify-steps svg, .install-prompt p svg, .notify-settings p svg { display: inline-block; vertical-align: -2px; }
