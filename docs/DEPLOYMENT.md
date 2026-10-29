@@ -30,6 +30,8 @@ Run `npm run db:schema` against the database first; the strict validators reject
 
 ## Optional Email Delivery
 
+Attendance notifications are optional; without them students still see the Class is live card. To enable them, generate a key pair once with `npx web-push generate-vapid-keys` and set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (the site address, such as `https://collegebox.vercel.app`, or a `mailto:` support address) in each environment, then redeploy. Keep the same pair afterwards: changing it invalidates every student's subscription, and they must turn notifications on again. Apply `npm run db:schema` first so the `userDevices` collection and its indexes exist.
+
 Email is optional; without it every invitation flow shows a copyable one-time link. To enable Resend delivery set `RESEND_API_KEY`, `EMAIL_FROM` (a verified Resend sender), `EMAIL_ENCRYPTION_KEY` (32+ characters) and `APP_BASE_URL`. For delivery status, point a Resend webhook at `https://<APP_BASE_URL>/api/v1/email/webhook` and set `RESEND_WEBHOOK_SECRET`. Queued messages are sent by the `send-emails` cron endpoint below. `check:deployment` does not yet validate these variables.
 
 ## Scheduling: Cloudflare Cron

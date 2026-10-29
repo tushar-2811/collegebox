@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { Wordmark } from "@/components/wordmark";
 import { useSignOut } from "@/lib/auth/use-sign-out";
 import { InstallPrompt } from "@/components/install-prompt";
+import { DeviceReporter } from "@/components/device-reporter";
 
 type NavItem = {
   label: string;
@@ -183,6 +184,7 @@ export function ProductShell({
 
         <div className="product-content">{children}</div>
         <InstallPrompt />
+        {user ? <DeviceReporter /> : null}
       </main>
 
       <nav className="mobile-bottom-nav" aria-label={`${role} mobile navigation`}>

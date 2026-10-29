@@ -19,6 +19,7 @@ import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
 import { LocationHelp, type LocationIssue } from "./location-help";
+import { NotificationOffer } from "@/components/notification-controls";
 
 type Step =
   | "code"
@@ -317,6 +318,7 @@ export function CheckInClient({
                 verified.
               </p>
               <StandingLine standing={standing} />
+              <NotificationOffer />
               <ButtonLink href="/student">Back to dashboard</ButtonLink>
             </div>
           ) : null}
@@ -332,6 +334,7 @@ export function CheckInClient({
                 automatically marked absent.
               </p>
               <StandingLine standing={standing} pending />
+              <NotificationOffer />
               <ButtonLink href="/student">Back to dashboard</ButtonLink>
             </div>
           ) : null}
