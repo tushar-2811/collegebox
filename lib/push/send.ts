@@ -59,3 +59,17 @@ export async function notifySessionOpened(database: Db, institutionId: ObjectId,
   await data.auditEvents.insertOne({ institutionId, actorId, action: "SESSION_NOTIFICATIONS_SENT", resourceType: "attendanceSession", resourceId: sessionId, after: result, createdAt: now });
   return result;
 }
+
+// A one-off "notifications are working" message to one device, from Settings → Send a test.
+export async function sendTestNotification(push: { endpoint: string; p256dh: string; auth: string }) {
+  const publicKey = pushPublicKey();
+  if (!publicKey) return "off" as const;
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || "mailto:support@collegebox.app", publicKey, process.env.VAPID_PRIVATE_KEY!.trim());
+  try {
+    await webpush.sendNotification({ endpoint: push.endpoint, keys: { p256dh: push.p256dh, auth: push.auth } }, JSON.stringify({ title: "CollegeBox notifications are on", body: "You'll get one like this when a teacher opens attendance for your class.", url: "/student", tag: "collegebox-test" }), { TTL: 120, urgency: "high", timeout: 10_000 });
+    return "sent" as const;
+  } catch (error) {
+    const status = (error as { statusCode?: number }).statusCode;
+    return status === 404 || status === 410 ? "gone" as const : "failed" as const;
+  }
+}
