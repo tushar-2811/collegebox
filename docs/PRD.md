@@ -89,7 +89,7 @@ In a one-hour college class, manual attendance can consume 10–15 minutes. Teac
 - College ERP, LMS, timetable, payroll, or examination integrations.
 - Automated guardian-consent workflows.
 - Offline student self-check-in.
-- SMS, push notifications, attendance-session alerts, and email beyond invitations and college-application updates.
+- SMS, push notifications other than the optional "attendance is open" notification (§10), and email beyond invitations and college-application updates.
 - A guarantee that browser-based GPS spoofing can always be detected.
 
 ## 5. Users and permissions
@@ -427,6 +427,12 @@ The MVP communicates workflow state inside the web application for:
 - Student enrolment approval and rejection (for submissions already pending).
 - Regularization request submission and teacher decision (in-app only; email notifications are Planned).
 - Institution or membership suspension.
+
+**Attendance notifications (optional, students).** When a teacher starts a session, every student on its roster who has not checked in and has notifications on gets a web-push notification, for example "Operating Systems · Lecture: attendance is open · 5 minutes to check in. Tap to check in from the classroom." Tapping it opens check-in for that session, or the code screen with "Type the code shown in class" when the teacher requires the code. Each notification expires when the check-in window closes, so a phone that was offline never shows it late; delivery is best effort, and the Class is live card and the code remain the dependable routes.
+
+- **Turning them on.** Students are offered notifications after a check-in (**Turn on** / **Not now**) and in **Settings → Notifications**, which shows this phone's state and what to do next. On Android (Chrome, Edge, Samsung Internet) they work in the browser. On iPhone they need iOS 16.4 or newer and CollegeBox added to the Home Screen; iPhone Safari users see the Share → Add to Home Screen steps instead of a Turn on button. Blocked notifications come with steps for Chrome, Samsung Internet, an installed Android app, or iPhone Settings. **Send a test** checks a phone really receives them.
+- **Device details.** For each person and browser CollegeBox records the phone type (Android, iPhone, computer), browser, OS version, whether it was opened from the home screen, and the notification permission, never the full browser identification string; records unused for 180 days are deleted. Administrators see totals under **People → Student phones** (Android vs iPhone, how many get notifications, how many iPhone users still need to add CollegeBox to the Home Screen).
+- Notifications are off until the deployment has web-push (VAPID) keys.
 
 When email is configured, CollegeBox also sends transactional email through Resend for staff, administrator, and student invitations (including resends) and for approved and rejected updates on college applications already pending. If email is not configured or a message cannot be sent, every flow falls back to a copyable one-time link. CollegeBox does not send SMS, push notifications, or attendance-session alerts.
 

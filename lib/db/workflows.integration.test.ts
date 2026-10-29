@@ -3,11 +3,19 @@ import { tmpdir } from "node:os";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { MongoMemoryReplSet } from "mongodb-memory-server-core";
 import { MongoClient, ObjectId, type Db } from "mongodb";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppUser } from "@/lib/auth/session";
 
 const state = vi.hoisted(() => ({ database: null as Db | null, client: null as MongoClient | null, user: null as AppUser | null }));
 vi.mock("server-only", () => ({}));
+// Web push is replaced so tests see exactly what would be sent, without contacting browser push services.
+const pushes = vi.hoisted(() => ({ sent: [] as { endpoint: string; payload: string; options: Record<string, unknown> }[], failFor: new Map<string, number>() }));
+vi.mock("web-push", () => ({ default: { setVapidDetails: vi.fn(), sendNotification: vi.fn(async (subscription: { endpoint: string }, payload: string, options: Record<string, unknown>) => {
+  const status = pushes.failFor.get(subscription.endpoint);
+  if (status) throw Object.assign(new Error("push failed"), { statusCode: status });
+  pushes.sent.push({ endpoint: subscription.endpoint, payload, options });
+  return { statusCode: 201 };
+}) } }));
 vi.mock("@/lib/auth/session", async (original) => ({ ...await original<typeof import("@/lib/auth/session")>(), getCurrentUser: vi.fn(async () => requestUsers.getStore() ?? state.user) }));
 vi.mock("@/lib/db/mongodb", () => ({
   getDatabase: vi.fn(async () => state.database!),
@@ -52,6 +60,9 @@ import { GET as readSession, PATCH as updateSession } from "@/app/api/v1/session
 import { GET as liveClasses } from "@/app/api/v1/check-ins/live/route";
 import { GET as studentQuickLook } from "@/app/api/v1/sessions/[id]/students/[studentId]/route";
 import { GET as lowAttendanceDownload } from "@/app/api/v1/reports/low-attendance/route";
+import { GET as deviceStatus, POST as reportDevice } from "@/app/api/v1/devices/route";
+import { notifySessionOpened, sessionOpenedNotice } from "@/lib/push/send";
+import { studentPhoneSummary } from "@/lib/data/device-summary";
 import { POST as markPresentInSession } from "@/app/api/v1/sessions/[id]/mark-present/route";
 import { PATCH as updateCollegeSettings } from "@/app/api/v1/institution-settings/route";
 import { getStudentMonth } from "@/lib/data/student-calendar";
@@ -1116,5 +1127,77 @@ describe("isolated MongoDB workflows", () => {
     const todayList = await getTeacherToday(actor(teacherId, "teacher"));
     expect(todayList.map((item) => item.id)).toEqual([absence.sessionId.toString(), live.id]);
     expect(todayList[1]).toMatchObject({ state: "OPEN", present: 0, total: 1, title: "Operating Systems", sessionType: "LECTURE" });
+  });
+
+  describe("attendance notifications", () => {
+    const phone = (token: string) => `cb_device=${token.padEnd(43, "x")}`;
+    const report = (user: AppUser, cookie: string, body: Record<string, unknown>) => {
+      const base = request("/api/v1/devices", "POST", { platform: "android", browser: "chrome", osVersion: "14", installed: false, notificationPermission: "granted", ...body });
+      const headers = new Headers(base.headers);
+      headers.set("cookie", cookie);
+      return requestUsers.run(user, () => reportDevice(new Request(base, { headers })));
+    };
+    const subscription = (id: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" } });
+
+    beforeEach(() => {
+      pushes.sent.length = 0;
+      pushes.failFor.clear();
+      vi.stubEnv("VAPID_PUBLIC_KEY", "test-public-key");
+      vi.stubEnv("VAPID_PRIVATE_KEY", "test-private-key");
+    });
+    // Leave the other tests without notification keys (APP_BASE_URL, stubbed for the whole file, stays).
+    afterEach(() => { vi.stubEnv("VAPID_PUBLIC_KEY", ""); vi.stubEnv("VAPID_PRIVATE_KEY", ""); });
+
+    it("records coarse device facts and keeps one phone's subscription with one account", async () => {
+      const data = collections(state.database!);
+      const student = actor(studentId, "student");
+      expect((await report(student, phone("a"), { push: { endpoint: "https://attacker.example/collect", keys: subscription("x").keys } })).status).toBe(400);
+      expect(await (await report(student, phone("a"), { platform: "ios", browser: "safari", osVersion: "17.4", installed: true, push: subscription("one") })).json()).toEqual({ notifications: true });
+      expect(await data.userDevices.findOne({ userId: studentId })).toMatchObject({ platform: "ios", browser: "safari", osVersion: "17.4", installed: true, role: "student", push: { endpoint: subscription("one").endpoint } });
+      // Reporting again without a subscription keeps it; push: null turns it off.
+      expect(await (await report(student, phone("a"), { platform: "ios", browser: "safari", osVersion: "17.4", installed: true })).json()).toEqual({ notifications: true });
+
+      // A classmate signs in on the same phone and turns notifications on: the subscription moves to them.
+      const [friend] = await seedStudents(1);
+      await report(actor(friend, "student"), phone("a"), { push: subscription("one") });
+      expect((await data.userDevices.findOne({ userId: studentId }))?.push).toBeNull();
+      expect((await data.userDevices.findOne({ userId: friend }))?.push?.endpoint).toBe(subscription("one").endpoint);
+      expect(await (await report(actor(friend, "student"), phone("a"), { push: null })).json()).toEqual({ notifications: false });
+      const status = await (await requestUsers.run(student, () => deviceStatus(new Request("https://collegebox.test/api/v1/devices", { headers: { cookie: phone("a") } })))).json();
+      expect(status).toEqual({ publicKey: "test-public-key", notifications: false });
+    });
+
+    it("notifies students on the roster when attendance opens, and only until the window closes", async () => {
+      const data = collections(state.database!);
+      const [checkedIn, other] = await seedStudents(2);
+      await report(actor(studentId, "student"), phone("s"), { push: subscription("student") });
+      await report(actor(checkedIn, "student"), phone("c"), { push: subscription("checked-in") });
+      await report(actor(other, "student"), phone("o"), { push: subscription("gone") });
+      await report(actor(teacherId, "teacher"), phone("t"), { push: subscription("teacher") });
+      vi.stubEnv("VAPID_PUBLIC_KEY", "");
+      const session = await (await createSession()).json();
+      vi.stubEnv("VAPID_PUBLIC_KEY", "test-public-key");
+      await requestUsers.run(actor(checkedIn, "student"), () => checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: null })));
+      pushes.failFor.set(subscription("gone").endpoint, 410);
+
+      const result = await notifySessionOpened(state.database!, institutionId, new ObjectId(session.id), teacherId);
+      // Only students still waiting are notified (not the one who already checked in, nor the teacher).
+      expect(result).toEqual({ devices: 2, sent: 1, removed: 1 });
+      expect(pushes.sent.map((push) => push.endpoint)).toEqual([subscription("student").endpoint]);
+      expect(JSON.parse(pushes.sent[0].payload)).toEqual({ title: "Operating Systems · Lecture: attendance is open", body: "5 minutes to check in. Tap to check in from the classroom.", url: `/student/check-in?session=${session.id}`, tag: `session-${session.id}` });
+      expect(pushes.sent[0].options).toMatchObject({ urgency: "high", topic: session.id });
+      expect(Number(pushes.sent[0].options.TTL)).toBeGreaterThan(240);
+      expect(Number(pushes.sent[0].options.TTL)).toBeLessThanOrEqual(300);
+      expect((await data.userDevices.findOne({ userId: other }))?.push).toBeNull();
+      expect(await data.auditEvents.findOne({ action: "SESSION_NOTIFICATIONS_SENT" })).toMatchObject({ after: { devices: 2, sent: 1, removed: 1 } });
+
+      // Without keys nothing is sent; with the code required the notification sends students to type it.
+      vi.stubEnv("VAPID_PRIVATE_KEY", "");
+      expect(await notifySessionOpened(state.database!, institutionId, new ObjectId(session.id), teacherId)).toEqual({ devices: 0, sent: 0, removed: 0 });
+      expect(sessionOpenedNotice({ id: "s1", subjectName: "Databases", className: "CSE-1", sessionType: "LAB", labGroupName: "G2", requireCode: true, minutes: 8 })).toEqual({ title: "Databases · Lab · G2: attendance is open", body: "8 minutes to check in. Type the code shown in class.", url: "/student/check-in", tag: "session-s1" });
+
+      const summary = await studentPhoneSummary(data, institutionId);
+      expect(summary).toMatchObject({ reported: 3, android: 3, iphone: 0, notificationsOn: 2 });
+    });
   });
 });
