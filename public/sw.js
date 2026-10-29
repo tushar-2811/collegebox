@@ -26,16 +26,27 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || "/student", self.location.origin).href;
-  event.waitUntil(
-    (async () => {
-      // Reuse an open CollegeBox window when there is one; otherwise open the app.
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const client of windows) {
-        if (new URL(client.url).origin !== self.location.origin) continue;
-        if ("navigate" in client) await client.navigate(url).catch(() => undefined);
-        return client.focus();
-      }
-      return self.clients.openWindow(url);
-    })(),
-  );
+  event.waitUntil(openFromNotification(url));
 });
+
+// Brings CollegeBox to the front on the notification's screen. Order matters on Android: a window may only be focused
+// for a short time after the tap, so focus first (before any page load), then move it to the right screen. If there is
+// no CollegeBox window, or it can't be focused, open a new one, which opens the installed app when there is one.
+async function openFromNotification(url) {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const existing = windows.find((client) => new URL(client.url).origin === self.location.origin);
+  if (existing) {
+    try {
+      const focused = await existing.focus();
+      if (focused && focused.url !== url) {
+        // navigate() only works for pages this worker controls; otherwise ask the page to go there itself.
+        if (focused.navigate) await focused.navigate(url).catch(() => focused.postMessage({ type: "collegebox:open", url }));
+        else focused.postMessage({ type: "collegebox:open", url });
+      }
+      return;
+    } catch {
+      // Not allowed to focus: fall through and open a window instead.
+    }
+  }
+  if (self.clients.openWindow) await self.clients.openWindow(url);
+}
