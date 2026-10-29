@@ -126,8 +126,12 @@ export function RegularizeClient({ classes, firstDate, lastDate, initialSubject 
 
       {chosen.length ? (
         <div className="regularize-bar" role="region" aria-label="Selected classes">
-          <span><strong>{chosen.length} {chosen.length === 1 ? "class" : "classes"}</strong> selected{chosenBySubject.length > 1 ? ` across ${chosenBySubject.length} subjects` : ""}{chosen.length >= MAX_SELECTED ? ` (limit ${MAX_SELECTED})` : ""}</span>
-          <div className="request-actions"><Button variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button><Button onClick={() => { setError(null); setConfirming(true); }}><Send size={17} /> Request regularization</Button></div>
+          <span className="regularize-bar-count">
+            <strong>{chosen.length} selected</strong>
+            {chosenBySubject.length > 1 || chosen.length >= MAX_SELECTED ? <span>{[chosenBySubject.length > 1 ? `${chosenBySubject.length} subjects` : null, chosen.length >= MAX_SELECTED ? `limit ${MAX_SELECTED}` : null].filter(Boolean).join(" · ")}</span> : null}
+          </span>
+          <Button variant="ghost" className="regularize-bar-clear" onClick={() => setSelected(new Set())}>Clear</Button>
+          <Button className="regularize-bar-send" onClick={() => { setError(null); setConfirming(true); }}><Send size={16} /> Request<span className="regularize-bar-wide"> regularization</span></Button>
         </div>
       ) : null}
 

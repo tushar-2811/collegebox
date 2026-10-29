@@ -1219,8 +1219,15 @@ textarea {
 .regularize-time { color: var(--color-ink-muted); font-variant-numeric: tabular-nums; font-size: 0.875rem; }
 .regularize-main { display: grid; gap: 2px; min-width: 0; }
 .regularize-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.regularize-bar { position: sticky; bottom: 16px; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding: 12px 16px; border: 1px solid var(--color-indigo); border-radius: 14px; background: color-mix(in srgb, var(--color-indigo) 8%, var(--color-surface)); box-shadow: 0 8px 24px rgba(22, 32, 51, 0.12); }
+/* Selection bar on the Regularize page: one compact line that floats above the list (and the phone navigation). */
+.regularize-bar { position: sticky; bottom: 16px; z-index: 15; display: flex; align-items: center; gap: 6px; width: min(560px, 100%); margin: 16px auto 0; border: 1px solid var(--color-border); border-radius: 999px; padding: 6px 6px 6px 18px; background: var(--color-surface); box-shadow: 0 8px 24px rgba(22, 32, 51, 0.14); }
+.regularize-bar-count { display: grid; flex: 1; min-width: 0; line-height: 1.2; }
+.regularize-bar-count strong { font-size: 0.9rem; }
+.regularize-bar-count span { overflow: hidden; color: var(--color-ink-muted); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
+.regularize-bar .button { min-height: 40px; border-radius: 999px; padding: 8px 14px; font-size: 0.85rem; }
+.regularize-bar .regularize-bar-clear { padding: 8px 10px; color: var(--color-ink-muted); }
 @media (max-width: 1023px) { .regularize-bar { bottom: 88px; } }
+@media (max-width: 599px) { .regularize-bar-wide { display: none; } }
 @media (max-width: 600px) {
   .regularize-filters { grid-template-columns: 1fr; }
   .regularize-item { grid-template-columns: 18px minmax(0, 1fr) auto; row-gap: 4px; padding: 12px 16px; }
@@ -1309,10 +1316,18 @@ textarea {
 .shortage-banner { display: flex; align-items: flex-start; gap: 12px; }
 .shortage-banner > svg { flex: none; margin-top: 2px; color: var(--color-danger); }
 .attendance-table th[scope="row"] { position: sticky; left: 0; z-index: 1; background: var(--color-surface); }
+/* On phones each row becomes a card: the full name on top, then Present, Total classes and Attendance as labelled
+   figures, the note, and any action as a full-width button. */
 @media (max-width: 767px) {
-  .data-table.attendance-table th, .data-table.attendance-table td { padding: 12px 8px; }
-  .data-table.attendance-table thead th { white-space: normal; vertical-align: bottom; line-height: 1.25; letter-spacing: 0; text-transform: none; font-size: 0.72rem; }
-  .attendance-table th[scope="row"] { min-width: 120px; max-width: 150px; }
+  .data-table.attendance-table { min-width: 0; }
+  .attendance-table thead { display: none; }
+  .attendance-table, .attendance-table tbody, .attendance-table tfoot { display: block; width: 100%; }
+  .attendance-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; border-bottom: 1px solid var(--color-border); padding: 14px 16px; }
+  .attendance-table tfoot tr { border-top: 2px solid var(--color-border); border-bottom: 0; background: #f8f8f5; }
+  .data-table.attendance-table th[scope="row"] { position: static; grid-column: 1 / -1; min-width: 0; max-width: none; border: 0; padding: 0; background: none; font-size: 0.92rem; }
+  .data-table.attendance-table td { display: grid; align-content: start; gap: 2px; border: 0; padding: 0; font-size: 1rem; font-weight: 700; white-space: normal; }
+  .data-table.attendance-table td::before { content: attr(data-label); color: var(--color-ink-muted); font-size: 0.7rem; font-weight: 600; }
+  .attendance-table tfoot th, .attendance-table tfoot td { border-top: 0; }
   .semester-picker { min-width: 0; width: 100%; }
 }
 .report-tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--color-border); overflow-x: auto; }
@@ -1387,12 +1402,13 @@ textarea {
 .session-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .session-check { font-size: 0.82rem; color: var(--color-ink-muted); }
 .shared-device-note { color: var(--color-danger); font-weight: 650; }
-/* Row actions: a column on wide screens, under the row label on phones (keeps the table within the screen). */
-.attendance-action-inline { display: none; }
+/* Row actions: a column on wide screens, a full-width button at the bottom of each card on phones. */
 @media (max-width: 767px) {
-  .attendance-action-col { display: none; }
-  .attendance-action-inline { display: block; margin-top: 8px; }
-  .attendance-action-inline .button { min-height: 40px; padding: 8px 12px; font-size: 0.8rem; }
+  /* Phones: the action is a full-width button at the bottom of the row's card (the table cell, not a second copy). */
+  .data-table.attendance-table td.attendance-action-col { grid-column: 1 / -1; display: block; }
+  .data-table.attendance-table td.attendance-action-col:empty, .attendance-table thead .attendance-action-col { display: none; }
+  .data-table.attendance-table td.attendance-action-col::before { content: none; }
+  .attendance-table td.attendance-action-col .button { width: 100%; min-height: 44px; white-space: nowrap; }
 }
 
 /* Live roster tools */
