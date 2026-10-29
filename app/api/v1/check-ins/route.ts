@@ -10,18 +10,25 @@ import { decryptLocation, encryptLocation } from "@/lib/security/location";
 import { claimOpenSession } from "@/lib/data/session-lifecycle";
 import { withApiGuard } from "@/lib/security/api-guard";
 import { deviceHash, readDeviceToken, rememberDevice } from "@/lib/security/device";
+import { checkInStanding } from "@/lib/data/check-in-standing";
 
 const codeSchema = z.string().regex(/^\d{6}$/);
+// Students check in with the six-digit code, or straight from the "Class is live" card with the session's id unless the
+// teacher requires the code.
 const checkInSchema = z.object({
-  code: codeSchema,
+  code: codeSchema.optional(),
+  sessionId: z.string().refine(ObjectId.isValid).optional(),
   location: locationSchema.nullable(),
-});
+}).refine((input) => Boolean(input.code) !== Boolean(input.sessionId), "Send either a code or a session.");
+type SessionLookup = { code: string } | { sessionId: string };
+const CODE_REQUIRED = "Your teacher has asked everyone to type the code shown in class.";
 
-async function findEligibleSession(code: string, userId: ObjectId, institutionId: ObjectId) {
+async function findEligibleSession(lookup: SessionLookup, userId: ObjectId, institutionId: ObjectId) {
   const database = await getDatabase();
   const data = collections(database);
-  const session = await data.attendanceSessions.findOne({ institutionId, code, state: "OPEN", closesAt: { $gt: new Date() } });
-  if (!session) return { error: "That attendance code is invalid or the session has closed." } as const;
+  const session = await data.attendanceSessions.findOne({ institutionId, ...("code" in lookup ? { code: lookup.code } : { _id: new ObjectId(lookup.sessionId) }), state: "OPEN", closesAt: { $gt: new Date() } });
+  if (!session) return { error: "code" in lookup ? "That attendance code is invalid or the session has closed." : "This class is no longer taking attendance." } as const;
+  if ("sessionId" in lookup && session.requireCode) return { error: CODE_REQUIRED, code: "CODE_REQUIRED" } as const;
   const [membership, enrollment, attendanceRecord] = await Promise.all([
     data.memberships.findOne({
       institutionId,
@@ -52,15 +59,21 @@ async function findEligibleSession(code: string, userId: ObjectId, institutionId
   return { attendanceRecord, database, enrollment, session } as const;
 }
 
+function lookupError(result: { error: string; code?: string }) {
+  return result.code ? NextResponse.json({ error: result.error, code: result.code }, { status: 403 }) : NextResponse.json({ error: result.error }, { status: 404 });
+}
+
 async function findSession(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to check in." }, { status: 401 });
   if (user.role !== "student") return NextResponse.json({ error: "Only students can check in." }, { status: 403 });
   if (!user.activeInstitutionId) return NextResponse.json({ error: "Complete student onboarding before checking in." }, { status: 403 });
-  const code = new URL(request.url).searchParams.get("code") ?? "";
-  if (!codeSchema.safeParse(code).success) return NextResponse.json({ error: "Enter a valid six-digit code." }, { status: 400 });
-  const result = await findEligibleSession(code, new ObjectId(user.id), new ObjectId(user.activeInstitutionId));
-  if ("error" in result) return NextResponse.json({ error: result.error }, { status: 404 });
+  const search = new URL(request.url).searchParams;
+  const code = search.get("code") ?? "";
+  const sessionId = search.get("session") ?? "";
+  if (sessionId ? !ObjectId.isValid(sessionId) : !codeSchema.safeParse(code).success) return NextResponse.json({ error: "Enter a valid six-digit code." }, { status: 400 });
+  const result = await findEligibleSession(sessionId ? { sessionId } : { code }, new ObjectId(user.id), new ObjectId(user.activeInstitutionId));
+  if (result.error !== undefined) return lookupError({ error: result.error, code: result.code });
   return NextResponse.json({ session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ?? null, teacher: result.session.teacherName, closesAt: result.session.closesAt } });
 }
 
@@ -74,8 +87,8 @@ async function submitCheckIn(request: Request) {
 
   const userId = new ObjectId(user.id);
   const institutionId = new ObjectId(user.activeInstitutionId);
-  const result = await findEligibleSession(parsed.data.code, userId, institutionId);
-  if ("error" in result) return NextResponse.json({ error: result.error }, { status: 404 });
+  const result = await findEligibleSession(parsed.data.sessionId ? { sessionId: parsed.data.sessionId } : { code: parsed.data.code! }, userId, institutionId);
+  if (result.error !== undefined) return lookupError({ error: result.error, code: result.code });
   const { attendanceRecord, database, session } = result;
   const data = collections(database);
   if (attendanceRecord.status !== "NOT_MARKED") {
@@ -113,7 +126,9 @@ async function submitCheckIn(request: Request) {
     return updatedRecord;
   });
   if (!record) return NextResponse.json({ error: "Attendance was already recorded or the session has closed." }, { status: 409 });
-  return rememberDevice(NextResponse.json(outcome, { status: 201 }), device);
+  // The standing is a nicety for the success screen; a failure to compute it never fails the check-in.
+  const standing = await checkInStanding(database, session, userId, outcome.status).catch(() => null);
+  return rememberDevice(NextResponse.json({ ...outcome, standing }, { status: 201 }), device);
 }
 
 export const GET = withApiGuard(findSession, { limit: 30 });

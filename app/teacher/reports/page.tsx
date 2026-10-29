@@ -7,6 +7,8 @@ import { PendingLink, PendingSubmitButton } from "@/components/pending-controls"
 import { requireRole } from "@/lib/auth/session";
 import { getUserContext, shellUser } from "@/lib/data/live";
 import { getAttendanceMinimum } from "@/lib/data/attendance-minimum";
+import { getLowAttendance } from "@/lib/data/low-attendance";
+import { LowAttendanceView } from "@/components/low-attendance-view";
 import { decodeKey, getClassReportOptions, getClassSemesterReport, getTeacherRegister, getTeacherRegisterOptions, type ClassKey, type RegisterKey } from "@/lib/data/teacher-register";
 import { percentageText } from "@/lib/domain/reports";
 import { labsHeldText, subjectColumnLabel } from "@/lib/domain/class-reports";
@@ -25,14 +27,15 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
   const user = await requireRole("teacher");
   const raw = await searchParams;
   const search: Search = { tab: value(raw.tab), class: value(raw.class), from: isoDate(value(raw.from)), to: isoDate(value(raw.to)) };
-  const tab = search.tab === "class" ? "class" : "register";
+  const tab = search.tab === "class" || search.tab === "low" ? search.tab : "register";
   const [context, registerOptions, classOptions, minimum] = await Promise.all([getUserContext(user), getTeacherRegisterOptions(user), getClassReportOptions(user), getAttendanceMinimum(user)]);
   const options = tab === "register" ? registerOptions : classOptions;
   const selected = options.find((option) => option.value === search.class);
   const register = tab === "register" && selected ? await getTeacherRegister(user, decodeKey(selected.value, true) as RegisterKey, { from: search.from, to: search.to }) : null;
   const classReport = tab === "class" && selected ? await getClassSemesterReport(user, decodeKey(selected.value, false) as ClassKey) : null;
+  const lowAttendance = tab === "low" && selected ? await getLowAttendance(user, decodeKey(selected.value, false) as ClassKey) : null;
   const query = new URLSearchParams({ class: selected?.value ?? "", ...(tab === "register" && search.from ? { from: search.from } : {}), ...(tab === "register" && search.to ? { to: search.to } : {}) }).toString();
-  const downloadPath = tab === "register" ? "/api/v1/reports/register" : "/api/v1/reports/class-semester";
+  const downloadPath = tab === "register" ? "/api/v1/reports/register" : tab === "low" ? "/api/v1/reports/low-attendance" : "/api/v1/reports/class-semester";
 
   return (
     <ProductShell role="teacher" context={context.context} user={shellUser(user, context.detail)}>
@@ -46,14 +49,15 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
       <nav className="report-tabs" aria-label="Report type">
         <PendingLink className={cn("report-tab", tab === "register" && "active")} aria-current={tab === "register" ? "page" : undefined} href="/teacher/reports?tab=register">My class register</PendingLink>
         <PendingLink className={cn("report-tab", tab === "class" && "active")} aria-current={tab === "class" ? "page" : undefined} href="/teacher/reports?tab=class">Class semester report</PendingLink>
+        <PendingLink className={cn("report-tab", tab === "low" && "active")} aria-current={tab === "low" ? "page" : undefined} href="/teacher/reports?tab=low">Low attendance</PendingLink>
       </nav>
       <section className="surface">
         <Form className="surface-body form-grid report-picker" action="/teacher/reports">
           <input type="hidden" name="tab" value={tab} />
-          <p className="record-note">{tab === "register" ? "Your sessions for one subject of one class: a date-by-date register with totals, in Excel." : "Every subject of one class for the whole semester, including other teachers' subjects. Each download is recorded in the college audit log."}</p>
+          <p className="record-note">{tab === "register" ? "Your sessions for one subject of one class: a date-by-date register with totals, in Excel." : tab === "low" ? `Students below the college minimum of ${minimum}% in any subject of one class this semester, with how many classes they need to recover. Downloads are recorded in the audit log.` : "Every subject of one class for the whole semester, including other teachers' subjects. Each download is recorded in the college audit log."}</p>
           {options.length ? (
             <>
-              {tab === "class" ? <ClassReportPicker options={classOptions.map(({ value, key, batchLabel, programName, termName, className }) => ({ value, key, batchLabel, programName, termName, className }))} initial={selected?.value} /> : (
+              {tab !== "register" ? <ClassReportPicker options={classOptions.map(({ value, key, batchLabel, programName, termName, className }) => ({ value, key, batchLabel, programName, termName, className }))} initial={selected?.value} /> : (
                 <div className="field">
                   <label htmlFor="reportClass">Class and subject</label>
                   <select className="select" id="reportClass" name="class" defaultValue={selected?.value ?? ""} required>
@@ -87,6 +91,8 @@ export default async function TeacherReportsPage({ searchParams }: { searchParam
           </div>
         </section>
       ) : null}
+
+      {lowAttendance ? <LowAttendanceView label={lowAttendance.label} minimum={lowAttendance.minimum} students={lowAttendance.students} rows={lowAttendance.rows} downloadHref={`${downloadPath}?${query}&format=xlsx`} /> : null}
 
       {classReport ? (
         <section className="surface">

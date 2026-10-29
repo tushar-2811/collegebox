@@ -1479,3 +1479,89 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
 .install-close { color: var(--color-ink-muted); }
 .install-close:hover { background: rgba(22, 32, 51, 0.06); color: var(--color-ink); }
 @media (min-width: 900px) { .install-prompt { right: 24px; bottom: 24px; left: auto; width: 380px; } }
+
+/* App confirmation dialog (replaces the browser's OK / Cancel pop-up). */
+.confirm-dialog { width: min(460px, calc(100vw - 32px)); }
+.confirm-head { display: flex; align-items: center; gap: 12px; }
+.confirm-head h2 { flex: 1; margin: 0; font-size: 1.05rem; line-height: 1.3; }
+.confirm-icon { display: inline-grid; flex: none; width: 36px; height: 36px; place-items: center; border-radius: 999px; background: #efedff; color: var(--color-indigo); }
+.confirm-dialog.danger .confirm-icon { background: var(--color-danger-soft); color: var(--color-danger); }
+.confirm-message { display: grid; gap: 8px; color: #35415a; font-size: 0.9rem; line-height: 1.5; }
+.confirm-message p { margin: 0; }
+.confirm-message ul { display: grid; gap: 4px; margin: 0; padding-left: 20px; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+@media (max-width: 767px) {
+  .confirm-actions { flex-direction: column-reverse; }
+  .confirm-actions .button { width: 100%; }
+}
+
+/* "Class is live" card on the student home */
+.live-class-list { display: grid; gap: 10px; }
+.live-class-card { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; border: 2px solid var(--color-ink); border-radius: var(--radius-card); padding: 16px 18px; background: #e5e2ff; box-shadow: var(--shadow-hard); }
+.live-dot { display: inline-grid; flex: none; width: 40px; height: 40px; place-items: center; border-radius: 999px; background: var(--color-indigo); color: #fff; animation: live-pulse 1.6s ease-in-out infinite; }
+.live-class-text { display: grid; flex: 1; min-width: 200px; gap: 3px; }
+.live-class-text strong { font-size: 1rem; }
+.live-class-text span { color: #35415a; font-size: 0.85rem; }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(90, 78, 230, 0.45); } 50% { box-shadow: 0 0 0 8px rgba(90, 78, 230, 0); } }
+@media (max-width: 767px) { .live-class-card .button { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+
+/* Check-in result: the student's standing in that subject */
+.standing-line { display: grid; width: min(420px, 100%); gap: 4px; border-radius: 14px; padding: 12px 16px; text-align: center; }
+.standing-line strong { font-size: 0.95rem; }
+.standing-line span { font-size: 0.85rem; font-weight: 600; }
+.standing-line.ok { background: var(--color-mint-soft); color: var(--color-success); }
+.standing-line.warning { background: #fff0b6; color: #8a5a00; }
+.standing-line.danger { background: var(--color-danger-soft); color: var(--color-danger); }
+.standing-line strong { color: var(--color-ink); }
+.checkbox-row .field-hint { display: block; margin-top: 2px; font-weight: 400; }
+.require-code-toggle { margin-top: 10px; font-size: 0.85rem; font-weight: 600; }
+
+/* Low-attendance list */
+.shortage-table td { vertical-align: top; }
+.shortage-table .record-subtitle { display: block; }
+.shortage-subjects { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.shortage-subjects b { color: var(--color-danger); }
+
+/* Live session: tap a name for a quick look; sticky actions on phones */
+.roster-name { display: block; max-width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.roster-name strong { text-decoration: underline; text-decoration-color: var(--color-border); text-underline-offset: 3px; }
+.roster-name:hover strong { text-decoration-color: var(--color-indigo); }
+.quick-look { width: min(440px, calc(100vw - 32px)); }
+.quick-look h2 .record-subtitle { display: block; margin-top: 2px; font-weight: 500; }
+.quick-look-summary { display: grid; gap: 4px; border-radius: 14px; padding: 14px 16px; background: #f4f3ff; }
+.quick-look-summary > span { color: var(--color-ink-muted); font-size: 0.82rem; }
+.quick-look-summary strong { font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 2.2rem; line-height: 1; }
+.quick-look-summary strong.low { color: var(--color-danger); }
+.quick-look-heading { margin: 0; font-size: 0.85rem; }
+.quick-look-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 0.84rem; }
+.quick-look-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--color-border); padding-bottom: 8px; }
+.session-action-bar { display: none; }
+@media (max-width: 899px) {
+  .session-action-bar { position: fixed; right: 12px; bottom: 88px; left: 12px; z-index: 35; display: flex; align-items: center; gap: 8px; border: 1px solid var(--color-border); border-radius: 16px; padding: 10px; background: rgba(255, 255, 255, 0.97); box-shadow: 0 10px 28px rgba(22, 32, 51, 0.16); }
+  .session-action-bar .button { min-height: 44px; padding: 8px 12px; }
+  .session-action-clock { display: inline-flex; flex: 1; align-items: center; gap: 6px; font-size: 1.05rem; }
+  /* Leave room so the bar never covers the last roster rows. */
+  .product-content:has(.session-action-bar) { padding-bottom: 76px; }
+}
+
+/* Teacher home: today's sessions */
+.today-strip { display: grid; gap: 10px; }
+.today-strip h2 { margin: 0; font-size: 1rem; }
+.today-items { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x mandatory; }
+.today-item { display: grid; flex: 0 0 200px; gap: 3px; border: 1px solid var(--color-border); border-radius: 14px; padding: 12px 14px; background: #fff; color: var(--color-ink); scroll-snap-align: start; }
+.today-item:hover { border-color: var(--color-indigo); }
+.today-item.live { border: 2px solid var(--color-indigo); background: #f4f3ff; }
+.today-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-ink-muted); font-size: 0.78rem; font-weight: 700; }
+.today-live { border-radius: 999px; padding: 2px 8px; background: var(--color-indigo); color: #fff; font-size: 0.68rem; }
+.today-item strong { overflow: hidden; font-size: 0.92rem; text-overflow: ellipsis; white-space: nowrap; }
+.today-count { margin-top: 4px; font-size: 0.82rem; font-weight: 700; }
+/* On phones each student in the low-attendance list is a card instead of a wide table row. */
+@media (max-width: 767px) {
+  .shortage-table, .shortage-table tbody, .shortage-table tr, .shortage-table td { display: block; width: 100%; }
+  .shortage-table thead { display: none; }
+  .shortage-table tr { border-bottom: 1px solid var(--color-border); padding: 12px 16px; }
+  .shortage-table td { border: 0; padding: 4px 0; white-space: normal; }
+  .shortage-table td[data-label="Overall"]::before { content: "Overall "; color: var(--color-ink-muted); font-size: 0.78rem; }
+  .shortage-table td[data-label="Overall"] .record-subtitle { display: inline; margin-left: 6px; }
+}

@@ -4,9 +4,11 @@ import { Check, Copy, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/confirm-dialog";
 
 export function ApplicationReview({ id, emailReady }: { id: string; emailReady: boolean }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [decision, setDecision] = useState("approve");
   const [reason, setReason] = useState("");
   const [sendEmail, setSendEmail] = useState(emailReady);
@@ -14,7 +16,9 @@ export function ApplicationReview({ id, emailReady }: { id: string; emailReady: 
   const [error, setError] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   async function review() {
-    if (!window.confirm(`${decision === "approve" ? "Approve and provision first-admin access for" : "Reject"} this college?`)) return;
+    if (!await confirm(decision === "approve"
+      ? { title: "Approve this college?", message: "The college is created and its first administrator gets a private invitation link.", confirmLabel: "Approve college" }
+      : { title: "Reject this college?", message: "The application is closed and the applicant is told it was not approved.", confirmLabel: "Reject application", tone: "danger" })) return;
     setPending(true); setError(null);
     try {
       const response = await fetch(`/api/v1/institution-applications/${id}/review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision, reason, sendEmail }) });

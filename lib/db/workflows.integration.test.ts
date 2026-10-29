@@ -48,14 +48,17 @@ import { GET as exportAttendance } from "@/app/api/v1/exports/attendance/route";
 import { POST as manageLabGroups } from "@/app/api/v1/lab-groups/route";
 import { POST as teacherRegularize } from "@/app/api/v1/attendance-records/regularize/route";
 import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/route";
-import { GET as readSession } from "@/app/api/v1/sessions/[id]/route";
+import { GET as readSession, PATCH as updateSession } from "@/app/api/v1/sessions/[id]/route";
+import { GET as liveClasses } from "@/app/api/v1/check-ins/live/route";
+import { GET as studentQuickLook } from "@/app/api/v1/sessions/[id]/students/[studentId]/route";
+import { GET as lowAttendanceDownload } from "@/app/api/v1/reports/low-attendance/route";
 import { POST as markPresentInSession } from "@/app/api/v1/sessions/[id]/mark-present/route";
 import { PATCH as updateCollegeSettings } from "@/app/api/v1/institution-settings/route";
 import { getStudentMonth } from "@/lib/data/student-calendar";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
 import { getStudentSemesterClasses } from "@/lib/data/student-classes";
-import { getStudentAttendance, getTeacherRecentClasses, getTeacherSessionList } from "@/lib/data/live";
+import { getStudentAttendance, getTeacherRecentClasses, getTeacherSessionList, getTeacherToday } from "@/lib/data/live";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
 import ExcelJS from "exceljs";
 
@@ -1048,5 +1051,70 @@ describe("isolated MongoDB workflows", () => {
     expect(october["2026-10-14"][0]).toMatchObject({ status: "ABSENT", subject: "Operating Systems", sessionType: "LECTURE" });
     expect(await getStudentMonth(student, "2026-09", null)).toEqual({});
     expect(await getStudentMonth(student, "2026-10", new ObjectId().toString())).toEqual({});
+  });
+
+  it("checks students in from the Class is live card unless the teacher requires the code", async () => {
+    const student = actor(studentId, "student");
+    const session = await (await createSession()).json();
+    const live = async () => (await (await requestUsers.run(student, () => liveClasses(get("/api/v1/check-ins/live")))).json()).classes;
+    expect((await live()).map((item: { id: string }) => item.id)).toEqual([session.id]);
+    expect(await requestUsers.run(actor(teacherId, "teacher"), async () => (await liveClasses(get("/api/v1/check-ins/live"))).json())).toEqual({ classes: [] });
+
+    // The teacher switches the code on: the card's session-only check-in is refused, the code still works.
+    const toggle = (value: boolean) => requestUsers.run(actor(teacherId, "teacher"), () => updateSession(request(`/api/v1/sessions/${session.id}`, "PATCH", { action: "requireCode", value }), { params: Promise.resolve({ id: session.id }) }));
+    expect((await toggle(true)).status).toBe(200);
+    expect((await live())[0].requireCode).toBe(true);
+    const refused = await requestUsers.run(student, () => checkIn(request("/api/v1/check-ins", "POST", { sessionId: session.id, location: null })));
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe("CODE_REQUIRED");
+    expect((await toggle(false)).status).toBe(200);
+
+    const accepted = await requestUsers.run(student, () => checkIn(request("/api/v1/check-ins", "POST", { sessionId: session.id, location: null })));
+    expect(accepted.status).toBe(201);
+    // No location means teacher review; the standing counts this class (awaiting review counts absent until approved).
+    expect(await accepted.json()).toMatchObject({ status: "PRESENT_UNVERIFIED", standing: { subject: "Operating Systems", sessionType: "LECTURE", present: 0, total: 1, minimumPercent: 75 } });
+    expect(await live()).toEqual([]);
+    expect((await requestUsers.run(student, () => checkIn(request("/api/v1/check-ins", "POST", { code: session.code, sessionId: session.id, location: null })))).status).toBe(400);
+    expect(await collections(state.database!).auditEvents.countDocuments({ institutionId, action: "SESSION_CODE_REQUIREMENT_CHANGED" })).toBe(2);
+  });
+
+  it("lists students below the minimum and downloads the shortage list", async () => {
+    const data = collections(state.database!);
+    const classParam = encodeKey({ programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString() });
+    const download = (user: AppUser) => requestUsers.run(user, () => lowAttendanceDownload(get(`/api/v1/reports/low-attendance?class=${classParam}&format=xlsx`)));
+    const present = await (await createSession()).json();
+    await requestUsers.run(actor(studentId, "student"), () => checkIn(request("/api/v1/check-ins", "POST", { code: present.code, location: null })));
+    await data.attendanceRecords.updateOne({ sessionId: new ObjectId(present.id), studentId }, { $set: { status: "PRESENT_MANUAL" } });
+    await finalizeSession({ institutionId, sessionId: new ObjectId(present.id), actorId: teacherId });
+    // 1 of 1 present: nobody is short.
+    expect((await download(actor(teacherId, "teacher"))).status).toBe(404);
+    await absentRecord();
+    await absentRecord();
+    // 1 of 3 (33%): short, and needs 5 in a row to reach 75%.
+    const response = await download(actor(adminId, "admin"));
+    expect(response.status).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await response.arrayBuffer());
+    const sheet = book.getWorksheet("Low attendance")!;
+    expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(["Roll number", "Student", "Subject", "Classes in a row to reach 75%"]));
+    expect(sheet.getRow(2).values).toEqual(expect.arrayContaining(["Operating Systems (OS-2212) · Lecture", "1/3", "5"]));
+    expect(await data.auditEvents.countDocuments({ institutionId, action: "LOW_ATTENDANCE_EXPORTED" })).toBe(1);
+    expect((await download(actor(studentId, "student"))).status).toBe(403);
+  });
+
+  it("gives the session's teacher a quick look at a student, and lists today's sessions", async () => {
+    const absence = await absentRecord();
+    const live = await (await createSession()).json();
+    const look = (user: AppUser) => requestUsers.run(user, () => studentQuickLook(get(`/api/v1/sessions/${live.id}/students/${studentId}`), { params: Promise.resolve({ id: live.id, studentId: studentId.toString() }) }));
+    const body = await (await look(actor(teacherId, "teacher"))).json();
+    expect(body).toMatchObject({ subject: "Operating Systems", sessionType: "LECTURE", present: 0, total: 1, percentage: 0, minimumPercent: 75 });
+    expect(body.recent).toHaveLength(1);
+    expect(body.recent[0].status).toBe("ABSENT");
+    expect((await look(actor(new ObjectId(), "teacher"))).status).toBe(403);
+    expect((await look(actor(adminId, "admin"))).status).toBe(200);
+
+    const todayList = await getTeacherToday(actor(teacherId, "teacher"));
+    expect(todayList.map((item) => item.id)).toEqual([absence.sessionId.toString(), live.id]);
+    expect(todayList[1]).toMatchObject({ state: "OPEN", present: 0, total: 1, title: "Operating Systems", sessionType: "LECTURE" });
   });
 });

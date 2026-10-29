@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { downloadWorkbook } from "./roster-file";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type InviteRow = {
   id: string;
@@ -30,6 +31,7 @@ const canRevoke = (invite: InviteRow) => invite.status === "ACTIVE";
 
 export function StaffInvitePanel({ invites, emailReady = false }: { invites: InviteRow[]; emailReady?: boolean }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const toast = useToast();
   const [pending, setPending] = useState<"create" | string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function StaffInvitePanel({ invites, emailReady = false }: { invites: Inv
   async function bulkAction(action: "resend" | "revoke") {
     const targets = action === "resend" ? resendable : revocable;
     if (!targets.length) return;
-    if (action === "revoke" && !window.confirm(`Revoke ${targets.length} ${targets.length === 1 ? "invitation" : "invitations"}? Their links will stop working immediately.`)) return;
+    if (action === "revoke" && !await confirm({ title: `Revoke ${targets.length} ${targets.length === 1 ? "invitation" : "invitations"}?`, message: <p>{targets.length === 1 ? "Its link stops" : "Their links stop"} working straight away. You can invite the same people again later.</p>, confirmLabel: "Revoke", tone: "danger" })) return;
     setPending(`bulk-${action}`); setError(null); setNotice(null); setInviteUrl(null); setBulkLinks("");
     try {
       const response = await fetch("/api/v1/staff-invites/bulk", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, ids: targets.map((invite) => invite.id), sendEmail }) });
@@ -113,7 +115,7 @@ export function StaffInvitePanel({ invites, emailReady = false }: { invites: Inv
   }
 
   async function revokeInvite(id: string) {
-    if (!window.confirm("Revoke this invitation link? It will stop working immediately.")) return;
+    if (!await confirm({ title: "Revoke this invitation?", message: <p>The link stops working straight away. You can invite the same person again later.</p>, confirmLabel: "Revoke", tone: "danger" })) return;
     setPending(id);
     setError(null);
     try {
