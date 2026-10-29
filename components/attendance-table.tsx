@@ -17,10 +17,10 @@ export function AttendanceTable({ rows, overall, firstColumn, actionColumn, mini
         <tbody>
           {rows.map((row) => (
             <tr key={row.key}>
-              <th scope="row"><span className="attendance-table-label">{row.label}</span>{row.detail ? <span className="attendance-table-detail">{row.detail}</span> : null}{row.note ? <span className={`attendance-note attendance-note-inline ${row.note.tone}`}>{row.note.text}</span> : null}{showActions && row.action ? <span className="attendance-action-inline">{row.action}</span> : null}</th>
-              <td>{row.present}</td>
-              <td>{row.total}</td>
-              <td><span className={`attendance-rate ${row.percentage !== null && row.percentage < minimum ? "low" : ""}`}>{percentageText(row.percentage)}</span>{row.note ? <span className={`attendance-note ${row.note.tone}`}>{row.note.text}</span> : null}</td>
+              <th scope="row"><span className="attendance-table-label">{row.label}</span>{row.detail ? <span className="attendance-table-detail">{row.detail}</span> : null}{row.note ? <span className={`attendance-note attendance-note-inline ${row.note.tone}`}>{row.note.text}</span> : null}</th>
+              <td data-label="Present">{row.present}</td>
+              <td data-label="Total classes">{row.total}</td>
+              <td data-label="Attendance"><span className={`attendance-rate ${row.percentage !== null && row.percentage < minimum ? "low" : ""}`}>{percentageText(row.percentage)}</span>{row.note ? <span className={`attendance-note ${row.note.tone}`}>{row.note.text}</span> : null}</td>
               {showActions ? <td className="attendance-action-col">{row.action}</td> : null}
             </tr>
           ))}
@@ -29,9 +29,9 @@ export function AttendanceTable({ rows, overall, firstColumn, actionColumn, mini
           <tfoot>
             <tr>
               <th scope="row">{overall.label}{overall.note ? <span className={`attendance-note attendance-note-inline ${overall.note.tone}`}>{overall.note.text}</span> : null}</th>
-              <td>{overall.present}</td>
-              <td>{overall.total}</td>
-              <td><span className={`attendance-rate ${overall.percentage !== null && overall.percentage < minimum ? "low" : ""}`}>{percentageText(overall.percentage)}</span>{overall.note ? <span className={`attendance-note ${overall.note.tone}`}>{overall.note.text}</span> : null}</td>
+              <td data-label="Present">{overall.present}</td>
+              <td data-label="Total classes">{overall.total}</td>
+              <td data-label="Attendance"><span className={`attendance-rate ${overall.percentage !== null && overall.percentage < minimum ? "low" : ""}`}>{percentageText(overall.percentage)}</span>{overall.note ? <span className={`attendance-note ${overall.note.tone}`}>{overall.note.text}</span> : null}</td>
               {showActions ? <td className="attendance-action-col" /> : null}
             </tr>
           </tfoot>
