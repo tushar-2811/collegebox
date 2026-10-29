@@ -18,7 +18,8 @@ export function currentDevice(): DeviceState {
 export async function registerWorker() {
   if (!("serviceWorker" in navigator)) return null;
   try {
-    return await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    // Always fetch the worker script fresh, so a fixed worker reaches phones on their next visit.
+    return await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
   } catch {
     return null;
   }
