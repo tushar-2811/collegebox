@@ -1237,6 +1237,9 @@ describe("isolated MongoDB workflows", () => {
       await report(actor(friend, "student"), phone("a"), { push: subscription("one") });
       expect((await data.userDevices.findOne({ userId: studentId }))?.push).toBeNull();
       expect((await data.userDevices.findOne({ userId: friend }))?.push?.endpoint).toBe(subscription("one").endpoint);
+      // A teacher signing in on that phone doesn't take the student's subscription (teachers get no notifications).
+      expect(await (await report(actor(teacherId, "teacher"), phone("a"), { push: subscription("one") })).json()).toEqual({ notifications: false });
+      expect((await data.userDevices.findOne({ userId: friend }))?.push?.endpoint).toBe(subscription("one").endpoint);
       expect(await (await report(actor(friend, "student"), phone("a"), { push: null })).json()).toEqual({ notifications: false });
       const status = await (await requestUsers.run(student, () => deviceStatus(new Request("https://collegebox.test/api/v1/devices", { headers: { cookie: phone("a") } })))).json();
       expect(status).toEqual({ publicKey: "test-public-key", notifications: false });

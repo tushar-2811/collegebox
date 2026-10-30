@@ -36,7 +36,9 @@ async function reportDevice(request: Request) {
   const data = collections(await getDatabase());
   const now = new Date();
   const { push, ...facts } = parsed.data;
-  const subscription = push ? { endpoint: push.endpoint, p256dh: push.keys.p256dh, auth: push.keys.auth } : push;
+  // Only students get notifications, so only a student account holds a phone's subscription. A teacher or admin
+  // signing in on a student's phone (common while testing, or a shared phone) must not take it from them.
+  const subscription = user.role !== "student" ? null : push ? { endpoint: push.endpoint, p256dh: push.keys.p256dh, auth: push.keys.auth } : push;
   // A phone's subscription belongs to the account that turned notifications on last (shared phones).
   if (subscription) await data.userDevices.updateMany({ "push.endpoint": subscription.endpoint, $or: [{ userId: { $ne: userId } }, { deviceHash: { $ne: hash } }] }, { $set: { push: null, updatedAt: now } });
   await data.userDevices.updateOne(
