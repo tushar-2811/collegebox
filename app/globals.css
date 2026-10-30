@@ -451,7 +451,8 @@ textarea {
   cursor: pointer;
   font-size: 0.9rem;
   font-weight: 650;
-  line-height: 1;
+  line-height: 1.2;
+  text-align: center;
   transition: transform 140ms ease, background 140ms ease, color 140ms ease,
     border-color 140ms ease;
 }
@@ -1184,6 +1185,11 @@ textarea {
 .request-card header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .request-reason { margin: 0; border-left: 3px solid var(--color-indigo); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
 .request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 599px) {
+  .request-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .request-actions .button { gap: 6px; padding-inline: 8px; white-space: nowrap; }
+  .request-actions .button svg { flex-shrink: 0; }
+}
 .download-control { display: grid; justify-items: start; gap: 6px; }
 .date-filter { display: grid; gap: 10px; }
 .date-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
