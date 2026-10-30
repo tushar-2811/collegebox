@@ -68,6 +68,22 @@ export async function enableNotifications(publicKey: string): Promise<"on" | "de
   }
 }
 
+// Re-creates this phone's subscription when notifications are already allowed but the server has none for this
+// account: after another account used the phone, the app was reinstalled, or the push service dropped the old one.
+// No prompt appears, because permission was already given. Returns whether notifications are now on.
+export async function restoreNotifications(publicKey: string) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return false;
+  const registration = await registerWorker();
+  if (!registration?.pushManager) return false;
+  await navigator.serviceWorker.ready;
+  try {
+    const subscription = (await registration.pushManager.getSubscription()) ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+    return await post(currentDevice(), subscription.toJSON());
+  } catch {
+    return false;
+  }
+}
+
 export async function disableNotifications() {
   const registration = await registerWorker();
   const subscription = await registration?.pushManager.getSubscription().catch(() => null);
