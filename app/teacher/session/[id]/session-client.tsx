@@ -2,6 +2,8 @@
 
 import {
   BellRing,
+  ClipboardCheck,
+  UserX,
   Check,
   CheckCheck,
   Maximize2,
@@ -44,10 +46,14 @@ type SessionData = {
   closedAt?: string;
   openedAt: string;
   closesAt: string;
+  // Manual attendance: no check-ins; the teacher marks each student present or absent.
+  manual: boolean;
+  manualReason: string | null;
 };
 type RosterFilter = "all" | "review" | "absent" | "present";
 // How long a quick mark can be undone before it is saved.
 const UNDO_MS = 6000;
+type MarkStatus = "PRESENT_MANUAL" | "ABSENT";
 const isPresentStatus = (status: AttendanceStatus) => status === "PRESENT_VERIFIED" || status === "PRESENT_MANUAL";
 const canQuickMark = (status: AttendanceStatus) => status === "PRESENT_UNVERIFIED" || status === "NOT_MARKED" || status === "ABSENT";
 
@@ -93,10 +99,11 @@ export function SessionClient({
   const [lookingAt, setLookingAt] = useState<RosterRow | null>(null);
   // Quick marks waiting out their Undo window, shown on the roster straight away.
   const [overrides, setOverrides] = useState<Record<string, AttendanceStatus>>({});
-  const queued = useRef(new Map<number, { ids: string[]; timer: number }>());
+  const queued = useRef(new Map<number, { ids: string[]; status: MarkStatus; timer: number }>());
   const queueSeq = useRef(1);
   const open = useRef(true);
   const [remindedUntil, setRemindedUntil] = useState(0);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     const response = await fetch(`/api/v1/sessions/${id}`, {
@@ -148,6 +155,7 @@ export function SessionClient({
       review: shown.filter((row) => row.status === "PRESENT_UNVERIFIED").length,
       waiting: shown.filter((row) => row.status === "NOT_MARKED").length,
       notPresent: shown.filter((row) => row.status === "NOT_MARKED" || row.status === "ABSENT").length,
+      absent: shown.filter((row) => row.status === "ABSENT").length,
     }),
     [shown],
   );
@@ -158,6 +166,8 @@ export function SessionClient({
   // Same-phone check-ins are left out of "Approve all" so the teacher looks at them first.
   const approvable = shown.filter((row) => row.status === "PRESENT_UNVERIFIED" && !row.sharedWith?.length);
   const sharedInReview = counts.review - approvable.length;
+  // Manual attendance while it's open: the roster gets tick boxes and Present / Absent for the ticked students.
+  const selecting = Boolean(session?.manual && session.state === "OPEN" && canEdit);
 
   const commit = useCallback(async (key: number, leaving = false) => {
     const item = queued.current.get(key);
@@ -166,7 +176,7 @@ export function SessionClient({
     window.clearTimeout(item.timer);
     try {
       // keepalive lets the request finish if the teacher is leaving the page.
-      const response = await fetch(`/api/v1/sessions/${id}/mark-present`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recordIds: item.ids }), keepalive: leaving });
+      const response = await fetch(`/api/v1/sessions/${id}/mark-present`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recordIds: item.ids, status: item.status }), keepalive: leaving });
       if (!response.ok && !leaving) {
         const body = (await response.json().catch(() => null)) as { error?: string } | null;
         setError(body?.error ?? "Attendance could not be updated.");
@@ -187,12 +197,21 @@ export function SessionClient({
     setOverrides((current) => { const next = { ...current }; for (const recordId of item.ids) delete next[recordId]; return next; });
   }
 
-  function markPresent(ids: string[], message: string) {
+  function mark(ids: string[], status: MarkStatus, message: string) {
     if (!ids.length) return;
-    setOverrides((current) => ({ ...current, ...Object.fromEntries(ids.map((recordId) => [recordId, "PRESENT_MANUAL" as AttendanceStatus])) }));
+    setOverrides((current) => ({ ...current, ...Object.fromEntries(ids.map((recordId) => [recordId, status as AttendanceStatus])) }));
     const key = queueSeq.current++;
-    queued.current.set(key, { ids, timer: window.setTimeout(() => void commit(key), UNDO_MS) });
+    queued.current.set(key, { ids, status, timer: window.setTimeout(() => void commit(key), UNDO_MS) });
     toast.show(message, { duration: UNDO_MS, action: { label: "Undo", onClick: () => undo(key) } });
+  }
+  const markPresent = (ids: string[], message: string) => mark(ids, "PRESENT_MANUAL", message);
+  const students = (count: number) => `${count} ${count === 1 ? "student" : "students"}`;
+  // Manual attendance: tick students (or all of them) and mark them present or absent in one go.
+  function markSelected(status: MarkStatus) {
+    const ids = shown.filter((row) => selected.has(row.id) && row.status !== status).map((row) => row.id);
+    setSelected(new Set());
+    if (!ids.length) { toast.show(`Already marked ${status === "ABSENT" ? "absent" : "present"}.`, { tone: "info" }); return; }
+    mark(ids, status, `${students(ids.length)} marked ${status === "ABSENT" ? "absent" : "present"}.`);
   }
 
   // Save anything still in its Undo window if the teacher leaves.
@@ -264,6 +283,8 @@ export function SessionClient({
   }
 
   async function closeSession() {
+    // Save marks still in their Undo window first: absences can't be recorded once attendance is closed.
+    await Promise.all([...queued.current.keys()].map((key) => commit(key)));
     const response = await fetch(`/api/v1/sessions/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -307,7 +328,7 @@ export function SessionClient({
             <div>
               <span className="eyebrow">
                 {session.state === "OPEN"
-                  ? "Attendance is open"
+                  ? session.manual ? "Manual attendance is open" : "Attendance is open"
                   : "Session complete"}
               </span>
               <h1>{session.className}</h1>
@@ -330,7 +351,7 @@ export function SessionClient({
               </p>
             </div>
             <div className="page-actions">
-              {session.state === "OPEN" ? (
+              {session.state === "OPEN" && !session.manual ? (
                 <Button variant="secondary" onClick={() => setProjecting(true)}>
                   <Maximize2 size={18} /> Project code
                 </Button>
@@ -353,7 +374,21 @@ export function SessionClient({
               <p>{error}</p>
             </div>
           ) : null}
-          <section className="session-banner">
+          {session.manual ? (
+            <section className="manual-banner">
+              <span className="manual-banner-icon" aria-hidden><ClipboardCheck size={22} /></span>
+              <div>
+                <h2>Manual attendance</h2>
+                <p>Students don&apos;t check in for this class. Mark each one present or absent below; anyone left unmarked is recorded absent when you close.</p>
+                {session.manualReason ? <p className="manual-banner-reason">Reason: {session.manualReason}</p> : null}
+              </div>
+              <div className="session-clock">
+                <Clock3 size={20} />
+                <strong>{session.state === "OPEN" ? timeLeft : "Closed"}</strong>
+                <span>{session.state === "OPEN" ? "remaining" : "record saved"}</span>
+              </div>
+            </section>
+          ) : <section className="session-banner">
             <div className="qr-wrap">
               {origin ? (
                 <QRCodeSVG
@@ -384,29 +419,30 @@ export function SessionClient({
                 {session.state === "OPEN" ? "remaining" : "record saved"}
               </span>
             </div>
-          </section>
-          <LiveCount open={session.state === "OPEN"} present={counts.present} review={counts.review} waiting={session.state === "OPEN" ? counts.waiting : counts.notPresent} total={roster.length} canRemind={canEdit && session.state === "OPEN" && counts.waiting > 0} reminding={remindedUntil > now} onRemind={() => void remind()} />
+          </section>}
+          <LiveCount manual={session.manual} open={session.state === "OPEN"} present={counts.present} review={counts.review} absent={counts.absent} waiting={session.state === "OPEN" || session.manual ? counts.waiting : counts.notPresent} total={roster.length} canRemind={canEdit && session.state === "OPEN" && counts.waiting > 0 && !session.manual} reminding={remindedUntil > now} onRemind={() => void remind()} />
           <section className="surface">
             <div className="surface-header">
               <h2>Class roster · {roster.length} students</h2>
               <div className="request-actions">
                 {canEdit && approvable.length ? <Button variant="secondary" onClick={() => markPresent(approvable.map((row) => row.id), `${approvable.length} ${approvable.length === 1 ? "student" : "students"} approved.`)}><CheckCheck size={17} /> Approve {approvable.length} in review</Button> : null}
-                <Button
+                {session.manual ? null : <Button
                   variant="ghost"
                   onClick={() => { void navigator.clipboard.writeText(session.code).then(() => toast.show("Session code copied."), () => toast.show("Copy failed. Read the code from the screen.", { tone: "error" })); }}
                 >
                   <Copy size={17} /> Copy code
-                </Button>
+                </Button>}
               </div>
             </div>
             {roster.length ? (
               <div className="roster-toolbar">
                 <div className="roster-search"><Search size={16} aria-hidden /><input className="input" type="search" aria-label="Search by name or roll number" placeholder="Search name or roll" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
                 <div className="date-filter-chips" role="group" aria-label="Show students">
-                  {([["all", `All ${shown.length}`], ["review", `Needs review ${counts.review}`], ["absent", `Not present ${counts.notPresent}`], ["present", `Present ${counts.present}`]] as const).map(([key, label]) => (
+                  {([["all", `All ${shown.length}`], ["review", `Needs review ${counts.review}`], ["absent", `Not present ${counts.notPresent}`], ["present", `Present ${counts.present}`]] as const).filter(([key]) => !(session.manual && key === "review")).map(([key, label]) => (
                     <button key={key} type="button" className={`filter-chip${filter === key ? " active" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
                   ))}
                 </div>
+                {selecting ? <label className="checkbox-row roster-select-all"><input type="checkbox" checked={visible.length > 0 && visible.every((row) => selected.has(row.id))} onChange={(event) => setSelected(event.target.checked ? new Set([...selected, ...visible.map((row) => row.id)]) : new Set([...selected].filter((rowId) => !visible.some((row) => row.id === rowId))))} /> Select all {visible.length === shown.length ? "" : "shown "}({visible.length})</label> : null}
                 {canEdit && sharedInReview > 0 ? <p className="record-note">{sharedInReview} same-phone {sharedInReview === 1 ? "check-in is" : "check-ins are"} left out of Approve all. Check {sharedInReview === 1 ? "it" : "them"} one by one.</p> : null}
               </div>
             ) : null}
@@ -424,7 +460,8 @@ export function SessionClient({
               <div className="roster-list">
                 {visible.length === 0 ? <p className="surface-body record-note">No students match. Choose another filter or clear the search.</p> : null}
                 {visible.map((student) => (
-                  <div className="roster-row" key={student.id}>
+                  <div className={selecting ? "roster-row selectable" : "roster-row"} key={student.id}>
+                    {selecting ? <input type="checkbox" className="roster-check" aria-label={`Select ${student.name}`} checked={selected.has(student.id)} onChange={(event) => { const next = new Set(selected); if (event.target.checked) next.add(student.id); else next.delete(student.id); setSelected(next); }} /> : null}
                     <span className="avatar">{student.avatar}</span>
                     <div className="roster-info">
                       <button type="button" className="roster-name" onClick={() => setLookingAt(student)} aria-label={`Quick look at ${student.name}`}><strong>{student.name}</strong></button>
@@ -440,13 +477,24 @@ export function SessionClient({
                       <StatusChip status={student.status} />
                       {student.regularized ? <StatusChip status="REGULARIZED" compact /> : null}
                     </div>
-                    <div className="roster-actions">{canEdit && canQuickMark(student.status) ? <Button size="icon" variant="secondary" aria-label={`Mark ${student.name} present`} title={`Mark ${student.name} present`} onClick={() => markPresent([student.id], `${student.name} marked present.`)}><Check size={17} /></Button> : null}<Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={!canEdit} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
+                    <div className="roster-actions">{canEdit && canQuickMark(student.status) ? <Button size="icon" variant="secondary" aria-label={`Mark ${student.name} present`} title={`Mark ${student.name} present`} onClick={() => markPresent([student.id], `${student.name} marked present.`)}><Check size={17} /></Button> : null}{selecting && student.status !== "ABSENT" ? <Button size="icon" variant="secondary" aria-label={`Mark ${student.name} absent`} title={`Mark ${student.name} absent`} onClick={() => mark([student.id], "ABSENT", `${student.name} marked absent.`)}><UserX size={17} /></Button> : null}<Button size="icon" variant="secondary" aria-label={`Review ${student.name}`} title={`Review ${student.name}`} disabled={!canEdit} onClick={() => { setReview(student); setReviewReason(""); setReviewStatus("PRESENT_MANUAL"); }}><Pencil size={17} /></Button></div>
                   </div>
                 ))}
               </div>
             )}
           </section>
-          {session.state === "OPEN" ? (
+          {selecting && selected.size ? (
+            <div className="action-dock manual-dock" role="region" aria-label="Mark selected students">
+              <span className="action-dock-info"><strong>{selected.size} selected</strong><span className="action-dock-quiet-text"><button type="button" className="link-button" onClick={() => setSelected(new Set())}>Clear</button></span></span>
+              <Button variant="secondary" onClick={() => markSelected("ABSENT")}><UserX size={16} /> Absent</Button>
+              <Button onClick={() => markSelected("PRESENT_MANUAL")}><Check size={16} /> Present</Button>
+            </div>
+          ) : session.state === "OPEN" && session.manual ? (
+            <div className="action-dock session-dock" role="region" aria-label="Session actions">
+              <span className="action-dock-info"><strong>{counts.present + counts.absent} / {roster.length} marked</strong><span>{timeLeft} left</span></span>
+              <Button variant="danger" onClick={closeSession}><StopCircle size={16} /> Close</Button>
+            </div>
+          ) : session.state === "OPEN" ? (
             <div className="action-dock session-dock" role="region" aria-label="Session actions">
               <span className="action-dock-info"><strong><span className="live-dot" aria-hidden /> {counts.present + counts.review} / {roster.length} in</strong><span>{timeLeft} left</span></span>
               <Button variant="secondary" onClick={() => setProjecting(true)}><Maximize2 size={16} /> Project</Button>
@@ -464,8 +512,26 @@ export function SessionClient({
 
 // The live check-in count: a big "28 / 60" with a bar split into verified and to-review, updated every few seconds,
 // and a button that reminds students who haven't checked in (by notification, for those who turned it on).
-function LiveCount({ open, present, review, waiting, total, canRemind, reminding, onRemind }: { open: boolean; present: number; review: number; waiting: number; total: number; canRemind: boolean; reminding: boolean; onRemind: () => void }) {
+function LiveCount({ manual = false, open, present, review, absent = 0, waiting, total, canRemind, reminding, onRemind }: { manual?: boolean; open: boolean; present: number; review: number; absent?: number; waiting: number; total: number; canRemind: boolean; reminding: boolean; onRemind: () => void }) {
   const share = (count: number) => (total ? `${(count / total) * 100}%` : "0%");
+  if (manual) {
+    return (
+      <section className="live-count" aria-label="Attendance marked">
+        <div className="live-count-top">
+          <div>
+            <span className="live-count-label">{open ? "Marked present" : "Final count"}</span>
+            <p className="live-count-number" aria-live="polite"><strong>{present}</strong><span> / {total}</span></p>
+          </div>
+        </div>
+        <div className="live-count-bar" aria-hidden><span className="verified" style={{ width: share(present) }} /><span className="absent" style={{ width: share(absent) }} /></div>
+        <ul className="live-count-legend">
+          <li><span className="swatch verified" aria-hidden />{present} present</li>
+          <li><span className="swatch absent" aria-hidden />{absent} absent</li>
+          {open ? <li><span className="swatch" aria-hidden />{waiting} not marked yet</li> : null}
+        </ul>
+      </section>
+    );
+  }
   return (
     <section className="live-count" aria-label="Check-in count">
       <div className="live-count-top">

@@ -121,8 +121,13 @@ function decide(id: string, body: unknown, user = actor(teacherId, "teacher")) {
   return requestUsers.run(user, () => decideRegularization(request(`/api/v1/regularization-requests/${id}`, "PATCH", body), { params: Promise.resolve({ id }) }));
 }
 
-async function createSession(key = crypto.randomUUID(), overrides: Record<string, unknown> = {}) {
-  return startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: subjectId.toString(), sessionType: "LECTURE", durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable", ...overrides }, key));
+// Tests can't send a teacher's GPS reading (it needs the location key), so sessions start with a manual reason and are
+// then treated as location sessions, which students check in to. Pass { manual: true } to keep manual attendance.
+async function createSession(key = crypto.randomUUID(), { manual = false, ...overrides }: Record<string, unknown> = {}) {
+  const response = await startSession(request("/api/v1/sessions", "POST", { programId: programId.toString(), batchId: batchId.toString(), termId: termId.toString(), classId: classId.toString(), subjectId: subjectId.toString(), sessionType: "LECTURE", durationMinutes: 5, location: null, manualReason: "Classroom GPS unavailable", ...overrides }, key));
+  const body = (await response.clone().json().catch(() => null)) as { id?: string } | null;
+  if (!manual && body?.id) await collections(state.database!).attendanceSessions.updateOne({ _id: new ObjectId(body.id) }, { $set: { locationMode: "GPS" } });
+  return response;
 }
 
 describe("isolated MongoDB workflows", () => {
@@ -944,6 +949,41 @@ describe("isolated MongoDB workflows", () => {
     // Totals stay whole, and a malformed subject is ignored rather than failing the page.
     expect(cn.total).toBe(all.total);
     expect((await getStudentAttendance(student, 1, undefined, "not-an-id")).rowTotal).toBe(all.rowTotal);
+  });
+
+  it("runs manual attendance without check-ins: the teacher marks everyone present or absent", async () => {
+    const data = collections(state.database!);
+    const [second] = await seedStudents(1);
+    const session = await (await createSession(crypto.randomUUID(), { manual: true })).json();
+    const sessionId = new ObjectId(session.id);
+    const student = actor(studentId, "student");
+
+    // Students can't check in, by code or from the Class is live card, which says the teacher is marking.
+    for (const body of [{ code: session.code, location: null }, { sessionId: session.id, location: null }]) {
+      const response = await requestUsers.run(student, () => checkIn(request("/api/v1/check-ins", "POST", body)));
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect((await response.json()).error).toMatch(/marking attendance/);
+    }
+    expect((await (await requestUsers.run(student, () => liveClasses(get("/api/v1/check-ins/live")))).json()).classes[0]).toMatchObject({ id: session.id, manual: true });
+    expect(sessionOpenedNotice({ id: "s1", subjectName: "Databases", className: "CSE-1", manual: true, minutes: 5 })).toEqual({ title: "Databases · Lecture: attendance started", body: "Your teacher is marking attendance in class. You don't need to check in.", url: "/student", tag: "session-s1" });
+    const remind = await requestUsers.run(actor(teacherId, "teacher"), () => updateSession(request(`/api/v1/sessions/${session.id}`, "PATCH", { action: "remind" }), { params: Promise.resolve({ id: session.id }) }));
+    expect(remind.status).toBe(409);
+
+    const records = await data.attendanceRecords.find({ sessionId }).toArray();
+    const mine = records.find((record) => record.studentId.equals(studentId))!;
+    const theirs = records.find((record) => record.studentId.equals(second))!;
+    const mark = (recordIds: string[], status: string) => requestUsers.run(actor(teacherId, "teacher"), () => markPresentInSession(request(`/api/v1/sessions/${session.id}/mark-present`, "POST", { recordIds, status }), { params: Promise.resolve({ id: session.id }) }));
+    // Everyone present, then one changed to absent.
+    expect(await (await mark(records.map((record) => record._id.toString()), "PRESENT_MANUAL")).json()).toEqual({ marked: records.length });
+    expect(await (await mark([theirs._id.toString()], "ABSENT")).json()).toEqual({ marked: 1 });
+    expect((await data.attendanceRecords.findOne({ _id: mine._id }))?.status).toBe("PRESENT_MANUAL");
+    expect(await data.attendanceRecords.findOne({ _id: theirs._id })).toMatchObject({ status: "ABSENT", reason: "Marked absent by teacher in class." });
+    expect(await data.auditEvents.findOne({ resourceId: theirs._id, "after.status": "ABSENT" })).toBeTruthy();
+
+    // Once closed, absences can't be added (a later present is a regularization, as before).
+    await finalizeSession({ institutionId, sessionId, actorId: teacherId });
+    expect((await mark([mine._id.toString()], "ABSENT")).status).toBe(409);
+    expect((await data.attendanceRecords.findOne({ _id: mine._id }))?.status).toBe("PRESENT_MANUAL");
   });
 
   it("filters History by status and semester to match the home tiles", async () => {

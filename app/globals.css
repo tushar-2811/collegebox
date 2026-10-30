@@ -1665,6 +1665,31 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
 .status-note strong { color: var(--color-ink); }
 .status-again { justify-self: start; min-height: 36px; padding: 6px 10px; font-size: 0.82rem; }
 
+/* Manual attendance: the teacher marks everyone; no code or QR */
+.manual-banner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; border: 2px solid var(--color-ink); border-radius: var(--radius-panel); padding: 20px; background: #fff4d6; box-shadow: var(--shadow-hard); }
+.manual-banner h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.manual-banner p { margin: 0; color: #4f5670; font-size: 0.84rem; }
+.manual-banner .manual-banner-reason { margin-top: 6px; color: var(--color-ink); font-weight: 600; }
+.manual-banner-icon { display: grid; width: 44px; height: 44px; place-items: center; border-radius: 12px; background: #fff; }
+.live-count-bar .absent, .live-count-legend .swatch.absent { background: var(--color-danger); }
+.roster-row.selectable { grid-template-columns: auto auto minmax(190px, 1fr) minmax(135px, auto) auto; }
+.roster-check, .roster-select-all input { width: 20px; height: 20px; accent-color: var(--color-indigo); }
+.roster-select-all { font-size: 0.85rem; font-weight: 600; }
+.link-button { border: 0; padding: 0; background: none; color: var(--color-indigo-dark); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.manual-dock { display: flex; }
+@media (max-width: 599px) {
+  .manual-banner { grid-template-columns: auto minmax(0, 1fr); padding: 16px; }
+  .manual-banner .session-clock { grid-column: 1 / -1; }
+}
+@media (max-width: 899px) {
+  .roster-row.selectable { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .roster-row.selectable > .roster-check { grid-column: 1; grid-row: 1 / 3; align-self: center; }
+  .roster-row.selectable > .avatar { grid-column: 2; }
+  .roster-row.selectable > .roster-info { grid-column: 3; }
+  .roster-row.selectable > .record-status { grid-column: 3; }
+  .roster-row.selectable > .roster-actions { grid-column: 4; grid-row: 1 / 3; }
+}
+
 /* Install banner and the iPhone "Add to Home Screen" guide */
 .install-prompt-icon { display: inline-grid; flex-shrink: 0; width: 38px; height: 38px; place-items: center; border-radius: 12px; background: #eceafe; color: var(--color-indigo-dark); }
 .install-prompt .button { min-height: 40px; padding: 8px 14px; font-size: 0.84rem; white-space: nowrap; }

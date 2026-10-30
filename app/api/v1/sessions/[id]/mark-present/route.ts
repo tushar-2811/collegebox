@@ -10,12 +10,15 @@ import { withApiGuard } from "@/lib/security/api-guard";
 
 const inputSchema = z.object({
   recordIds: z.array(z.string().refine(ObjectId.isValid)).min(1).max(500),
-  reason: z.string().trim().min(2).max(200).default("Confirmed by teacher in class."),
+  status: z.enum(["PRESENT_MANUAL", "ABSENT"]).default("PRESENT_MANUAL"),
+  reason: z.string().trim().min(2).max(200).optional(),
 });
 
 // Marks several students in one session present at once: the live roster's one-tap Approve and "Approve all in review"
-// (sent after the teacher's Undo window). Same rules as a single review: own session in the current semester, or an
-// administrator; marking present after closing counts as a teacher regularization; open requests for those records close.
+// (sent after the teacher's Undo window), and the manual-attendance roster's Mark present / Mark absent. Same rules as a
+// single review: own session in the current semester, or an administrator; marking present after closing counts as a
+// teacher regularization; open requests for those records close. Marking absent is only for a session still open,
+// and never overrides a location-verified check-in.
 async function markPresent(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
@@ -32,19 +35,22 @@ async function markPresent(request: Request, { params }: { params: Promise<{ id:
   if (!canReviewAttendance(user.role, session.teacherId.toString(), user.id, session.termId.toString(), await currentTermId(data, institutionId, session.batchId))) return NextResponse.json({ error: "Not authorized" }, { status: 403 });
   const recordIds = [...new Set(parsed.data.recordIds)].map((recordId) => new ObjectId(recordId));
   const actorId = new ObjectId(user.id);
-  const reason = parsed.data.reason;
+  const status = parsed.data.status;
+  const absent = status === "ABSENT";
+  if (absent && session.state !== "OPEN") return NextResponse.json({ error: "Attendance is already closed. Students can be marked absent only while it is open." }, { status: 409 });
+  const reason = parsed.data.reason ?? (absent ? "Marked absent by teacher in class." : "Confirmed by teacher in class.");
 
   const marked = await withTransaction(async (database, transaction) => {
     const transactionData = collections(database);
     const now = new Date();
     // Already-present records are left alone, so a repeated request changes nothing.
-    const records = await transactionData.attendanceRecords.find({ _id: { $in: recordIds }, institutionId, sessionId, status: { $in: ["NOT_MARKED", "ABSENT", "PRESENT_UNVERIFIED"] } }, { session: transaction }).toArray();
+    const records = await transactionData.attendanceRecords.find({ _id: { $in: recordIds }, institutionId, sessionId, status: { $in: absent ? ["NOT_MARKED", "PRESENT_UNVERIFIED", "PRESENT_MANUAL"] : ["NOT_MARKED", "ABSENT", "PRESENT_UNVERIFIED"] } }, { session: transaction }).toArray();
     if (!records.length) return 0;
     const ids = records.map((record) => record._id);
-    const regularized = session.state === "CLOSED" ? { regularizedAt: now, regularizedBy: "TEACHER" as const } : {};
-    await transactionData.attendanceRecords.updateMany({ _id: { $in: ids }, institutionId }, { $set: { status: "PRESENT_MANUAL", reason, reviewedBy: actorId, reviewedAt: now, updatedAt: now, ...regularized } }, { session: transaction });
+    const regularized = session.state === "CLOSED" && !absent ? { regularizedAt: now, regularizedBy: "TEACHER" as const } : {};
+    await transactionData.attendanceRecords.updateMany({ _id: { $in: ids }, institutionId }, { $set: { status, reason, reviewedBy: actorId, reviewedAt: now, updatedAt: now, ...regularized } }, { session: transaction });
     await transactionData.regularizationRequests.updateMany({ institutionId, recordId: { $in: ids }, status: "PENDING" }, { $set: { status: "CLOSED", decidedBy: actorId, decidedAt: now, decisionNote: "Closed by a direct attendance review.", updatedAt: now } }, { session: transaction });
-    await transactionData.auditEvents.insertMany(records.map((record) => ({ institutionId, actorId, action: "ATTENDANCE_RECORD_UPDATED", resourceType: "attendanceRecord", resourceId: record._id, before: { status: record.status, reason: record.reason ?? null }, after: { status: "PRESENT_MANUAL", reason }, createdAt: now })), { session: transaction });
+    await transactionData.auditEvents.insertMany(records.map((record) => ({ institutionId, actorId, action: "ATTENDANCE_RECORD_UPDATED", resourceType: "attendanceRecord", resourceId: record._id, before: { status: record.status, reason: record.reason ?? null }, after: { status, reason }, createdAt: now })), { session: transaction });
     return records.length;
   });
   return NextResponse.json({ marked });
