@@ -8,9 +8,14 @@ import { finalizeSession } from "@/lib/data/session-lifecycle";
 import { currentTermId } from "@/lib/data/current-term";
 import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { withApiGuard } from "@/lib/security/api-guard";
+import { pushPublicKey } from "@/lib/push/config";
+import { notifySessionOpened } from "@/lib/push/send";
 
-// Close attendance, or switch whether students must type the code (e.g. when the teacher suspects proxying).
-const actionSchema = z.discriminatedUnion("action", [z.object({ action: z.literal("close") }), z.object({ action: z.literal("requireCode"), value: z.boolean() })]);
+// Close attendance, switch whether students must type the code (e.g. when the teacher suspects proxying), or remind
+// students who haven't checked in yet.
+const actionSchema = z.discriminatedUnion("action", [z.object({ action: z.literal("close") }), z.object({ action: z.literal("requireCode"), value: z.boolean() }), z.object({ action: z.literal("remind") })]);
+// A reminder at most this often per session, so students aren't buzzed repeatedly.
+const REMINDER_GAP_MS = 2 * 60 * 1000;
 
 async function authorizedSession(id: string) {
   const user = await getCurrentUser();
@@ -69,6 +74,16 @@ async function closeAttendanceSession(request: Request, { params }: { params: Pr
     await data.attendanceSessions.updateOne({ _id: result.session._id, institutionId: result.session.institutionId }, { $set: { requireCode: parsed.data.value, updatedAt: now } });
     await data.auditEvents.insertOne({ institutionId: result.session.institutionId, actorId: new ObjectId(result.user.id), action: "SESSION_CODE_REQUIREMENT_CHANGED", resourceType: "attendanceSession", resourceId: result.session._id, before: { requireCode: Boolean(result.session.requireCode) }, after: { requireCode: parsed.data.value }, createdAt: now });
     return NextResponse.json({ ok: true, requireCode: parsed.data.value });
+  }
+  if (parsed.data.action === "remind") {
+    if (result.session.state !== "OPEN") return NextResponse.json({ error: "Attendance is already closed." }, { status: 409 });
+    if (!pushPublicKey()) return NextResponse.json({ error: "Notifications aren't set up for this app yet." }, { status: 503 });
+    const data = collections(result.database);
+    const last = await data.auditEvents.findOne({ institutionId: result.session.institutionId, resourceType: "attendanceSession", resourceId: result.session._id, action: "SESSION_REMINDER_SENT" }, { sort: { createdAt: -1 }, projection: { createdAt: 1 } });
+    const wait = last ? last.createdAt.getTime() + REMINDER_GAP_MS - Date.now() : 0;
+    if (wait > 0) return NextResponse.json({ error: "A reminder was just sent. Try again in a minute or two.", retryAfterSeconds: Math.ceil(wait / 1000) }, { status: 429 });
+    const sent = await notifySessionOpened(result.database, result.session.institutionId, result.session._id, new ObjectId(result.user.id), { reminder: true });
+    return NextResponse.json({ ok: true, ...sent, retryAfterSeconds: REMINDER_GAP_MS / 1000 });
   }
   await finalizeSession({ institutionId: result.session.institutionId, sessionId: result.session._id, actorId: new ObjectId(result.user.id) });
   return NextResponse.json({ ok: true });

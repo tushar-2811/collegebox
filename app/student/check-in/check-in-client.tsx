@@ -20,6 +20,7 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
 import { LocationHelp, type LocationIssue } from "./location-help";
 import { NotificationOffer } from "@/components/notification-controls";
+import { checkInFeedback } from "@/lib/feedback/check-in-feedback";
 
 type Step =
   | "code"
@@ -122,7 +123,9 @@ export function CheckInClient({
         return true;
       }
       setStanding(body?.standing ?? null);
-      setStep(body?.status === "PRESENT_VERIFIED" ? "success" : "review");
+      const verified = body?.status === "PRESENT_VERIFIED";
+      setStep(verified ? "success" : "review");
+      checkInFeedback(verified ? "present" : "review");
       return true;
     } catch {
       return false;
