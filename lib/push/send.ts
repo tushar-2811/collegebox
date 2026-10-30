@@ -9,8 +9,12 @@ export type SessionNotice = { title: string; body: string; url: string; tag: str
 
 // What students see when attendance opens (or, with reminder, when the teacher reminds those who haven't checked in). With the code required it sends them to type it; otherwise the
 // notification opens check-in for that session directly. Either way it asks them to check in from the classroom.
-export function sessionOpenedNotice(session: { id: string; subjectName?: string | null; className: string; sessionType?: "LECTURE" | "LAB" | null; labGroupName?: string | null; requireCode?: boolean; minutes: number }, reminder = false): SessionNotice {
+export function sessionOpenedNotice(session: { id: string; subjectName?: string | null; className: string; sessionType?: "LECTURE" | "LAB" | null; labGroupName?: string | null; requireCode?: boolean; manual?: boolean; minutes: number }, reminder = false): SessionNotice {
   const type = session.sessionType === "LAB" ? (session.labGroupName ? `Lab · ${session.labGroupName}` : "Lab") : "Lecture";
+  // Manual attendance: the teacher marks everyone, so the notice only says it has started and asks nothing of students.
+  if (session.manual) {
+    return { title: `${session.subjectName ?? session.className} · ${type}: attendance started`, body: "Your teacher is marking attendance in class. You don't need to check in.", url: "/student", tag: `session-${session.id}` };
+  }
   const how = session.requireCode ? "Type the code shown in class." : "Tap to check in from the classroom.";
   if (reminder) {
     return {
@@ -46,7 +50,7 @@ export async function notifySessionOpened(database: Db, institutionId: ObjectId,
   if (secondsLeft < 30) return { devices: 0, sent: 0, removed: 0 };
   const students = await data.attendanceRecords.distinct("studentId", { institutionId, sessionId, status: "NOT_MARKED" });
   const devices = students.length ? await data.userDevices.find({ institutionId, userId: { $in: students }, role: "student", "push.endpoint": { $type: "string" } }, { projection: { push: 1 } }).toArray() : [];
-  const notice = sessionOpenedNotice({ id: sessionId.toString(), subjectName: session.subjectName, className: session.className, sessionType: session.sessionType, labGroupName: session.labGroupName, requireCode: session.requireCode, minutes: Math.max(1, Math.round(secondsLeft / 60)) }, reminder);
+  const notice = sessionOpenedNotice({ id: sessionId.toString(), subjectName: session.subjectName, className: session.className, sessionType: session.sessionType, labGroupName: session.labGroupName, requireCode: session.requireCode, manual: session.locationMode === "MANUAL", minutes: Math.max(1, Math.round(secondsLeft / 60)) }, reminder);
   const payload = JSON.stringify(notice);
   let sent = 0;
   const gone: ObjectId[] = [];

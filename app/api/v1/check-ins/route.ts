@@ -22,12 +22,15 @@ const checkInSchema = z.object({
 }).refine((input) => Boolean(input.code) !== Boolean(input.sessionId), "Send either a code or a session.");
 type SessionLookup = { code: string } | { sessionId: string };
 const CODE_REQUIRED = "Your teacher has asked everyone to type the code shown in class.";
+const MANUAL_SESSION = "Your teacher is marking attendance for this class themselves. You don't need to check in.";
 
 async function findEligibleSession(lookup: SessionLookup, userId: ObjectId, institutionId: ObjectId) {
   const database = await getDatabase();
   const data = collections(database);
   const session = await data.attendanceSessions.findOne({ institutionId, ...("code" in lookup ? { code: lookup.code } : { _id: new ObjectId(lookup.sessionId) }), state: "OPEN", closesAt: { $gt: new Date() } });
   if (!session) return { error: "code" in lookup ? "That attendance code is invalid or the session has closed." : "This class is no longer taking attendance." } as const;
+  // In manual attendance the teacher marks everyone from the roster; students don't check in.
+  if (session.locationMode === "MANUAL") return { error: MANUAL_SESSION, code: "MANUAL_SESSION" } as const;
   if ("sessionId" in lookup && session.requireCode) return { error: CODE_REQUIRED, code: "CODE_REQUIRED" } as const;
   const [membership, enrollment, attendanceRecord] = await Promise.all([
     data.memberships.findOne({

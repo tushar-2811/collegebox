@@ -1,10 +1,10 @@
 "use client";
 
-import { KeyRound, Radio, ScanLine } from "lucide-react";
+import { KeyRound, Radio, ScanLine, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ButtonLink } from "@/components/ui/button";
 
-type LiveClass = { id: string; subject: string; className: string; sessionType: "LECTURE" | "LAB"; labGroupName: string | null; teacher: string; closesAt: string; requireCode: boolean };
+type LiveClass = { id: string; subject: string; className: string; sessionType: "LECTURE" | "LAB"; labGroupName: string | null; teacher: string; closesAt: string; requireCode: boolean; manual?: boolean };
 
 // Shows the student's classes that are taking attendance right now, with one tap to check in. It checks every 20
 // seconds while the page is open, so a class appears as soon as the teacher starts it.
@@ -40,10 +40,12 @@ export function LiveClassCard() {
           <div className="live-class-card" key={item.id} role="status">
             <span className="live-dot" aria-hidden><Radio size={18} /></span>
             <div className="live-class-text">
-              <strong>{item.subject} · {type} is open</strong>
+              <strong>{item.subject} · {type} {item.manual ? "attendance has started" : "is open"}</strong>
               <span>{item.className} · {item.teacher} · <b>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</b> left</span>
             </div>
-            {item.requireCode
+            {item.manual
+              ? <span className="live-class-manual"><UserCheck size={17} aria-hidden /> Your teacher is marking attendance</span>
+              : item.requireCode
               ? <ButtonLink href="/student/check-in" size="large"><KeyRound size={19} /> Enter code</ButtonLink>
               : <ButtonLink href={`/student/check-in?session=${item.id}`} size="large"><ScanLine size={19} /> Check in</ButtonLink>}
           </div>

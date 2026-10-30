@@ -16,7 +16,7 @@ async function liveClasses() {
   if (!waiting.length) return NextResponse.json({ classes: [] });
   const sessions = await data.attendanceSessions.find({ _id: { $in: waiting.map((record) => record.sessionId) }, institutionId, state: "OPEN", closesAt: { $gt: new Date() } }).sort({ closesAt: 1 }).toArray();
   return NextResponse.json({
-    classes: sessions.map((session) => ({ id: session._id.toString(), subject: session.subjectName ?? session.className, className: session.className, sessionType: session.sessionType ?? "LECTURE", labGroupName: session.labGroupName ?? null, teacher: session.teacherName, closesAt: session.closesAt.toISOString(), requireCode: Boolean(session.requireCode) })),
+    classes: sessions.map((session) => ({ id: session._id.toString(), subject: session.subjectName ?? session.className, className: session.className, sessionType: session.sessionType ?? "LECTURE", labGroupName: session.labGroupName ?? null, teacher: session.teacherName, closesAt: session.closesAt.toISOString(), requireCode: Boolean(session.requireCode), manual: session.locationMode === "MANUAL" })),
   });
 }
 
