@@ -1,8 +1,8 @@
 import { ProductShell } from "@/components/product-shell";
 import type { UserRole } from "@/lib/domain/types";
 
-// "student", "cards" and "session" mirror those pages' real layouts so nothing jumps when the content arrives.
-type Variant = "dashboard" | "student" | "list" | "cards" | "form" | "table" | "session";
+// "cards" and "session" mirror those pages' real layouts so nothing jumps when the content arrives.
+type Variant = "dashboard" | "list" | "cards" | "form" | "table" | "session";
 
 function Line({ width, tall = false }: { width: string; tall?: boolean }) {
   return <span className={tall ? "skeleton skeleton-heading" : "skeleton skeleton-line"} style={{ width }} />;
@@ -44,19 +44,6 @@ export function SkeletonContent({ variant = "list" }: { variant?: Variant }) {
         <>
           <section className="metric-grid" aria-hidden="true">
             {Array.from({ length: 4 }, (_, index) => <div className="metric-card skeleton-card" key={index}><Line width="50%" /><Line width="40%" tall /><Line width="70%" /></div>)}
-          </section>
-          <div className="dashboard-grid" aria-hidden="true">
-            <section className="surface"><div className="surface-header"><Line width="160px" /></div><Rows count={4} /></section>
-            <section className="surface"><div className="surface-header"><Line width="140px" /></div><Rows count={4} /></section>
-          </div>
-        </>
-      ) : variant === "student" ? (
-        <>
-          <section className="goal-card" aria-hidden="true">
-            <div className="goal-main">
-              <span className="skeleton skeleton-ring" />
-              <div className="goal-copy skeleton-grow"><Line width="40%" /><Line width="75%" tall /><Line width="85%" /></div>
-            </div>
           </section>
           <div className="dashboard-grid" aria-hidden="true">
             <section className="surface"><div className="surface-header"><Line width="160px" /></div><Rows count={4} /></section>

@@ -1,9 +1,18 @@
-import { CalendarCheck2, Inbox, ScanLine, Send } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarCheck,
+  CalendarCheck2,
+  CheckCircle2,
+  Inbox,
+  ScanLine,
+  Send,
+  TrendingUp,
+} from "lucide-react";
 import { AttendanceTable } from "@/components/attendance-table";
 import { ExcelDownloadButton } from "@/components/excel-download-button";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
-import { GoalCard } from "@/components/goal-ring";
+import { MetricCard } from "@/components/ui/metric-card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { requireRole } from "@/lib/auth/session";
 import {
@@ -12,6 +21,7 @@ import {
   shellUser,
 } from "@/lib/data/live";
 import { getStudentSemesterReport, getStudentSemesters } from "@/lib/data/student-report";
+import { percentageText } from "@/lib/domain/reports";
 import { attendanceBuffer, bufferText, type AttendanceBuffer } from "@/lib/domain/attendance-buffer";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
@@ -34,6 +44,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   ]);
   // Only the student's own semesters can be chosen; anything else falls back to the current semester.
   const report = (requestedTerm && semesters.some((semester) => semester.id === requestedTerm) ? await getStudentSemesterReport(user, requestedTerm) : null) ?? await getStudentSemesterReport(user);
+  const overall = report?.overall;
   const subject = attendance.subjects.find((option) => option.id === subjectId) ?? null;
   const filtered = isFiltered(range) || Boolean(subjectId);
   const listQuery = new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...(subjectId ? { subject: subjectId } : {}) }).toString();
@@ -45,6 +56,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
     const text = bufferText(buffer, minimum);
     return buffer && text ? { text, tone: bufferTone(buffer) } : undefined;
   };
+  const shortages = live && report ? report.subjects.filter((row) => row.percentage !== null && row.percentage < minimum) : [];
   const downloadBase = report ? `/api/v1/reports/student-semester?termId=${report.semester.id}` : null;
 
   return (
@@ -56,7 +68,12 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
       <div className="page-heading">
         <div>
           <span className="eyebrow">{report ? report.semester.name : "Your record"}</span>
-          <h1>Hi {user.name.split(" ")[0]}.</h1>
+          <h1>
+            Hi {user.name.split(" ")[0]},<br />
+            {!overall || overall.percentage === null
+              ? "your record is ready."
+              : `you’re at ${percentageText(overall.percentage)}.`}
+          </h1>
           <p>Attendance for one semester at a time. Choose a previous semester to see its record.</p>
         </div>
         <div className="page-actions">
@@ -69,7 +86,21 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
         </div>
       </div>
       <LiveClassCard />
-      {report ? <GoalCard overall={report.overall} minimum={minimum} live={live} subjects={report.subjects.map((row) => ({ key: row.key, subject: row.subject, kind: sessionTypeLabel(row.sessionType), present: row.present, total: row.total, percentage: row.percentage }))} /> : null}
+      {shortages.length ? (
+        <div className="info-panel danger shortage-banner" role="status">
+          <AlertTriangle size={20} aria-hidden />
+          <div>
+            <h3>{shortages.length} {shortages.length === 1 ? "subject is" : "subjects are"} below {minimum}%</h3>
+            <p>{shortages.map((row) => `${row.subject} · ${sessionTypeLabel(row.sessionType)} (${percentageText(row.percentage)})`).join(", ")}. Attend the next classes to recover; the table below shows how many you need.</p>
+          </div>
+        </div>
+      ) : null}
+      <section className="metric-grid" aria-label="Semester attendance summary">
+        <MetricCard label="Attendance" value={percentageText(overall?.percentage ?? null)} detail="Present ÷ classes held" accent="indigo" icon={TrendingUp} />
+        <MetricCard label="Present" value={String(overall?.present ?? 0)} detail="Verified or teacher-approved" accent="mint" icon={CheckCircle2} />
+        <MetricCard label="Classes held" value={String(overall?.total ?? 0)} detail="While you were enrolled" accent="berry" icon={CalendarCheck} />
+        <MetricCard label="Awaiting review" value={String(overall?.pendingReview ?? 0)} detail="Counted absent until approved" accent="sun" icon={AlertTriangle} />
+      </section>
       <div className="dashboard-grid">
         <section className="surface">
           <div className="surface-header semester-report-header">

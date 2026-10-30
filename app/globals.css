@@ -887,6 +887,7 @@ textarea {
 
 .flow-shell { width: min(620px, 100%); margin: 0 auto; }
 .wide-flow { width: min(820px, 100%); }
+.flow-shell > .surface + .info-panel { margin-top: 16px; }
 .flow-card { display: grid; justify-items: stretch; gap: 18px; padding: 32px; text-align: center; }
 .flow-card h2 { margin: 0; font-family: var(--font-display); font-size: 2.5rem; line-height: 1; }
 .flow-card > p { max-width: 470px; margin: -7px auto 3px; color: var(--color-ink-muted); font-size: 0.86rem; }
@@ -1373,14 +1374,12 @@ textarea {
 .avatar.skeleton { color: transparent; }
 @keyframes skeleton-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .skeleton-grow { flex: 1; min-width: 0; }
-.skeleton-ring { width: 148px; height: 148px; flex-shrink: 0; border-radius: 50%; -webkit-mask: radial-gradient(circle, transparent 58%, #000 59%); mask: radial-gradient(circle, transparent 58%, #000 59%); }
 .skeleton-avatar { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; }
 .skeleton-banner { display: flex; align-items: center; gap: 24px; padding: 22px; }
 .skeleton-qr { width: 124px; height: 124px; flex-shrink: 0; border-radius: 12px; }
 .skeleton-actions { display: flex; gap: 8px; }
 .skeleton-actions .skeleton-button { width: 140px; }
 @media (max-width: 599px) {
-  .skeleton-ring { width: 116px; height: 116px; }
   .skeleton-qr { width: 88px; height: 88px; }
   .skeleton-actions .skeleton-button { flex: 1; width: auto; }
 }
@@ -1627,51 +1626,6 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
 .phone-stats .reach strong { color: var(--color-indigo); }
 /* Icons inside instructions sit in the sentence, not on their own line. */
 .notify-steps svg, .install-prompt p svg, .notify-settings p svg { display: inline-block; vertical-align: -2px; }
-
-/* Attendance goal ring on the student home */
-.goal-card { display: grid; gap: 20px; border: 1px solid var(--color-border); border-radius: 20px; padding: 24px; background: var(--color-surface); }
-.goal-main { display: flex; align-items: center; gap: 24px; }
-.goal-ring { --goal-colour: var(--color-success); position: relative; display: inline-grid; flex-shrink: 0; place-items: center; }
-.goal-ring.large { width: 148px; height: 148px; }
-.goal-ring.small { width: 40px; height: 40px; }
-.goal-ring.warning { --goal-colour: #c98000; }
-.goal-ring.danger { --goal-colour: var(--color-danger); }
-.goal-ring.neutral { --goal-colour: var(--color-ink-muted); }
-.goal-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
-.goal-ring circle { fill: none; stroke-width: 9; }
-.goal-ring.small circle { stroke-width: 14; }
-.goal-ring-track { stroke: #eef0f4; }
-.goal-ring-value { stroke: var(--goal-colour); stroke-linecap: round; animation: goal-ring-draw 900ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.goal-ring-tick { stroke: var(--color-ink); stroke-width: 3; stroke-linecap: round; }
-.goal-ring.small .goal-ring-tick { stroke-width: 5; }
-.goal-ring-label { position: relative; display: grid; justify-items: center; line-height: 1; }
-.goal-ring-label strong { font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 2.3rem; font-weight: 700; letter-spacing: -0.02em; }
-.goal-ring-label span { margin-top: 4px; color: var(--color-ink-muted); font-size: 0.68rem; font-weight: 600; }
-@keyframes goal-ring-draw { from { stroke-dasharray: 0 100; } }
-.goal-copy { display: grid; min-width: 0; gap: 2px; }
-.goal-eyebrow { margin-bottom: 6px; color: var(--color-ink-muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-.goal-headline { margin: 0; font-size: 1.35rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
-.goal-sub { margin: 0; color: var(--color-ink-muted); font-size: 0.92rem; }
-.goal-meta { margin: 10px 0 0; color: var(--color-ink-muted); font-size: 0.78rem; }
-.goal-watch { display: grid; gap: 4px; border-top: 1px solid #eceef2; padding-top: 16px; }
-.goal-watch-title { color: var(--color-ink-muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-.goal-watch ul { display: grid; margin: 0; padding: 0; list-style: none; }
-.goal-watch li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
-.goal-watch-name { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
-.goal-watch-name strong { overflow: hidden; font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }
-.goal-watch-name span { color: var(--color-ink-muted); font-size: 0.74rem; }
-.goal-watch-note { flex-shrink: 0; font-size: 0.78rem; font-weight: 700; }
-.goal-watch-note.warning { color: var(--color-warning); }
-.goal-watch-note.danger { color: var(--color-danger); }
-@media (max-width: 599px) {
-  .goal-card { padding: 20px 18px; border-radius: 18px; }
-  .goal-main { gap: 18px; }
-  .goal-ring.large { width: 116px; height: 116px; }
-  .goal-ring-label strong { font-size: 1.8rem; }
-  .goal-headline { font-size: 1.12rem; }
-  .goal-sub { font-size: 0.84rem; }
-}
-@media (prefers-reduced-motion: reduce) { .goal-ring-value { animation: none; } }
 
 /* Live check-in count on the session page */
 .live-count { display: grid; gap: 12px; border: 1px solid var(--color-border); border-radius: 18px; padding: 18px 20px; background: var(--color-surface); }
