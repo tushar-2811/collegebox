@@ -29,6 +29,7 @@ import { useSignOut } from "@/lib/auth/use-sign-out";
 import { InstallPrompt } from "@/components/install-prompt";
 import { DeviceReporter } from "@/components/device-reporter";
 import { OngoingSessionBar } from "@/components/ongoing-session-bar";
+import { RefreshOnReturn } from "@/components/refresh-on-return";
 
 type NavItem = {
   label: string;
@@ -185,7 +186,7 @@ export function ProductShell({
 
         <div className="product-content">{role === "teacher" && user ? <OngoingSessionBar /> : null}{children}</div>
         <InstallPrompt />
-        {user ? <DeviceReporter /> : null}
+        {user ? <><DeviceReporter /><RefreshOnReturn /></> : null}
       </main>
 
       <nav className="mobile-bottom-nav" aria-label={`${role} mobile navigation`}>

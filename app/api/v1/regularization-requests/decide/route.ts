@@ -6,6 +6,8 @@ import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { applyRegularizationDecision, DecisionConflict, requireActiveTeacher } from "@/lib/data/regularization-decisions";
 import { withApiGuard } from "@/lib/security/api-guard";
+import { afterResponse } from "@/lib/server/after-response";
+import { notifyRegularizationDecisions } from "@/lib/push/decision-notices";
 
 const id = z.string().refine(ObjectId.isValid);
 const inputSchema = z.object({
@@ -41,6 +43,7 @@ async function decideMany(request: Request) {
     if (error instanceof DecisionConflict) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;
   }
+  afterResponse(async () => notifyRegularizationDecisions(await getDatabase(), institutionId, teacherId, decisions.map((decision) => decision.requestId)), "Decision notifications failed");
   return NextResponse.json({ ok: true, approved: parsed.data.approve.length, rejected: parsed.data.reject.length });
 }
 

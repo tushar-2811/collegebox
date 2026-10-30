@@ -18,6 +18,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
+import { takeWarmLocation, warmUpLocation } from "@/lib/location/warm-up";
 import { LocationHelp, type LocationIssue } from "@/components/location-help";
 import { NotificationOffer } from "@/components/notification-controls";
 import { checkInFeedback } from "@/lib/feedback/check-in-feedback";
@@ -36,6 +37,8 @@ type Standing = { subject: string; sessionType: "LECTURE" | "LAB"; present: numb
 // How often to retry a check-in that couldn't reach the server, and how old a saved location may be when it's resent.
 const RETRY_MS = 10_000;
 const FRESH_LOCATION_MS = 90_000;
+// A warmed-up reading this precise is sent without waiting for a new one.
+const WARM_GOOD_ENOUGH_METRES = 30;
 type SessionSummary = {
   id: string;
   program: string;
@@ -99,6 +102,9 @@ export function CheckInClient({
   function continueWithCode() {
     void findSession(new URLSearchParams({ code }).toString());
   }
+
+  // Start reading location as the page opens (only if already allowed), so it's ready by the time they tap.
+  useEffect(() => { void warmUpLocation(); }, []);
 
   useEffect(() => {
     if (!initialSessionId) return;
@@ -175,10 +181,19 @@ export function CheckInClient({
     setStep("locating");
     setError(null);
     setLocationIssue(null);
+    // A precise reading taken moments ago (while the class card or this page was open) is used straight away.
+    const warm = await takeWarmLocation();
+    if (warm && warm.accuracyMetres <= WARM_GOOD_ENOUGH_METRES) {
+      setAccuracy(Math.round(warm.accuracyMetres));
+      void submitLocation(warm);
+      return;
+    }
     let reading;
     try {
       reading = await captureBestLocation();
+      if (warm && warm.accuracyMetres < reading.accuracyMetres) reading = warm;
     } catch (caught) {
+      if (warm) { setAccuracy(Math.round(warm.accuracyMetres)); void submitLocation(warm); return; }
       if (caught instanceof Error && caught.message === "UNSUPPORTED") {
         void submitLocation(null);
         return;

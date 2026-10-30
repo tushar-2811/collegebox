@@ -1275,6 +1275,37 @@ describe("isolated MongoDB workflows", () => {
       expect(summary).toMatchObject({ reported: 3, android: 3, iphone: 0, notificationsOn: 2 });
     });
 
+    it("tells a student when the teacher decides, at most twice a day", async () => {
+      await report(actor(studentId, "student"), phone("s"), { push: subscription("student") });
+      const [first, second, third] = [await absentRecord(), await absentRecord(), await absentRecord()];
+      const payloads = () => pushes.sent.map((push) => JSON.parse(push.payload) as { title: string; body: string; url: string });
+      // Starting those classes sent "attendance is open" notifications, which don't count.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      pushes.sent.length = 0;
+
+      // A request approved: one notification, to the student's phone.
+      await raise(first._id);
+      expect((await decide((await latestRequest(first._id)).id, { decision: "approve" })).status).toBe(200);
+      await vi.waitFor(() => expect(pushes.sent).toHaveLength(1));
+      expect(payloads()[0]).toMatchObject({ title: "Operating Systems · Lecture: request approved", url: "/student/regularize?tab=status" });
+      expect(pushes.sent[0].options).toMatchObject({ urgency: "normal", TTL: 86400 });
+
+      // A check-in waiting for review, marked absent by the teacher.
+      await collections(state.database!).attendanceRecords.updateOne({ _id: second._id }, { $set: { status: "PRESENT_UNVERIFIED" } });
+      const reviewed = await requestUsers.run(actor(teacherId, "teacher"), () => reviewRecord(request(`/api/v1/attendance-records/${second._id}`, "PATCH", { status: "ABSENT", reason: "Not seen in class" }), { params: Promise.resolve({ id: second._id.toString() }) }));
+      expect(reviewed.status).toBe(200);
+      await vi.waitFor(() => expect(pushes.sent).toHaveLength(2));
+      expect(payloads()[1]).toMatchObject({ title: "Operating Systems · Lecture: marked absent", body: expect.stringContaining("Not seen in class") });
+
+      // A third decision the same day is not sent (the student still sees it in the app).
+      await raise(third._id);
+      expect((await decide((await latestRequest(third._id)).id, { decision: "reject", note: "Bring a note" })).status).toBe(200);
+      await vi.waitFor(async () => expect(await collections(state.database!).regularizationRequests.countDocuments({ recordId: third._id, status: "REJECTED" })).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(pushes.sent).toHaveLength(2);
+      expect(await collections(state.database!).auditEvents.countDocuments({ action: "STUDENT_NOTIFIED", resourceId: studentId })).toBe(2);
+    });
+
     it("lets the teacher remind students who haven't checked in, at most every two minutes", async () => {
       const [checkedIn] = await seedStudents(1);
       await report(actor(studentId, "student"), phone("s"), { push: subscription("student") });

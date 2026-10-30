@@ -9,6 +9,7 @@ import { collections, type AttendanceRecordDocument, type AttendanceSessionDocum
 import { institutionDayBoundary } from "@/lib/domain/reports";
 import { canRequestRegularization, type RegularizationState } from "@/lib/domain/regularization";
 import type { AttendanceStatus } from "@/lib/domain/types";
+import { explainStatus } from "@/lib/domain/status-explanation";
 import { historyStatusCounts, historyStatusRecords, type HistoryStatus } from "@/lib/domain/history-filter";
 
 export function initialsFor(name: string) {
@@ -87,6 +88,8 @@ export type LiveAttendanceRow = {
   regularized: boolean;
   regularization: { status: RegularizationState; attempt: number; decisionNote: string | null } | null;
   canRequestRegularization: boolean;
+  // Why the class has this status, in one plain sentence (lib/domain/status-explanation.ts).
+  explanation: string | null;
 };
 
 // The optional filters narrow the listed rows: status (History's Present / Absent / Awaiting review) and termId (one
@@ -163,6 +166,7 @@ export async function getStudentAttendance(user: AppUser, page = 1, range: DayRa
       verificationReason: typeof record.reason === "string" ? record.reason : null,
       regularized: record.regularizedAt instanceof Date,
       regularization: latest ? { status: latest.status, attempt: latest.attempt, decisionNote: latest.decisionNote ?? null } : null,
+      explanation: explainStatus({ status: record.status as AttendanceStatus, reason: typeof record.reason === "string" ? record.reason : null, distanceMetres: typeof record.distanceMetres === "number" ? record.distanceMetres : null, manual: session?.locationMode === "MANUAL", regularizedBy: record.regularizedBy ?? null, regularization: latest ? { status: latest.status } : null }),
       canRequestRegularization: Boolean(session) && canRequestRegularization({ recordStatus: record.status, sessionState: session!.state, sessionTermId: session!.termId.toString(), currentTermId, previous: record.requests }).ok,
     };
   });
