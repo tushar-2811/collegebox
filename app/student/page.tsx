@@ -13,6 +13,7 @@ import { ExcelDownloadButton } from "@/components/excel-download-button";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { MetricCard } from "@/components/ui/metric-card";
+import type { HistoryStatus } from "@/lib/domain/history-filter";
 import { StatusChip } from "@/components/ui/status-chip";
 import { requireRole } from "@/lib/auth/session";
 import {
@@ -26,6 +27,7 @@ import { attendanceBuffer, bufferText, type AttendanceBuffer } from "@/lib/domai
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
 import { LiveClassCard } from "./live-class-card";
+import { NotificationNudge } from "@/components/notification-controls";
 import { DateFilter } from "@/components/date-filter";
 import { SubjectFilter } from "@/components/subject-filter";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
@@ -57,6 +59,9 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
     return buffer && text ? { text, tone: bufferTone(buffer) } : undefined;
   };
   const shortages = live && report ? report.subjects.filter((row) => row.percentage !== null && row.percentage < minimum) : [];
+  // Each tile opens History with the classes behind its number: the same semester, and Present / Absent / Awaiting
+  // review. Attendance shows the absences, the classes pulling the percentage down.
+  const tileHref = (status?: HistoryStatus) => report ? `/student/history?${new URLSearchParams({ term: report.semester.id, ...(status ? { status } : {}) })}` : undefined;
   const downloadBase = report ? `/api/v1/reports/student-semester?termId=${report.semester.id}` : null;
 
   return (
@@ -86,6 +91,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
         </div>
       </div>
       <LiveClassCard />
+      <NotificationNudge />
       {shortages.length ? (
         <div className="info-panel danger shortage-banner" role="status">
           <AlertTriangle size={20} aria-hidden />
@@ -96,10 +102,10 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
         </div>
       ) : null}
       <section className="metric-grid" aria-label="Semester attendance summary">
-        <MetricCard label="Attendance" value={percentageText(overall?.percentage ?? null)} detail="Present ÷ classes held" accent="indigo" icon={TrendingUp} />
-        <MetricCard label="Present" value={String(overall?.present ?? 0)} detail="Verified or teacher-approved" accent="mint" icon={CheckCircle2} />
-        <MetricCard label="Classes held" value={String(overall?.total ?? 0)} detail="While you were enrolled" accent="berry" icon={CalendarCheck} />
-        <MetricCard label="Awaiting review" value={String(overall?.pendingReview ?? 0)} detail="Counted absent until approved" accent="sun" icon={AlertTriangle} />
+        <MetricCard label="Attendance" value={percentageText(overall?.percentage ?? null)} detail="Present ÷ classes held" accent="indigo" icon={TrendingUp} href={tileHref("absent")} />
+        <MetricCard label="Present" value={String(overall?.present ?? 0)} detail="Verified or teacher-approved" accent="mint" icon={CheckCircle2} href={tileHref("present")} />
+        <MetricCard label="Classes held" value={String(overall?.total ?? 0)} detail="While you were enrolled" accent="berry" icon={CalendarCheck} href={tileHref()} />
+        <MetricCard label="Awaiting review" value={String(overall?.pendingReview ?? 0)} detail="Counted absent until approved" accent="sun" icon={AlertTriangle} href={tileHref("review")} />
       </section>
       <div className="dashboard-grid">
         <section className="surface">

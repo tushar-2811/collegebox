@@ -18,7 +18,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
-import { LocationHelp, type LocationIssue } from "./location-help";
+import { LocationHelp, type LocationIssue } from "@/components/location-help";
 import { NotificationOffer } from "@/components/notification-controls";
 import { checkInFeedback } from "@/lib/feedback/check-in-feedback";
 

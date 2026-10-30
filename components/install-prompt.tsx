@@ -1,46 +1,35 @@
 "use client";
 
-import { Download, Share, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Download, Smartphone, X } from "lucide-react";
+import { useState } from "react";
+import { InstallGuide } from "@/components/install-guide";
 import { Button } from "@/components/ui/button";
+import { promptInstall, snooze, snoozed, useInstallState } from "@/lib/install/install-state";
 
-type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
-const DISMISSED_KEY = "collegebox-install-dismissed";
+const SNOOZE_KEY = "collegebox-install-snoozed";
 
-function remembered() {
-  try { return window.localStorage.getItem(DISMISSED_KEY) === "1"; } catch { return false; }
-}
-function remember() {
-  try { window.localStorage.setItem(DISMISSED_KEY, "1"); } catch { /* private mode: just hide for now */ }
-}
-
-// Suggests adding CollegeBox to the phone's home screen, once, until dismissed. Android browsers offer a native Install
-// button; iPhones need the Share → Add to Home Screen steps. Hidden when already running as an installed app.
+// Suggests adding CollegeBox to the phone's home screen. Android browsers get the native Install button; iPhones get a
+// "Show me how" guide with each Share → Add to Home Screen step. "Not now" hides it for a week; Settings always has it.
+// Hidden when already running as an installed app, and on laptops.
 export function InstallPrompt() {
-  const [mode, setMode] = useState<"android" | "ios" | null>(null);
-  const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
-
-  useEffect(() => {
-    if (remembered() || window.matchMedia("(display-mode: standalone)").matches || ("standalone" in navigator && navigator.standalone)) return;
-    const onPrompt = (event: Event) => { event.preventDefault(); setInstallEvent(event as InstallEvent); setMode("android"); };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    const agent = navigator.userAgent;
-    const iphone = /iPhone|iPod/.test(agent) || (/iPad|Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
-    // iPhone Safari can't prompt, so explain the steps instead (other iPhone browsers can't add to the home screen).
-    const timer = iphone && /Safari/.test(agent) && !/CriOS|FxiOS|EdgiOS/.test(agent) ? window.setTimeout(() => setMode("ios"), 1500) : undefined;
-    return () => { window.removeEventListener("beforeinstallprompt", onPrompt); window.clearTimeout(timer); };
-  }, []);
-
-  if (!mode) return null;
-  const close = () => { remember(); setMode(null); };
+  const state = useInstallState();
+  const [hidden, setHidden] = useState(false);
+  const [guide, setGuide] = useState(false);
+  const ios = state?.way === "ios-safari" || state?.way === "ios-chrome" || state?.way === "ios-other";
+  if (!state || hidden || (!ios && state.way !== "prompt") || snoozed(SNOOZE_KEY)) return guide && state ? <InstallGuide state={state} onClose={() => setGuide(false)} /> : null;
+  const close = () => { snooze(SNOOZE_KEY); setHidden(true); };
   return (
-    <aside className="install-prompt" aria-label="Install CollegeBox">
-      <div>
-        <strong>Add CollegeBox to your home screen</strong>
-        <p>{mode === "ios" ? <>Tap <Share size={14} aria-label="Share" /> Share, then <b>Add to Home Screen</b>, to open it like an app.</> : "Open attendance in one tap, full screen, like an app."}</p>
-      </div>
-      {mode === "android" && installEvent ? <Button onClick={() => { void installEvent.prompt(); void installEvent.userChoice.finally(close); }}><Download size={17} /> Install</Button> : null}
-      <button type="button" className="toast-close install-close" aria-label="Not now" onClick={close}><X size={18} /></button>
-    </aside>
+    <>
+      <aside className="install-prompt" aria-label="Install CollegeBox">
+        <span className="install-prompt-icon" aria-hidden><Smartphone size={20} /></span>
+        <div>
+          <strong>Get the CollegeBox app</strong>
+          <p>{ios ? "Add it to your Home Screen to check in faster and get notified when class starts." : "Open attendance in one tap, full screen, with notifications."}</p>
+        </div>
+        {ios ? <Button onClick={() => setGuide(true)}>Show me how</Button> : <Button onClick={() => void promptInstall().then((done) => { if (done) setHidden(true); })}><Download size={17} /> Install</Button>}
+        <button type="button" className="toast-close install-close" aria-label="Not now" onClick={close}><X size={18} /></button>
+      </aside>
+      {guide ? <InstallGuide state={state} onClose={() => { setGuide(false); close(); }} /> : null}
+    </>
   );
 }

@@ -1,4 +1,6 @@
-import { ArrowLeft, ArrowRight, CalendarCheck2, CalendarDays, FileBarChart, Inbox, List } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarCheck2, CalendarDays, FileBarChart, Inbox, List, X } from "lucide-react";
+import { HISTORY_STATUSES, historyStatusLabel, parseHistoryStatus } from "@/lib/domain/history-filter";
+import { getStudentSemesters } from "@/lib/data/student-report";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { HistoryRecord } from "./history-record";
@@ -16,17 +18,18 @@ import {
   shellUser,
 } from "@/lib/data/live";
 
-export default async function StudentHistoryPage({ searchParams }: { searchParams: Promise<{ page?: string; from?: string; to?: string; subject?: string; view?: string; month?: string }> }) {
+export default async function StudentHistoryPage({ searchParams }: { searchParams: Promise<{ page?: string; from?: string; to?: string; subject?: string; view?: string; month?: string; status?: string; term?: string }> }) {
   const params = await searchParams;
   const rawPage = Number(params.page);
   const range = parseDayRange(params.from, params.to);
   const subjectId = typeof params.subject === "string" ? params.subject : null;
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 && rawPage <= 100000 ? rawPage : 1;
+  const status = parseHistoryStatus(params.status);
   const user = await requireRole("student");
-  const [context, attendance] = await Promise.all([
-    getUserContext(user),
-    getStudentAttendance(user, page, range, subjectId),
-  ]);
+  const [context, semesters] = await Promise.all([getUserContext(user), getStudentSemesters(user)]);
+  // Only the student's own semesters can be chosen (from a home tile); anything else is ignored.
+  const semester = semesters.find((option) => option.id === params.term) ?? null;
+  const attendance = await getStudentAttendance(user, page, range, subjectId, { status, termId: semester?.id ?? null });
   const calendar = params.view === "calendar";
   const todayValue = today(attendance.timezone);
   const month = parseMonth(params.month, todayValue);
@@ -35,8 +38,16 @@ export default async function StudentHistoryPage({ searchParams }: { searchParam
   const historyHref = (extra: Record<string, string>) => `/student/history?${new URLSearchParams({ ...(subjectId ? { subject: subjectId } : {}), ...extra })}`;
   const shown = attendance.rowTotal;
   const subject = attendance.subjects.find((option) => option.id === subjectId) ?? null;
-  const filtered = isFiltered(range) || Boolean(subjectId);
-  const pageHref = (target: number) => `/student/history?${new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...(subjectId ? { subject: subjectId } : {}), page: String(target) })}`;
+  const filtered = isFiltered(range) || Boolean(subjectId) || Boolean(status) || Boolean(semester);
+  // List links keep every filter; change one value (undefined removes it) and go back to page 1 unless a page is given.
+  const listHref = (change: Record<string, string | undefined>) => {
+    const query: Record<string, string> = { ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...(subjectId ? { subject: subjectId } : {}), ...(status ? { status } : {}), ...(semester ? { term: semester.id } : {}) };
+    for (const [key, value] of Object.entries(change)) { if (value === undefined) delete query[key]; else query[key] = value; }
+    const search = new URLSearchParams(query).toString();
+    return search ? `/student/history?${search}` : "/student/history";
+  };
+  const pageHref = (target: number) => listHref({ page: String(target) });
+  const counts = attendance.statusCounts;
   return (
     <ProductShell
       role="student"
@@ -73,20 +84,29 @@ export default async function StudentHistoryPage({ searchParams }: { searchParam
       ) : null}
       {!calendar ? <section className="surface">
         {attendance.total > 0 ? <div className="list-filter">{attendance.subjects.length > 1 ? <SubjectFilter subjects={attendance.subjects} value={subjectId} /> : null}<DateFilter range={range} today={todayValue} label="Filter classes by date" /></div> : null}
+        {attendance.total > 0 ? (
+          <div className="history-status-filter">
+            <div className="date-filter-chips" role="group" aria-label="Show classes">
+              <PendingLink className={cn("filter-chip", !status && "active")} aria-current={!status ? "true" : undefined} href={listHref({ status: undefined })}>All {counts.all}</PendingLink>
+              {HISTORY_STATUSES.map((option) => <PendingLink key={option} className={cn("filter-chip", status === option && "active")} aria-current={status === option ? "true" : undefined} href={listHref({ status: option })}>{historyStatusLabel[option]} {counts[option]}</PendingLink>)}
+            </div>
+            {semester ? <PendingLink className="filter-chip removable" href={listHref({ term: undefined })} aria-label={`Show every semester, not only ${semester.name}`}>{semester.name} <X size={14} aria-hidden /></PendingLink> : null}
+          </div>
+        ) : null}
         {attendance.rows.length === 0 ? (
           <div className="empty-state">
             <div>
               <span className="empty-state-icon">
                 <Inbox size={26} />
               </span>
-              <h3>{filtered ? (subjectId && !isFiltered(range) ? "No classes in this subject yet" : "No classes match these filters") : "No history yet"}</h3>
-              <p>{filtered ? "Choose another subject or other dates, or clear the filters to see every class." : "Completed attendance sessions will appear here."}</p>
+              <h3>{status === "review" && !isFiltered(range) && !subjectId ? "Nothing awaiting review" : filtered ? (subjectId && !isFiltered(range) && !status ? "No classes in this subject yet" : "No classes match these filters") : "No history yet"}</h3>
+              <p>{status === "review" && !isFiltered(range) && !subjectId ? "Check-ins your teacher still needs to look at appear here." : filtered ? <>Choose another subject, status or dates, or <PendingLink href="/student/history">see every class</PendingLink>.</> : "Completed attendance sessions will appear here."}</p>
             </div>
           </div>
         ) : (
           <>
             <div className="surface-header">
-              <h2>{shown} {shown === 1 ? "class" : "classes"}{subject ? ` · ${subject.name}` : ""}{isFiltered(range) ? ` · ${dayRangeLabel(range)}` : ""}</h2>
+              <h2>{shown} {shown === 1 ? "class" : "classes"}{status === "review" ? " awaiting review" : status ? ` marked ${status}` : ""}{subject ? ` · ${subject.name}` : ""}{semester ? ` · ${semester.name}` : ""}{isFiltered(range) ? ` · ${dayRangeLabel(range)}` : ""}</h2>
             </div>
             <div className="surface-body history-list">
               {attendance.rows.map((record) => (
