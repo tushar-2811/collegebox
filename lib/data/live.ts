@@ -9,6 +9,7 @@ import { collections, type AttendanceRecordDocument, type AttendanceSessionDocum
 import { institutionDayBoundary } from "@/lib/domain/reports";
 import { canRequestRegularization, type RegularizationState } from "@/lib/domain/regularization";
 import type { AttendanceStatus } from "@/lib/domain/types";
+import { historyStatusCounts, historyStatusRecords, type HistoryStatus } from "@/lib/domain/history-filter";
 
 export function initialsFor(name: string) {
   return name
@@ -88,10 +89,12 @@ export type LiveAttendanceRow = {
   canRequestRegularization: boolean;
 };
 
-export async function getStudentAttendance(user: AppUser, page = 1, range: DayRange = { from: null, to: null }, subjectId: string | null = null) {
+// The optional filters narrow the listed rows: status (History's Present / Absent / Awaiting review) and termId (one
+// semester's closed classes, the same set the home tiles count).
+export async function getStudentAttendance(user: AppUser, page = 1, range: DayRange = { from: null, to: null }, subjectId: string | null = null, { status = null, termId = null }: { status?: HistoryStatus | null; termId?: string | null } = {}) {
   if (user.activeInstitutionId) await finalizeExpiredSessions({ institutionId: new ObjectId(user.activeInstitutionId) });
   const database = await getDatabase();
-  if (!user.activeInstitutionId) return { rows: [], total: 0, present: 0, absent: 0, unverified: 0, overall: null, classes: [], subjects: [], rowTotal: 0, timezone: "Asia/Kolkata" };
+  if (!user.activeInstitutionId) return { rows: [], total: 0, present: 0, absent: 0, unverified: 0, overall: null, classes: [], subjects: [], rowTotal: 0, statusCounts: historyStatusCounts([]), timezone: "Asia/Kolkata" };
   const userId = new ObjectId(user.id);
   const institutionId = new ObjectId(user.activeInstitutionId);
   const data = collections(database);
@@ -114,9 +117,12 @@ export async function getStudentAttendance(user: AppUser, page = 1, range: DayRa
   // The date and subject filters narrow the listed rows only; the summary and per-class totals always cover everything.
   const bounds = dayRangeBounds(range, timezone);
   const subject = subjectId && ObjectId.isValid(subjectId) ? new ObjectId(subjectId) : null;
-  const rowMatch = { ...(bounds ? { "session.openedAt": bounds } : {}), ...(subject ? { "session.subjectId": subject } : {}) };
+  const term = termId && ObjectId.isValid(termId) ? new ObjectId(termId) : null;
+  const scopeMatch = { ...(bounds ? { "session.openedAt": bounds } : {}), ...(subject ? { "session.subjectId": subject } : {}), ...(term ? { "session.termId": term, "session.state": "CLOSED" } : {}) };
+  const rowMatch = { ...scopeMatch, ...(status ? { status: { $in: historyStatusRecords[status] } } : {}) };
   const rowFilter = Object.keys(rowMatch).length ? [{ $match: rowMatch }] : [];
-  const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; subjects: { _id: ObjectId; name: string; termName: string }[]; rows: JoinedRecord[]; rowTotal: { n: number }[] }>([
+  const scopeFilter = Object.keys(scopeMatch).length ? [{ $match: scopeMatch }] : [];
+  const results = await data.attendanceRecords.aggregate<{ summary: Counts[]; classes: ClassGroup[]; subjects: { _id: ObjectId; name: string; termName: string }[]; rows: JoinedRecord[]; rowTotal: { n: number }[]; byStatus: { _id: AttendanceStatus; n: number }[] }>([
     { $match: { institutionId, studentId: userId } },
     { $lookup: { from: "attendanceSessions", let: { sessionId: "$sessionId" }, pipeline: [{ $match: { institutionId, $expr: { $eq: ["$_id", "$$sessionId"] } } }], as: "session" } },
     { $unwind: { path: "$session", preserveNullAndEmptyArrays: true } },
@@ -126,6 +132,8 @@ export async function getStudentAttendance(user: AppUser, page = 1, range: DayRa
       // Every subject the student has a class in, for the subject filter.
       subjects: [{ $match: { "session.subjectId": { $type: "objectId" } } }, { $sort: { "session.openedAt": -1 } }, { $group: { _id: "$session.subjectId", name: { $first: "$session.subjectName" }, termName: { $first: "$session.termName" } } }],
       rowTotal: [...rowFilter, { $count: "n" }],
+      // Counts for each status chip within the other filters (open, unmarked classes aren't counted).
+      byStatus: [...scopeFilter, { $match: { status: { $ne: "NOT_MARKED" } } }, { $group: { _id: "$status", n: { $sum: 1 } } }],
       rows: [
         ...rowFilter,
         { $sort: { "session.openedAt": -1, _id: -1 } }, { $skip: (Math.max(1, page) - 1) * 50 }, { $limit: 50 },
@@ -169,7 +177,7 @@ export async function getStudentAttendance(user: AppUser, page = 1, range: DayRa
   const subjects = subjectRows
     .map((option) => ({ id: option.id, name: subjectRows.filter((other) => other.name === option.name).length > 1 ? `${option.name} · ${option.termName}` : option.name }))
     .sort((first, second) => first.name.localeCompare(second.name));
-  return { rows, total, present, absent, unverified, overall, classes, subjects, rowTotal: result?.rowTotal[0]?.n ?? 0, timezone };
+  return { rows, total, present, absent, unverified, overall, classes, subjects, rowTotal: result?.rowTotal[0]?.n ?? 0, statusCounts: historyStatusCounts(result?.byStatus ?? []), timezone };
 }
 
 // The teacher's own sessions, newest first, optionally limited to a date range (college timezone), with the

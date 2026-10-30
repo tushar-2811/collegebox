@@ -1689,3 +1689,68 @@ a.month-calendar-day:hover { border-color: var(--color-indigo); }
   .roster-row.selectable > .record-status { grid-column: 3; }
   .roster-row.selectable > .roster-actions { grid-column: 4; grid-row: 1 / 3; }
 }
+
+/* Install banner and the iPhone "Add to Home Screen" guide */
+.install-prompt-icon { display: inline-grid; flex-shrink: 0; width: 38px; height: 38px; place-items: center; border-radius: 12px; background: #eceafe; color: var(--color-indigo-dark); }
+.install-prompt .button { min-height: 40px; padding: 8px 14px; font-size: 0.84rem; white-space: nowrap; }
+.install-guide { width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto auto 12px; overflow: visible; border: 0; padding: 0; background: transparent; }
+.install-guide::backdrop { background: rgba(22, 32, 51, 0.55); }
+.install-guide-body { display: grid; gap: 16px; max-height: calc(100dvh - 90px); overflow-y: auto; border-radius: 22px; padding: 20px; background: var(--color-surface); box-shadow: 0 24px 60px rgba(22, 32, 51, 0.3); }
+.install-guide-body header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+.install-guide-body h2 { margin: 2px 0 4px; font-size: 1.1rem; line-height: 1.25; }
+.install-guide-body header p { margin: 0; color: var(--color-ink-muted); font-size: 0.84rem; }
+.install-guide-icon { border-radius: 12px; }
+.install-guide-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.install-guide-steps li { display: grid; grid-template-columns: 22px 40px minmax(0, 1fr); align-items: center; gap: 12px; border-radius: 14px; padding: 10px 12px; background: #f6f7f9; }
+.install-step-number { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: var(--color-ink); color: #fff; font-size: 0.72rem; font-weight: 700; }
+.install-step-icon { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid var(--color-border); border-radius: 10px; background: #fff; color: #0a84ff; }
+.install-step-icon img { border-radius: 6px; }
+.install-step-add { color: #0a84ff; font-size: 0.82rem; font-weight: 700; }
+.install-step-text { display: grid; gap: 2px; font-size: 0.88rem; line-height: 1.35; }
+.install-step-text strong { font-weight: 600; }
+.install-step-text strong b { font-weight: 800; }
+.install-step-text > span { color: var(--color-ink-muted); font-size: 0.76rem; }
+.install-step-text svg { display: inline-block; vertical-align: -2px; }
+.install-guide-other { display: grid; gap: 12px; font-size: 0.9rem; }
+.install-guide-other p { margin: 0; }
+.install-pointer { position: fixed; z-index: 1; display: grid; justify-items: center; gap: 4px; color: #fff; font-size: 0.8rem; font-weight: 700; animation: install-bounce 1.2s ease-in-out infinite; }
+.install-pointer.down { bottom: 2px; left: 50%; translate: -50% 0; }
+.install-pointer.up { top: 6px; right: 18px; }
+@keyframes install-bounce { 50% { transform: translateY(6px); } }
+.install-pointer.up { animation-name: install-bounce-up; }
+@keyframes install-bounce-up { 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .install-pointer { animation: none; } }
+.install-guide:has(.install-pointer.down) { margin-bottom: 64px; }
+.notify-nudge { display: flex; align-items: center; gap: 12px; border: 1px solid var(--color-border); border-radius: 16px; padding: 10px 8px 10px 12px; background: var(--color-surface); }
+.notify-nudge-icon { display: inline-grid; flex-shrink: 0; width: 36px; height: 36px; place-items: center; border-radius: 50%; background: #fff4d6; color: var(--color-warning); }
+.notify-nudge p { display: grid; flex: 1; min-width: 0; margin: 0; line-height: 1.3; }
+.notify-nudge strong { font-size: 0.88rem; }
+.notify-nudge p span { color: var(--color-ink-muted); font-size: 0.76rem; }
+.notify-nudge .button { min-height: 38px; border-radius: 999px; padding: 6px 14px; font-size: 0.82rem; white-space: nowrap; }
+
+/* Settings → This phone */
+.permission-list { display: grid; gap: 4px; }
+.permission-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; border-bottom: 1px solid #eceef2; padding: 14px 0; }
+.permission-row:first-child { padding-top: 0; }
+.permission-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; background: #f1f2f6; color: var(--color-ink); }
+.permission-main { display: grid; gap: 8px; justify-items: start; min-width: 0; font-size: 0.88rem; line-height: 1.5; }
+.permission-main > p { margin: 0; color: var(--color-ink-muted); }
+.permission-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.permission-head h3 { margin: 0; font-size: 0.95rem; font-weight: 700; }
+.permission-status { border-radius: 999px; padding: 3px 9px; background: #eef0f4; color: var(--color-ink-muted); font-size: 0.7rem; font-weight: 700; }
+.permission-status.on { background: var(--color-mint-soft); color: var(--color-success); }
+.permission-status.blocked { background: var(--color-danger-soft); color: var(--color-danger); }
+.permission-main .location-help { width: 100%; }
+.permission-footnote { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; }
+
+/* Home tiles that open the classes behind their number */
+.metric-link { display: block; color: inherit; text-decoration: none; transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease; }
+.metric-link:hover { border-color: rgba(22, 32, 51, 0.2); box-shadow: 0 8px 20px rgba(22, 32, 51, 0.08); transform: translateY(-2px); }
+.metric-link:active { transform: translateY(0); }
+.metric-link:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.metric-link .metric-detail { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.metric-arrow { flex-shrink: 0; color: var(--color-ink); opacity: 0.55; }
+.history-status-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 0 20px 14px; }
+.filter-chip.removable { display: inline-flex; align-items: center; gap: 4px; border-color: var(--color-indigo); color: var(--color-indigo-dark); }
+a.filter-chip { display: inline-flex; align-items: center; text-decoration: none; }
+@media (max-width: 599px) { .history-status-filter { padding: 0 16px 12px; } }

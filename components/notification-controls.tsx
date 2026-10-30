@@ -1,10 +1,11 @@
 "use client";
 
-import { Bell, BellOff, LoaderCircle, Send, Share, SquarePlus } from "lucide-react";
+import { Bell, BellOff, LoaderCircle, Send, Share, SquarePlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { currentDevice, disableNotifications, enableNotifications, type DeviceState } from "@/lib/push/client";
+import { snooze, snoozed } from "@/lib/install/install-state";
 
 type Status = { device: DeviceState; publicKey: string | null; on: boolean };
 const OFFER_DISMISSED = "collegebox-notification-offer-dismissed";
@@ -101,13 +102,33 @@ export function NotificationOffer() {
   return null;
 }
 
+const NUDGE_SNOOZED = "collegebox-notification-nudge-snoozed";
+
+// A one-line version for the student home, shown only when one tap can turn notifications on (permission not asked
+// yet). Blocked phones and iPhones that still need the Home Screen are handled in Settings and the install banner.
+// "Not now" hides it for a week.
+export function NotificationNudge() {
+  const [status, setStatus] = useNotificationStatus();
+  const { busy, turnOn } = useToggle(status, setStatus);
+  const [hidden, setHidden] = useState(false);
+  if (hidden || !status?.publicKey || status.on || status.device.support !== "ready" || status.device.permission !== "default" || snoozed(NUDGE_SNOOZED)) return null;
+  return (
+    <div className="notify-nudge" role="region" aria-label="Notifications">
+      <span className="notify-nudge-icon" aria-hidden><Bell size={18} /></span>
+      <p><strong>Know when class starts</strong><span>Get a notification when attendance opens.</span></p>
+      <Button onClick={() => void turnOn()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : null} Turn on</Button>
+      <button type="button" className="toast-close install-close" aria-label="Not now" onClick={() => { snooze(NUDGE_SNOOZED); setHidden(true); }}><X size={17} /></button>
+    </div>
+  );
+}
+
 // Settings → Notifications: the current state for this phone and exactly what to do next.
-export function NotificationSettings() {
+export function NotificationSettings({ heading }: { heading?: string }) {
   const toast = useToast();
   const [status, setStatus] = useNotificationStatus();
   const { busy, turnOn, turnOff } = useToggle(status, setStatus);
   const [testing, setTesting] = useState(false);
-  if (!status) return <p className="record-note"><LoaderCircle className="spin" size={16} /> Checking this phone…</p>;
+  if (!status) return <div className="notify-settings">{heading ? <div className="permission-head"><h3>{heading}</h3><span className="permission-status off">Checking…</span></div> : null}<p className="record-note"><LoaderCircle className="spin" size={16} /> Checking this phone…</p></div>;
   const { device } = status;
   const phone = device.platform === "ios" ? "iPhone" : device.platform === "android" ? "Android phone" : "device";
 
@@ -128,5 +149,7 @@ export function NotificationSettings() {
   else if (device.support === "unsupported") content = <p>This browser can&apos;t show notifications. {device.platform === "android" ? "Open CollegeBox in Chrome instead." : device.platform === "ios" ? "Add CollegeBox to your Home Screen from Safari." : "Try Chrome, Edge or Firefox."}</p>;
   else if (device.permission === "denied") content = <><p>Notifications are blocked for CollegeBox on this {phone}. To allow them:</p><BlockedSteps device={device} /><Button onClick={() => void turnOn()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Bell size={17} />} Turn on notifications</Button></>;
   else content = <><p>Get a notification on this {phone} when a teacher opens attendance for your class. You can turn it off any time.</p><Button onClick={() => void turnOn()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Bell size={17} />} Turn on notifications</Button></>;
-  return <div className="notify-settings">{content}</div>;
+  // Settings → This phone shows the heading with a one-word state, like its other rows.
+  const [label, tone] = status.on ? ["On", "on"] : !status.publicKey || device.support === "unsupported" || device.support === "update-ios" ? ["Not available", "off"] : device.support === "needs-install" ? ["Needs the app", "off"] : device.permission === "denied" ? ["Blocked", "blocked"] : ["Off", "off"];
+  return <div className="notify-settings">{heading ? <div className="permission-head"><h3>{heading}</h3><span className={`permission-status ${tone}`}>{label}</span></div> : null}{content}</div>;
 }

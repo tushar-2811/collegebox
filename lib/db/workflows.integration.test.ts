@@ -986,6 +986,28 @@ describe("isolated MongoDB workflows", () => {
     expect((await data.attendanceRecords.findOne({ _id: mine._id }))?.status).toBe("PRESENT_MANUAL");
   });
 
+  it("filters History by status and semester to match the home tiles", async () => {
+    const data = collections(state.database!);
+    const [present, review, absent] = [await absentRecord(), await absentRecord(), await absentRecord()];
+    await data.attendanceRecords.updateOne({ _id: present._id }, { $set: { status: "PRESENT_VERIFIED" } });
+    await data.attendanceRecords.updateOne({ _id: review._id }, { $set: { status: "PRESENT_UNVERIFIED" } });
+    // A class still open (not yet held) is listed under All but not counted, like the tiles.
+    await createSession();
+    const student = actor(studentId, "student");
+    const report = (await getStudentSemesterReport(student))!;
+
+    const semester = await getStudentAttendance(student, 1, undefined, null, { termId: termId.toString() });
+    expect(semester.statusCounts).toEqual({ all: report.overall.total, present: report.overall.present, absent: 1, review: report.overall.pendingReview });
+    expect(semester.rowTotal).toBe(report.overall.total);
+    const onlyPresent = await getStudentAttendance(student, 1, undefined, null, { status: "present", termId: termId.toString() });
+    expect(onlyPresent.rows.map((row) => row.id)).toEqual([present._id.toString()]);
+    expect((await getStudentAttendance(student, 1, undefined, null, { status: "review" })).rows.map((row) => row.id)).toEqual([review._id.toString()]);
+    expect((await getStudentAttendance(student, 1, undefined, null, { status: "absent" })).rows.map((row) => row.id)).toEqual([absent._id.toString()]);
+    // Without a semester the open class is listed too; another semester has nothing.
+    expect((await getStudentAttendance(student)).rowTotal).toBe(4);
+    expect((await getStudentAttendance(student, 1, undefined, null, { termId: new ObjectId().toString() })).rowTotal).toBe(0);
+  });
+
   it("refuses mixed-subject requests and is all-or-nothing", async () => {
     const data = collections(state.database!);
     const otherSubject = new ObjectId();
