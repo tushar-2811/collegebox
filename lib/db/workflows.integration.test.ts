@@ -1199,5 +1199,30 @@ describe("isolated MongoDB workflows", () => {
       const summary = await studentPhoneSummary(data, institutionId);
       expect(summary).toMatchObject({ reported: 3, android: 3, iphone: 0, notificationsOn: 2 });
     });
+
+    it("lets the teacher remind students who haven't checked in, at most every two minutes", async () => {
+      const [checkedIn] = await seedStudents(1);
+      await report(actor(studentId, "student"), phone("s"), { push: subscription("student") });
+      await report(actor(checkedIn, "student"), phone("c"), { push: subscription("checked-in") });
+      vi.stubEnv("VAPID_PUBLIC_KEY", "");
+      const session = await (await createSession()).json();
+      vi.stubEnv("VAPID_PUBLIC_KEY", "test-public-key");
+      await requestUsers.run(actor(checkedIn, "student"), () => checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: null })));
+      const remind = (who = actor(teacherId, "teacher")) => requestUsers.run(who, () => updateSession(request(`/api/v1/sessions/${session.id}`, "PATCH", { action: "remind" }), { params: Promise.resolve({ id: session.id }) }));
+
+      expect((await remind(actor(studentId, "student"))).status).toBe(403);
+      const first = await remind();
+      expect(first.status).toBe(200);
+      expect(await first.json()).toMatchObject({ devices: 1, sent: 1, retryAfterSeconds: 120 });
+      expect(pushes.sent.map((push) => push.endpoint)).toEqual([subscription("student").endpoint]);
+      expect(JSON.parse(pushes.sent[0].payload)).toMatchObject({ title: "Operating Systems · Lecture: 5 minutes left", body: "You haven't checked in yet. Tap to check in from the classroom.", tag: `session-${session.id}` });
+      const again = await remind();
+      expect(again.status).toBe(429);
+      expect((await again.json()).retryAfterSeconds).toBeGreaterThan(100);
+      expect(pushes.sent).toHaveLength(1);
+
+      vi.stubEnv("VAPID_PRIVATE_KEY", "");
+      expect((await remind()).status).toBe(503);
+    });
   });
 });

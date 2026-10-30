@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attendanceBuffer, bufferText } from "./attendance-buffer";
+import { attendanceBuffer, bufferText, goalShortText, goalSummary } from "./attendance-buffer";
 
 describe("attendance buffer", () => {
   it("counts how many more classes can be missed", () => {
@@ -26,5 +26,16 @@ describe("attendance buffer", () => {
     expect(bufferText(attendanceBuffer(15, 20, 75), 75)).toBe("At the limit: don't miss the next class");
     expect(bufferText(attendanceBuffer(13, 20, 75), 75)).toBe("Attend the next 8 classes to reach 75%");
     expect(bufferText(attendanceBuffer(9, 10, 100), 100)).toBe("Can't reach 100% this semester");
+  });
+
+  it("gives the goal card a headline, a follow-on line and a colour", () => {
+    expect(goalSummary(attendanceBuffer(18, 20, 75), 75)).toEqual({ headline: "4 classes to spare", sub: "You can miss 4 and stay at 75% or above.", tone: "ok" });
+    expect(goalSummary(attendanceBuffer(16, 20, 75), 75)).toEqual({ headline: "1 class to spare", sub: "You can miss 1 and stay at 75% or above.", tone: "warning" });
+    expect(goalSummary(attendanceBuffer(15, 20, 75), 75)).toEqual({ headline: "No classes to spare", sub: "Don't miss the next one to stay at 75%.", tone: "warning" });
+    expect(goalSummary(attendanceBuffer(13, 20, 75), 75)).toEqual({ headline: "Attend the next 8", sub: "classes in a row to get back to 75%.", tone: "danger" });
+    expect(goalSummary(attendanceBuffer(9, 10, 100), 100)?.tone).toBe("danger");
+    expect(goalSummary(null)).toBeNull();
+    expect(goalShortText({ kind: "below", mustAttend: 2 })).toBe("Attend next 2");
+    expect(goalShortText({ kind: "above", canMiss: 0 })).toBe("At the limit");
   });
 });

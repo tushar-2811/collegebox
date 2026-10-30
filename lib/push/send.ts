@@ -7,10 +7,19 @@ import { pushPublicKey } from "@/lib/push/config";
 
 export type SessionNotice = { title: string; body: string; url: string; tag: string };
 
-// What students see when attendance opens. With the code required it sends them to type it; otherwise the
+// What students see when attendance opens (or, with reminder, when the teacher reminds those who haven't checked in). With the code required it sends them to type it; otherwise the
 // notification opens check-in for that session directly. Either way it asks them to check in from the classroom.
-export function sessionOpenedNotice(session: { id: string; subjectName?: string | null; className: string; sessionType?: "LECTURE" | "LAB" | null; labGroupName?: string | null; requireCode?: boolean; minutes: number }): SessionNotice {
+export function sessionOpenedNotice(session: { id: string; subjectName?: string | null; className: string; sessionType?: "LECTURE" | "LAB" | null; labGroupName?: string | null; requireCode?: boolean; minutes: number }, reminder = false): SessionNotice {
   const type = session.sessionType === "LAB" ? (session.labGroupName ? `Lab · ${session.labGroupName}` : "Lab") : "Lecture";
+  const how = session.requireCode ? "Type the code shown in class." : "Tap to check in from the classroom.";
+  if (reminder) {
+    return {
+      title: `${session.subjectName ?? session.className} · ${type}: ${session.minutes} ${session.minutes === 1 ? "minute" : "minutes"} left`,
+      body: `You haven't checked in yet. ${how}`,
+      url: session.requireCode ? "/student/check-in" : `/student/check-in?session=${session.id}`,
+      tag: `session-${session.id}`,
+    };
+  }
   return {
     title: `${session.subjectName ?? session.className} · ${type}: attendance is open`,
     body: session.requireCode
@@ -24,9 +33,9 @@ export function sessionOpenedNotice(session: { id: string; subjectName?: string 
 const CONCURRENCY = 10;
 
 // Sends the "attendance is open" notification to every student on the session's roster who hasn't checked in and has
-// notifications on. Each one expires when the check-in window closes, so a phone that was offline never shows it
+// notifications on (used again for the teacher's "Remind" button). Each one expires when the check-in window closes, so a phone that was offline never shows it
 // late. Subscriptions the push service says are gone (404/410) are removed. Returns counts for the audit log.
-export async function notifySessionOpened(database: Db, institutionId: ObjectId, sessionId: ObjectId, actorId: ObjectId) {
+export async function notifySessionOpened(database: Db, institutionId: ObjectId, sessionId: ObjectId, actorId: ObjectId, { reminder = false }: { reminder?: boolean } = {}) {
   const publicKey = pushPublicKey();
   if (!publicKey) return { devices: 0, sent: 0, removed: 0 };
   webpush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || process.env.APP_BASE_URL?.trim() || "https://collegebox.vercel.app", publicKey, process.env.VAPID_PRIVATE_KEY!.trim());
@@ -37,7 +46,7 @@ export async function notifySessionOpened(database: Db, institutionId: ObjectId,
   if (secondsLeft < 30) return { devices: 0, sent: 0, removed: 0 };
   const students = await data.attendanceRecords.distinct("studentId", { institutionId, sessionId, status: "NOT_MARKED" });
   const devices = students.length ? await data.userDevices.find({ institutionId, userId: { $in: students }, role: "student", "push.endpoint": { $type: "string" } }, { projection: { push: 1 } }).toArray() : [];
-  const notice = sessionOpenedNotice({ id: sessionId.toString(), subjectName: session.subjectName, className: session.className, sessionType: session.sessionType, labGroupName: session.labGroupName, requireCode: session.requireCode, minutes: Math.max(1, Math.round(secondsLeft / 60)) });
+  const notice = sessionOpenedNotice({ id: sessionId.toString(), subjectName: session.subjectName, className: session.className, sessionType: session.sessionType, labGroupName: session.labGroupName, requireCode: session.requireCode, minutes: Math.max(1, Math.round(secondsLeft / 60)) }, reminder);
   const payload = JSON.stringify(notice);
   let sent = 0;
   const gone: ObjectId[] = [];
@@ -56,7 +65,7 @@ export async function notifySessionOpened(database: Db, institutionId: ObjectId,
   const now = new Date();
   if (gone.length) await data.userDevices.updateMany({ _id: { $in: gone } }, { $set: { push: null, updatedAt: now } });
   const result = { devices: devices.length, sent, removed: gone.length };
-  await data.auditEvents.insertOne({ institutionId, actorId, action: "SESSION_NOTIFICATIONS_SENT", resourceType: "attendanceSession", resourceId: sessionId, after: result, createdAt: now });
+  await data.auditEvents.insertOne({ institutionId, actorId, action: reminder ? "SESSION_REMINDER_SENT" : "SESSION_NOTIFICATIONS_SENT", resourceType: "attendanceSession", resourceId: sessionId, after: result, createdAt: now });
   return result;
 }
 

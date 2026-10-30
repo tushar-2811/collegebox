@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BellRing,
   Check,
   CheckCheck,
   Maximize2,
@@ -10,16 +11,15 @@ import {
   Clock3,
   Copy,
   LoaderCircle,
-  MapPin,
   QrCode,
   StopCircle,
   UserCheck,
-  Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import { QRCodeSVG } from "qrcode.react";
 import { ProductShell } from "@/components/product-shell";
+import { SkeletonContent } from "@/components/page-skeleton";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ExcelDownloadButton } from "@/components/excel-download-button";
 import { KindChip } from "@/components/kind-chip";
@@ -95,6 +95,8 @@ export function SessionClient({
   const [overrides, setOverrides] = useState<Record<string, AttendanceStatus>>({});
   const queued = useRef(new Map<number, { ids: string[]; timer: number }>());
   const queueSeq = useRef(1);
+  const open = useRef(true);
+  const [remindedUntil, setRemindedUntil] = useState(0);
 
   const load = useCallback(async () => {
     const response = await fetch(`/api/v1/sessions/${id}`, {
@@ -111,6 +113,7 @@ export function SessionClient({
       return;
     }
     setSession(body.session);
+    open.current = body.session.state === "OPEN";
     setRoster(body.roster ?? []);
     setCanEdit(Boolean(body.canEdit));
     setError(null);
@@ -122,14 +125,19 @@ export function SessionClient({
       setNow(Date.now());
       void load();
     }, 0);
+    // Every 3 seconds while attendance is open and the page is on screen; a closed session only changes when the
+    // teacher edits it, which reloads anyway.
     const poll = window.setInterval(() => {
-      void load();
-    }, 5000);
+      if (document.visibilityState === "visible" && open.current) void load();
+    }, 3000);
+    const onVisible = () => { if (document.visibilityState === "visible" && open.current) void load(); };
+    document.addEventListener("visibilitychange", onVisible);
     const clock = window.setInterval(() => setNow(Date.now()), 1000);
     return () => {
       window.clearTimeout(initialize);
       window.clearInterval(poll);
       window.clearInterval(clock);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
 
@@ -236,6 +244,25 @@ export function SessionClient({
     await load();
   }
 
+  async function remind() {
+    setRemindedUntil(Date.now() + 120_000);
+    try {
+      const response = await fetch(`/api/v1/sessions/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "remind" }) });
+      const body = (await response.json().catch(() => null)) as { error?: string; sent?: number; retryAfterSeconds?: number } | null;
+      if (body?.retryAfterSeconds) setRemindedUntil(Date.now() + body.retryAfterSeconds * 1000);
+      if (!response.ok) {
+        if (response.status !== 429) setRemindedUntil(0);
+        toast.show(body?.error ?? "The reminder could not be sent.", { tone: "error" });
+        return;
+      }
+      const sent = body?.sent ?? 0;
+      toast.show(sent ? `Reminder sent to ${sent} ${sent === 1 ? "phone" : "phones"}.` : "None of the waiting students have notifications on.", { tone: sent ? "success" : "info" });
+    } catch {
+      setRemindedUntil(0);
+      toast.show("Connection lost. Try the reminder again.", { tone: "error" });
+    }
+  }
+
   async function closeSession() {
     const response = await fetch(`/api/v1/sessions/${id}`, {
       method: "PATCH",
@@ -264,23 +291,14 @@ export function SessionClient({
       }
       user={shellUser}
     >
-      {!session ? (
+      {!session && !error ? <SkeletonContent variant="session" /> : !session ? (
         <section className="surface empty-state">
           <div>
-            {error ? (
-              <>
-                <h3>Session unavailable</h3>
-                <p>{error}</p>
-                <ButtonLink href="/teacher/sessions">
-                  Back to sessions
-                </ButtonLink>
-              </>
-            ) : (
-              <>
-                <LoaderCircle className="spin" size={28} />
-                <h3>Loading session…</h3>
-              </>
-            )}
+            <h3>Session unavailable</h3>
+            <p>{error}</p>
+            <ButtonLink href="/teacher/sessions">
+              Back to sessions
+            </ButtonLink>
           </div>
         </section>
       ) : (
@@ -367,26 +385,7 @@ export function SessionClient({
               </span>
             </div>
           </section>
-          <section className="metric-grid compact-metrics">
-            <div className="metric-card mint">
-              <div className="metric-label">
-                Checked in <UserCheck size={18} />
-              </div>
-              <div className="metric-value">{counts.present}</div>
-            </div>
-            <div className="metric-card sun">
-              <div className="metric-label">
-                Review <MapPin size={18} />
-              </div>
-              <div className="metric-value">{counts.review}</div>
-            </div>
-            <div className="metric-card indigo">
-              <div className="metric-label">
-                Waiting <Users size={18} />
-              </div>
-              <div className="metric-value">{counts.waiting}</div>
-            </div>
-          </section>
+          <LiveCount open={session.state === "OPEN"} present={counts.present} review={counts.review} waiting={session.state === "OPEN" ? counts.waiting : counts.notPresent} total={roster.length} canRemind={canEdit && session.state === "OPEN" && counts.waiting > 0} reminding={remindedUntil > now} onRemind={() => void remind()} />
           <section className="surface">
             <div className="surface-header">
               <h2>Class roster · {roster.length} students</h2>
@@ -448,10 +447,10 @@ export function SessionClient({
             )}
           </section>
           {session.state === "OPEN" ? (
-            <div className="session-action-bar" role="region" aria-label="Session actions">
-              <span className="session-action-clock"><Clock3 size={18} aria-hidden /> <strong>{timeLeft}</strong></span>
-              <Button variant="secondary" onClick={() => setProjecting(true)}><Maximize2 size={17} /> Project</Button>
-              <Button variant="danger" onClick={closeSession}><StopCircle size={17} /> Close</Button>
+            <div className="action-dock session-dock" role="region" aria-label="Session actions">
+              <span className="action-dock-info"><strong><span className="live-dot" aria-hidden /> {counts.present + counts.review} / {roster.length} in</strong><span>{timeLeft} left</span></span>
+              <Button variant="secondary" onClick={() => setProjecting(true)}><Maximize2 size={16} /> Project</Button>
+              <Button variant="danger" onClick={closeSession}><StopCircle size={16} /> Close</Button>
             </div>
           ) : null}
           {lookingAt ? <StudentQuickLook sessionId={id} student={lookingAt} onClose={() => setLookingAt(null)} /> : null}
@@ -460,6 +459,29 @@ export function SessionClient({
         </>
       )}
     </ProductShell>
+  );
+}
+
+// The live check-in count: a big "28 / 60" with a bar split into verified and to-review, updated every few seconds,
+// and a button that reminds students who haven't checked in (by notification, for those who turned it on).
+function LiveCount({ open, present, review, waiting, total, canRemind, reminding, onRemind }: { open: boolean; present: number; review: number; waiting: number; total: number; canRemind: boolean; reminding: boolean; onRemind: () => void }) {
+  const share = (count: number) => (total ? `${(count / total) * 100}%` : "0%");
+  return (
+    <section className="live-count" aria-label="Check-in count">
+      <div className="live-count-top">
+        <div>
+          <span className="live-count-label">{open ? <><span className="live-dot" aria-hidden /> Checked in</> : "Final count"}</span>
+          <p className="live-count-number" aria-live="polite"><strong>{present + review}</strong><span> / {total}</span></p>
+        </div>
+        {canRemind ? <Button variant="secondary" onClick={onRemind} disabled={reminding}><BellRing size={17} /> {reminding ? "Reminder sent" : `Remind ${waiting}`}</Button> : null}
+      </div>
+      <div className="live-count-bar" aria-hidden><span className="verified" style={{ width: share(present) }} /><span className="review" style={{ width: share(review) }} /></div>
+      <ul className="live-count-legend">
+        <li><span className="swatch verified" aria-hidden />{present} present</li>
+        <li><span className="swatch review" aria-hidden />{review} to review</li>
+        <li><span className="swatch" aria-hidden />{waiting} {open ? "waiting" : "absent"}</li>
+      </ul>
+    </section>
   );
 }
 
@@ -520,7 +542,7 @@ function StudentQuickLook({ sessionId, student, onClose }: { sessionId: string; 
           <h2 id="quick-look-title">{student.name}<span className="record-subtitle">{student.rollNumber}</span></h2>
           <Button type="button" size="icon" variant="ghost" aria-label="Close" title="Close" onClick={onClose}><X size={18} /></Button>
         </div>
-        {error ? <p className="form-error" role="alert">{error}</p> : !data ? <p className="record-note"><LoaderCircle className="spin" size={16} /> Loading…</p> : (
+        {error ? <p className="form-error" role="alert">{error}</p> : !data ? <div className="quick-look-skeleton" role="status" aria-label="Loading"><span className="skeleton skeleton-line" style={{ width: "60%" }} /><span className="skeleton skeleton-heading" style={{ width: "40%" }} /><span className="skeleton skeleton-line" style={{ width: "75%" }} />{[0, 1, 2].map((row) => <span key={row} className="skeleton skeleton-line" style={{ width: "100%" }} />)}</div> : (
           <>
             <div className="quick-look-summary">
               <span>{data.subject} · {data.sessionType === "LAB" ? "Lab" : "Lecture"} this semester</span>

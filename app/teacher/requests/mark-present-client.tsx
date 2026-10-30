@@ -73,7 +73,7 @@ export function MarkPresentForm({ students }: { students: RegularizableStudent[]
         <input className="input" id="markReason" value={reason} maxLength={160} onChange={(event) => setReason(event.target.value)} placeholder="For example: present in class, check-in failed on their phone" />
       </div>
       {message ? <p className={message.tone === "error" ? "form-error" : "record-note"} role={message.tone === "error" ? "alert" : "status"}>{message.text}</p> : null}
-      <Button onClick={() => void submit()} disabled={saving || !selected.size || reason.trim().length < 2}>{saving ? <LoaderCircle className="spin" size={17} /> : <CheckCheck size={17} />} Mark {selected.size || ""} present</Button>
+      <div className="action-dock-phone"><span className="action-dock-info"><strong>{selected.size} selected</strong><span>{reason.trim().length < 2 ? "Add a reason first" : "Ready to save"}</span></span><Button onClick={() => void submit()} disabled={saving || !selected.size || reason.trim().length < 2}>{saving ? <LoaderCircle className="spin" size={17} /> : <CheckCheck size={17} />} Mark {selected.size || ""} present</Button></div>
     </div>
   );
 }
