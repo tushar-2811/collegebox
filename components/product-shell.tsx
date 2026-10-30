@@ -28,6 +28,7 @@ import { Wordmark } from "@/components/wordmark";
 import { useSignOut } from "@/lib/auth/use-sign-out";
 import { InstallPrompt } from "@/components/install-prompt";
 import { DeviceReporter } from "@/components/device-reporter";
+import { OngoingSessionBar } from "@/components/ongoing-session-bar";
 
 type NavItem = {
   label: string;
@@ -182,7 +183,7 @@ export function ProductShell({
           </div>
         </header>
 
-        <div className="product-content">{children}</div>
+        <div className="product-content">{role === "teacher" && user ? <OngoingSessionBar /> : null}{children}</div>
         <InstallPrompt />
         {user ? <DeviceReporter /> : null}
       </main>
