@@ -186,7 +186,7 @@ export function ProductShell({
 
         <div className="product-content">{role === "teacher" && user ? <OngoingSessionBar /> : null}{children}</div>
         <InstallPrompt />
-        {user ? <><DeviceReporter /><RefreshOnReturn /></> : null}
+        {user ? <><DeviceReporter role={role} /><RefreshOnReturn /></> : null}
       </main>
 
       <nav className="mobile-bottom-nav" aria-label={`${role} mobile navigation`}>
