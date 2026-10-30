@@ -16,10 +16,14 @@ function groupRequests(requests: TeacherRegularizationRow[]): RequestGroup[] {
   return [...groups.entries()].map(([id, items]) => ({ id, items }));
 }
 
+// Word joiners stop "2023–27" breaking after the dash on narrow screens.
+const keepTogether = (label: string) => label.replace(/[–-]/g, "\u2060$&\u2060");
+
 // One card per student request (one subject, possibly several sessions); the teacher decides each session.
 export function PendingRequests({ requests }: { requests: TeacherRegularizationRow[] }) {
   return (
     <div className="request-list">
+      <p className="record-note">Approving a class marks the student present and tags it as regularized.</p>
       {groupRequests(requests).map((group) => <RequestCard key={group.id} group={group} />)}
     </div>
   );
@@ -59,7 +63,7 @@ function RequestCard({ group }: { group: RequestGroup }) {
       if (!response.ok) throw new Error(body?.error ?? "The decision could not be saved.");
       setRejecting(false);
       setNote("");
-      toast.show(`${ids.length} ${ids.length === 1 ? "class" : "classes"} ${action === "approve" ? "approved" : "declined"}.`);
+      toast.show(`${ids.length} ${ids.length === 1 ? "class" : "classes"} ${action === "approve" ? "approved and marked present" : "declined"}.`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The decision could not be saved.");
@@ -69,12 +73,13 @@ function RequestCard({ group }: { group: RequestGroup }) {
   }
 
   const count = selected.size;
+  const countLabel = count === group.items.length && count > 1 ? "all" : count;
   return (
     <article className="request-card">
       <header>
         <div>
           <div className="record-title">{first.studentName}{first.rollNumber ? ` · ${first.rollNumber}` : ""}</div>
-          <div className="record-subtitle">{[first.subjectName, first.className, first.programName, first.batchLabel].filter(Boolean).join(" · ")} <KindChip sessionType={first.sessionType} labGroupName={first.labGroupName} /></div>
+          <div className="record-subtitle">{[first.subjectName, first.className, first.programName, keepTogether(first.batchLabel)].filter(Boolean).join(" · ")} <KindChip sessionType={first.sessionType} labGroupName={first.labGroupName} /></div>
         </div>
         <div className="record-subtitle">Requested {first.requestedAt}</div>
       </header>
@@ -89,8 +94,8 @@ function RequestCard({ group }: { group: RequestGroup }) {
       </fieldset>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="request-actions">
-        <Button onClick={() => void decide("approve")} disabled={saving !== null || !count}>{saving === "approve" ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />} Approve {count === group.items.length && count > 1 ? "all" : count} and mark present</Button>
-        <Button variant="secondary" onClick={() => setRejecting(true)} disabled={saving !== null || !count}><X size={17} /> Reject {count === group.items.length && count > 1 ? "all" : count}</Button>
+        <Button onClick={() => void decide("approve")} disabled={saving !== null || !count}>{saving === "approve" ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />} Approve {countLabel}</Button>
+        <Button variant="secondary" onClick={() => setRejecting(true)} disabled={saving !== null || !count}><X size={17} /> Reject {countLabel}</Button>
       </div>
       {rejecting ? (
         <dialog ref={dialog} className="review-dialog" aria-labelledby={`reject-${group.id}`} onCancel={(event) => { event.preventDefault(); if (!saving) setRejecting(false); }}>
