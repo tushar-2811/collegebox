@@ -68,6 +68,7 @@ import { PATCH as updateCollegeSettings } from "@/app/api/v1/institution-setting
 import { getStudentMonth } from "@/lib/data/student-calendar";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
 import { getStudentSemesterReport } from "@/lib/data/student-report";
+import { getTeacherOpenSession } from "@/lib/data/teacher-open-session";
 import { getStudentSemesterClasses } from "@/lib/data/student-classes";
 import { getStudentAttendance, getTeacherRecentClasses, getTeacherSessionList, getTeacherToday } from "@/lib/data/live";
 import { encodeKey, getTeacherRegister } from "@/lib/data/teacher-register";
@@ -1006,6 +1007,18 @@ describe("isolated MongoDB workflows", () => {
     // Without a semester the open class is listed too; another semester has nothing.
     expect((await getStudentAttendance(student)).rowTotal).toBe(4);
     expect((await getStudentAttendance(student, 1, undefined, null, { termId: new ObjectId().toString() })).rowTotal).toBe(0);
+  });
+
+  it("finds the teacher's running session so they can get back to it", async () => {
+    const teacher = actor(teacherId, "teacher");
+    expect(await requestUsers.run(teacher, () => getTeacherOpenSession(teacher))).toBeNull();
+    const session = await (await createSession(crypto.randomUUID(), { manual: true })).json();
+    expect(await getTeacherOpenSession(teacher)).toMatchObject({ id: session.id, subject: "Operating Systems", sessionType: "LECTURE", manual: true });
+    // Students and other teachers don't see it; once closed or past its time it's gone.
+    expect(await getTeacherOpenSession(actor(studentId, "student"))).toBeNull();
+    expect(await getTeacherOpenSession(actor(new ObjectId(), "teacher"))).toBeNull();
+    await collections(state.database!).attendanceSessions.updateOne({ _id: new ObjectId(session.id) }, { $set: { closesAt: new Date(Date.now() - 1000) } });
+    expect(await getTeacherOpenSession(teacher)).toBeNull();
   });
 
   it("refuses mixed-subject requests and is all-or-nothing", async () => {
