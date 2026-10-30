@@ -7,6 +7,8 @@ import { collections } from "@/lib/db/models";
 import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { currentTermId } from "@/lib/data/current-term";
 import { withApiGuard } from "@/lib/security/api-guard";
+import { afterResponse } from "@/lib/server/after-response";
+import { notifyAttendanceReviews } from "@/lib/push/decision-notices";
 
 const updateSchema = z.object({ status: z.enum(["PRESENT_MANUAL", "ABSENT"]), reason: z.string().trim().min(2).max(200) });
 
@@ -50,7 +52,12 @@ async function reviewRecord(request: Request, { params }: { params: Promise<{ id
     );
     return true;
   });
-  return changed ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "This record changed. Refresh before reviewing it again." }, { status: 409 });
+  if (!changed) return NextResponse.json({ error: "This record changed. Refresh before reviewing it again." }, { status: 409 });
+  // Tell the student when a teacher decides a check-in that was waiting for review, or changes attendance after class.
+  if (record.status !== parsed.data.status && (record.status === "PRESENT_UNVERIFIED" || session.state === "CLOSED")) {
+    afterResponse(async () => notifyAttendanceReviews(await getDatabase(), institutionId, new ObjectId(user.id), [recordId]), "Review notifications failed");
+  }
+  return NextResponse.json({ ok: true });
 }
 
 export const PATCH = withApiGuard(reviewRecord, { limit: 120, recentAdmin: true });

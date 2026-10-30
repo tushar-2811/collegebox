@@ -7,6 +7,8 @@ import { collections } from "@/lib/db/models";
 import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { currentTermId } from "@/lib/data/current-term";
 import { withApiGuard } from "@/lib/security/api-guard";
+import { afterResponse } from "@/lib/server/after-response";
+import { notifyAttendanceReviews } from "@/lib/push/decision-notices";
 
 const inputSchema = z.object({
   recordIds: z.array(z.string().refine(ObjectId.isValid)).min(1).max(500),
@@ -45,15 +47,19 @@ async function markPresent(request: Request, { params }: { params: Promise<{ id:
     const now = new Date();
     // Already-present records are left alone, so a repeated request changes nothing.
     const records = await transactionData.attendanceRecords.find({ _id: { $in: recordIds }, institutionId, sessionId, status: { $in: absent ? ["NOT_MARKED", "PRESENT_UNVERIFIED", "PRESENT_MANUAL"] : ["NOT_MARKED", "ABSENT", "PRESENT_UNVERIFIED"] } }, { session: transaction }).toArray();
-    if (!records.length) return 0;
+    if (!records.length) return [];
     const ids = records.map((record) => record._id);
     const regularized = session.state === "CLOSED" && !absent ? { regularizedAt: now, regularizedBy: "TEACHER" as const } : {};
     await transactionData.attendanceRecords.updateMany({ _id: { $in: ids }, institutionId }, { $set: { status, reason, reviewedBy: actorId, reviewedAt: now, updatedAt: now, ...regularized } }, { session: transaction });
     await transactionData.regularizationRequests.updateMany({ institutionId, recordId: { $in: ids }, status: "PENDING" }, { $set: { status: "CLOSED", decidedBy: actorId, decidedAt: now, decisionNote: "Closed by a direct attendance review.", updatedAt: now } }, { session: transaction });
     await transactionData.auditEvents.insertMany(records.map((record) => ({ institutionId, actorId, action: "ATTENDANCE_RECORD_UPDATED", resourceType: "attendanceRecord", resourceId: record._id, before: { status: record.status, reason: record.reason ?? null }, after: { status, reason }, createdAt: now })), { session: transaction });
-    return records.length;
+    return records;
   });
-  return NextResponse.json({ marked });
+  // Tell students whose check-in was waiting for review, or whose attendance changed after class; not the live
+  // marks of a manual session.
+  const decided = marked.filter((record) => record.status === "PRESENT_UNVERIFIED" || session.state === "CLOSED").map((record) => record._id);
+  if (decided.length) afterResponse(async () => notifyAttendanceReviews(await getDatabase(), institutionId, actorId, decided), "Review notifications failed");
+  return NextResponse.json({ marked: marked.length });
 }
 
 export const POST = withApiGuard(markPresent, { limit: 60, recentAdmin: true });

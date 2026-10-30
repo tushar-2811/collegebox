@@ -6,6 +6,8 @@ import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { applyRegularizationDecision, DecisionConflict, requireActiveTeacher } from "@/lib/data/regularization-decisions";
 import { withApiGuard } from "@/lib/security/api-guard";
+import { afterResponse } from "@/lib/server/after-response";
+import { notifyRegularizationDecisions } from "@/lib/push/decision-notices";
 
 const decisionSchema = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("approve"), note: z.string().trim().max(200).optional() }),
@@ -44,6 +46,7 @@ async function decideRegularization(request: Request, { params }: { params: Prom
     if (error instanceof DecisionConflict) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;
   }
+  afterResponse(async () => notifyRegularizationDecisions(await getDatabase(), institutionId, teacherId, [requestId]), "Decision notifications failed");
   return NextResponse.json({ ok: true, status: approve ? "APPROVED" : "REJECTED" });
 }
 

@@ -1294,6 +1294,7 @@ textarea {
 .history-record-action { justify-self: end; }
 .history-record-note { grid-column: 1 / -1; order: 1; margin: 0; border-radius: 10px; padding: 8px 12px; background: var(--color-danger-soft); color: var(--color-ink); font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
 .history-record-note strong { color: var(--color-danger); }
+.history-record-why { grid-column: 1 / -1; order: 1; margin: 0; color: var(--color-ink-muted); font-size: 0.8rem; line-height: 1.45; overflow-wrap: anywhere; }
 
 @media (max-width: 1099px) {
   .history-list { grid-template-columns: minmax(0, 1fr); }
@@ -1304,7 +1305,7 @@ textarea {
   }
   .history-record-heading .record-title { font-size: 1rem; }
   .history-record-status { justify-content: flex-start; }
-  .history-record-note { order: 0; }
+  .history-record-note, .history-record-why { order: 0; }
   .history-record-time { display: block; }
   .history-record-time::before { content: none; }
   .history-record-action { justify-self: stretch; }

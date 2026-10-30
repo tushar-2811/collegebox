@@ -24,6 +24,7 @@ export function HistoryRecord({ record }: { record: LiveAttendanceRow }) {
         {record.regularized ? <StatusChip status="REGULARIZED" /> : null}
         {record.regularization?.status === "PENDING" ? <StatusChip status="REGULARIZATION_PENDING" /> : null}
       </div>
+      {record.explanation ? <p className="history-record-why">{record.explanation}</p> : null}
       {declined ? (
         <p className="history-record-note"><strong>Teacher declined:</strong> {record.regularization?.decisionNote}</p>
       ) : null}

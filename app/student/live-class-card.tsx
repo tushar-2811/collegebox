@@ -3,6 +3,7 @@
 import { KeyRound, Radio, ScanLine, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ButtonLink } from "@/components/ui/button";
+import { warmUpLocation } from "@/lib/location/warm-up";
 
 type LiveClass = { id: string; subject: string; className: string; sessionType: "LECTURE" | "LAB"; labGroupName: string | null; teacher: string; closesAt: string; requireCode: boolean; manual?: boolean };
 
@@ -28,6 +29,17 @@ export function LiveClassCard() {
     document.addEventListener("visibilitychange", load);
     return () => { active = false; window.clearInterval(poll); window.clearInterval(clock); document.removeEventListener("visibilitychange", load); };
   }, []);
+
+  // While a class the student can check in to is live, keep a fresh location reading ready for the tap.
+  const checkable = classes.some((item) => !item.manual && new Date(item.closesAt).getTime() > now);
+  useEffect(() => {
+    if (!checkable) return;
+    const warm = () => { if (document.visibilityState === "visible") void warmUpLocation(); };
+    warm();
+    const timer = window.setInterval(warm, 45_000);
+    document.addEventListener("visibilitychange", warm);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", warm); };
+  }, [checkable]);
 
   const open = classes.filter((item) => new Date(item.closesAt).getTime() > now);
   if (!open.length) return null;

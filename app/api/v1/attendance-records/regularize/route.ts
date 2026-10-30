@@ -6,6 +6,8 @@ import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { withApiGuard } from "@/lib/security/api-guard";
+import { afterResponse } from "@/lib/server/after-response";
+import { notifyAttendanceReviews } from "@/lib/push/decision-notices";
 
 const inputSchema = z.object({
   recordIds: z.array(z.string().refine(ObjectId.isValid)).min(1).max(200),
@@ -65,6 +67,7 @@ async function regularize(request: Request) {
     if (error instanceof RegularizeConflict) return NextResponse.json({ error: "Some records changed while you were working. Refresh and try again." }, { status: 409 });
     throw error;
   }
+  afterResponse(async () => notifyAttendanceReviews(await getDatabase(), institutionId, actorId, recordIds), "Review notifications failed");
   return NextResponse.json({ ok: true, regularized: recordIds.length });
 }
 
