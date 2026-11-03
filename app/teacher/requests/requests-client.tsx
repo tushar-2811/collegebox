@@ -158,7 +158,7 @@ function RequestCard({ group, onApprove }: { group: RequestGroup; onApprove: (id
       <header>
         <div>
           <div className="record-title">{first.studentName}{first.rollNumber ? ` · ${first.rollNumber}` : ""}</div>
-          <div className="record-subtitle">{[first.subjectName, first.className, first.programName, keepTogether(first.batchLabel)].filter(Boolean).join(" · ")} <KindChip sessionType={first.sessionType} labGroupName={first.labGroupName} /></div>
+          <div className="record-subtitle">{[first.subjectName, first.className, keepTogether(first.batchLabel)].filter(Boolean).join(" · ")} <KindChip sessionType={first.sessionType} labGroupName={first.labGroupName} /></div>
         </div>
         <div className="record-subtitle">Requested {first.requestedAt}</div>
       </header>

@@ -157,7 +157,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
               <div className="record-row" key={record.id}>
                 <div>
                   <div className="record-title">{record.subjectName ?? record.className}</div>
-                  <div className="record-subtitle">{[record.subjectName ? record.className : null, record.termName, record.date].filter(Boolean).join(" · ")}</div>
+                  <div className="record-subtitle">{[record.subjectName ? record.className : null, record.date].filter(Boolean).join(" · ")}</div>
                 </div>
                 <span />
                 <StatusChip compact status={record.status} />

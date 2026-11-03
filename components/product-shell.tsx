@@ -43,7 +43,7 @@ type NavItem = {
 const navigation: Record<UserRole, NavItem[]> = {
   student: [
     { label: "Home", href: "/student", icon: Home },
-    { label: "Mark attendance", href: "/student/check-in", icon: ScanLine, mobilePrimary: true },
+    { label: "Mark attendance", mobileLabel: "Check in", href: "/student/check-in", icon: ScanLine, mobilePrimary: true },
     { label: "History", href: "/student/history", icon: History },
     { label: "Regularize", href: "/student/regularize", icon: CalendarCheck2 },
     { label: "Profile", href: "/student/profile", icon: UserRound },

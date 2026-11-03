@@ -5,7 +5,8 @@ import { RequestRegularization } from "./request-regularization";
 
 export function HistoryRecord({ record }: { record: LiveAttendanceRow }) {
   // The class code often repeats the class name (for example "CSE-1"), so show it only when it adds information.
-  const details = [record.subjectName ? record.className : null, record.classCode !== record.className ? record.classCode : null, record.programName, record.termName].filter(Boolean).join(" · ");
+  // The program is the same on every row, so only the class and semester are shown.
+  const details = [record.subjectName ? record.className : null, record.classCode !== record.className ? record.classCode : null, record.termName].filter(Boolean).join(" · ");
   const declined = record.regularization?.status === "REJECTED";
   return (
     <article className="history-record">

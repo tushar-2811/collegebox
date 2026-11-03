@@ -1767,3 +1767,43 @@ a.filter-chip { display: inline-flex; align-items: center; text-decoration: none
 .ongoing-session-open { display: inline-flex; align-items: center; gap: 2px; border-radius: 999px; padding: 6px 10px 6px 12px; background: var(--color-ink); color: #fff; font-size: 0.8rem; font-weight: 700; }
 @media (max-width: 1023px) { .ongoing-session-bar { top: 70px; } }
 @media (max-width: 599px) { .ongoing-session-bar { gap: 10px; padding: 10px 12px; } }
+
+/* Phone type scale. Phones get calmer headings and numbers, so content starts higher on the screen, and nothing
+   smaller than about 12px. Body text stays 14–16px and form fields 16px (smaller makes iPhones zoom in). Overrides
+   the per-component sizes above for screens under 768px. */
+@media (max-width: 767px) {
+  .product-content .page-heading { margin-bottom: 4px; }
+  .product-content .page-heading h1 { font-size: 2rem; line-height: 1.05; letter-spacing: -0.015em; }
+  .product-content .page-heading p { margin-top: 8px; font-size: 0.9rem; line-height: 1.5; }
+  .product-content .eyebrow { font-size: 0.72rem; }
+  .surface-header h2 { font-size: 1.05rem; line-height: 1.3; }
+  .metric-card { min-height: 112px; padding: 14px; }
+  .metric-label { font-size: 0.75rem; }
+  .metric-value { margin-top: 14px; font-size: 1.9rem; }
+  .metric-detail { font-size: 0.75rem; line-height: 1.35; }
+  .compact-metrics .metric-card { min-height: 88px; }
+  .compact-metrics .metric-label { font-size: 0.72rem; }
+  .compact-metrics .metric-value { font-size: 1.8rem; }
+  .record-title { font-size: 0.9rem; }
+  .record-subtitle { font-size: 0.78rem; }
+  .flow-card h2 { font-size: 1.8rem; line-height: 1.1; }
+  .session-code { font-size: 2rem; }
+  .live-count-number strong { font-size: 2.4rem; }
+  .manual-banner h2 { font-size: 1.05rem; }
+  .status-chip, .kind-chip, .today-live, .tab-count { font-size: 0.75rem; }
+  .profile-copy > span, .announcement { font-size: 0.75rem; }
+  .mobile-nav-item { font-size: 0.72rem; }
+  .mobile-nav-item.primary-mobile-action span { white-space: nowrap; }
+  .data-table th { font-size: 0.72rem; }
+  .export-grid small, .month-calendar-more { font-size: 0.72rem; }
+
+  /* One main action per screen: the first button is full width, any others share one smaller row beneath it. */
+  .product-content .page-heading .page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .product-content .page-heading .page-actions > * { flex: 1 1 0; min-width: 0; }
+  .product-content .page-heading .page-actions > :first-child { flex-basis: 100%; }
+  .product-content .page-heading .page-actions > .button:not(:first-child), .product-content .page-heading .page-actions > :not(:first-child) .button { min-height: 44px; padding: 8px 10px; font-size: 0.85rem; }
+  .product-content .page-heading .page-actions .button { width: 100%; }
+  .product-content .page-heading .page-actions .button-large:first-child { min-height: 52px; }
+}
+/* Session page: on phones, Project and Close live in the bottom bar, so the heading doesn't repeat them. */
+@media (max-width: 899px) { .page-actions .dock-duplicate { display: none; } }
