@@ -61,4 +61,5 @@ export function snoozed(key: string) {
 }
 export function snooze(key: string) {
   try { window.localStorage.setItem(key, String(Date.now())); } catch { /* private mode: hidden for this visit only */ }
+  notify();
 }
