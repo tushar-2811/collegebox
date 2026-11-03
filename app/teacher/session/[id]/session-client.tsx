@@ -334,12 +334,11 @@ export function SessionClient({
               <h1>{session.className}</h1>
               <p className="session-subject">{session.subject ? `${session.subject} ` : ""}<KindChip sessionType={session.sessionType} labGroupName={session.labGroupName} /></p>
               <p>
+                {/* The class name is the heading; the program and department are the same for all of a teacher's classes. */}
                 {[
-                  session.classCode,
-                  session.program,
+                  session.classCode !== session.className ? session.classCode : null,
                   session.batch,
                   session.term,
-                  session.domain,
                   new Date(session.openedAt).toLocaleString("en-IN", {
                     dateStyle: "medium",
                     timeStyle: "short",
@@ -352,12 +351,12 @@ export function SessionClient({
             </div>
             <div className="page-actions">
               {session.state === "OPEN" && !session.manual ? (
-                <Button variant="secondary" onClick={() => setProjecting(true)}>
+                <Button variant="secondary" className="dock-duplicate" onClick={() => setProjecting(true)}>
                   <Maximize2 size={18} /> Project code
                 </Button>
               ) : null}
               {session.state === "OPEN" ? (
-                <Button variant="danger" onClick={closeSession}>
+                <Button variant="danger" className="dock-duplicate" onClick={closeSession}>
                   <StopCircle size={18} /> Close attendance
                 </Button>
               ) : (
