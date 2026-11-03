@@ -20,8 +20,11 @@ async function studentQuickLook(_request: Request, { params }: { params: Promise
   const session = await data.attendanceSessions.findOne({ _id: new ObjectId(id), institutionId });
   if (!session) return NextResponse.json({ error: "Session not found" }, { status: 404 });
   if (!(user.role === "admin" || (user.role === "teacher" && session.teacherId.toString() === user.id))) return NextResponse.json({ error: "Not authorized" }, { status: 403 });
-  const student = new ObjectId(studentId);
-  if (!await data.attendanceRecords.findOne({ institutionId, sessionId: session._id, studentId: student }, { projection: { _id: 1 } })) return NextResponse.json({ error: "This student is not on the roster." }, { status: 404 });
+  // The roster identifies students by their attendance record in this session; a student id works too.
+  const asked = new ObjectId(studentId);
+  const rosterRecord = await data.attendanceRecords.findOne({ institutionId, sessionId: session._id, $or: [{ _id: asked }, { studentId: asked }] }, { projection: { studentId: 1 } });
+  if (!rosterRecord) return NextResponse.json({ error: "This student is not on the roster." }, { status: 404 });
+  const student = rosterRecord.studentId;
 
   const sessionType = session.sessionType ?? "LECTURE";
   const sameClasses = await data.attendanceSessions.find({ institutionId, termId: session.termId, classId: session.classId, batchId: session.batchId, ...(session.subjectId ? { subjectId: session.subjectId } : {}), sessionType: sessionType === "LECTURE" ? { $ne: "LAB" as const } : "LAB", state: "CLOSED" }, { projection: { openedAt: 1 } }).sort({ openedAt: -1 }).limit(500).toArray();

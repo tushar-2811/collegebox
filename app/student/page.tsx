@@ -27,7 +27,6 @@ import { attendanceBuffer, bufferText, type AttendanceBuffer } from "@/lib/domai
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
 import { LiveClassCard } from "./live-class-card";
-import { NotificationNudge } from "@/components/notification-controls";
 import { DateFilter } from "@/components/date-filter";
 import { SubjectFilter } from "@/components/subject-filter";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
@@ -91,7 +90,6 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
         </div>
       </div>
       <LiveClassCard />
-      <NotificationNudge />
       {shortages.length ? (
         <div className="info-panel danger shortage-banner" role="status">
           <AlertTriangle size={20} aria-hidden />

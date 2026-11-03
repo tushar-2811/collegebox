@@ -56,7 +56,9 @@ import { GET as exportAttendance } from "@/app/api/v1/exports/attendance/route";
 import { POST as manageLabGroups } from "@/app/api/v1/lab-groups/route";
 import { POST as teacherRegularize } from "@/app/api/v1/attendance-records/regularize/route";
 import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/route";
-import { GET as readSession, PATCH as updateSession } from "@/app/api/v1/sessions/[id]/route";
+import { DELETE as deleteSession, GET as readSession, PATCH as updateSession } from "@/app/api/v1/sessions/[id]/route";
+import { collegePilotDetail, pilotHealth, pilotOverview } from "@/lib/data/pilot-metrics";
+import { recordError } from "@/lib/monitoring/errors";
 import { GET as liveClasses } from "@/app/api/v1/check-ins/live/route";
 import { GET as studentQuickLook } from "@/app/api/v1/sessions/[id]/students/[studentId]/route";
 import { GET as lowAttendanceDownload } from "@/app/api/v1/reports/low-attendance/route";
@@ -981,9 +983,9 @@ describe("isolated MongoDB workflows", () => {
     expect(await data.attendanceRecords.findOne({ _id: theirs._id })).toMatchObject({ status: "ABSENT", reason: "Marked absent by teacher in class." });
     expect(await data.auditEvents.findOne({ resourceId: theirs._id, "after.status": "ABSENT" })).toBeTruthy();
 
-    // Once closed, absences can't be added (a later present is a regularization, as before).
+    // Once closed, absent only decides a check-in still waiting for review: a marked-present student stays present.
     await finalizeSession({ institutionId, sessionId, actorId: teacherId });
-    expect((await mark([mine._id.toString()], "ABSENT")).status).toBe(409);
+    expect(await (await mark([mine._id.toString()], "ABSENT")).json()).toEqual({ marked: 0 });
     expect((await data.attendanceRecords.findOne({ _id: mine._id }))?.status).toBe("PRESENT_MANUAL");
   });
 
@@ -1188,6 +1190,74 @@ describe("isolated MongoDB workflows", () => {
     expect((await download(actor(studentId, "student"))).status).toBe(403);
   });
 
+  it("lets the teacher delete a session started by mistake, with everything in it, within a day", async () => {
+    const data = collections(state.database!);
+    const session = await (await createSession()).json();
+    const sessionId = new ObjectId(session.id);
+    const remove = (user: AppUser, id = session.id) => requestUsers.run(user, () => deleteSession(request(`/api/v1/sessions/${id}`, "DELETE", {}), { params: Promise.resolve({ id }) }));
+    const read = await requestUsers.run(actor(teacherId, "teacher"), () => readSession(get(`/api/v1/sessions/${session.id}`), { params: Promise.resolve({ id: session.id }) }));
+    expect((await read.json()).canDelete).toBe(true);
+    await data.attendanceRecords.updateOne({ sessionId, studentId }, { $set: { status: "PRESENT_UNVERIFIED", reason: "OUTSIDE_THRESHOLD", checkedInAt: new Date() } });
+
+    expect((await remove(actor(new ObjectId(), "teacher"))).status).toBe(403);
+    expect(await (await remove(actor(teacherId, "teacher"))).json()).toEqual({ ok: true, students: 1 });
+    expect(await data.attendanceSessions.findOne({ _id: sessionId })).toBeNull();
+    expect(await data.attendanceRecords.countDocuments({ sessionId })).toBe(0);
+    expect(await data.auditEvents.findOne({ resourceId: sessionId, action: "ATTENDANCE_SESSION_DELETED" })).toMatchObject({ before: { students: 1, present: 1, className: "CS-1" } });
+    expect((await remove(actor(teacherId, "teacher"))).status).toBe(404);
+
+    // A day later it is part of the record.
+    const old = await (await createSession()).json();
+    await finalizeSession({ institutionId, sessionId: new ObjectId(old.id), actorId: teacherId });
+    await data.attendanceSessions.updateOne({ _id: new ObjectId(old.id) }, { $set: { openedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) } });
+    expect((await remove(actor(teacherId, "teacher"), old.id)).status).toBe(409);
+    expect(await data.attendanceSessions.countDocuments({ _id: new ObjectId(old.id) })).toBe(1);
+  });
+
+  it("lets the teacher mark a doubtful check-in absent after closing, without touching anyone else", async () => {
+    const data = collections(state.database!);
+    const session = await (await createSession()).json();
+    const sessionId = new ObjectId(session.id);
+    await data.attendanceRecords.updateOne({ sessionId, studentId }, { $set: { status: "PRESENT_UNVERIFIED", reason: "STUDENT_ACCURACY_LOW", checkedInAt: new Date() } });
+    await finalizeSession({ institutionId, sessionId, actorId: teacherId });
+    const record = (await data.attendanceRecords.findOne({ sessionId, studentId }))!;
+    const absent = await requestUsers.run(actor(teacherId, "teacher"), () => markPresentInSession(request(`/api/v1/sessions/${session.id}/mark-present`, "POST", { recordIds: [record._id.toString()], status: "ABSENT" }), { params: Promise.resolve({ id: session.id }) }));
+    expect(await absent.json()).toEqual({ marked: 1 });
+    expect(await data.attendanceRecords.findOne({ _id: record._id })).toMatchObject({ status: "ABSENT", reason: "Not confirmed by teacher in review." });
+  });
+
+  it("counts each college's pilot use for the operator, and groups errors without personal details", async () => {
+    const data = collections(state.database!);
+    const session = await (await createSession()).json();
+    const sessionId = new ObjectId(session.id);
+    const opened = (await data.attendanceSessions.findOne({ _id: sessionId }))!.openedAt;
+    await data.attendanceRecords.updateOne({ sessionId, studentId }, { $set: { status: "PRESENT_VERIFIED", reason: "WITHIN_THRESHOLD", checkedInAt: new Date(opened.getTime() + 40_000) } });
+    const now = new Date();
+    await data.userDevices.insertOne({ institutionId, userId: studentId, role: "student", deviceHash: "a".repeat(64), platform: "android", browser: "chrome", osVersion: "14", installed: true, notificationPermission: "granted", push: { endpoint: "https://fcm.googleapis.com/fcm/send/x", p256dh: "k", auth: "a" }, lastSeenAt: now, createdAt: now, updatedAt: now });
+
+    const [mine, other] = await pilotOverview(data, 7);
+    expect(mine).toMatchObject({ name: "College A", students: 1, teachers: 1, studentsOnApp: 1, installed: 1, notificationsOn: 1, sessions: 1, activeTeachers: 1, records: 1, present: 1, checkIns: 1, verified: 1, medianCheckInSeconds: 40 });
+    expect(other).toMatchObject({ name: "College B", sessions: 0, students: 0 });
+    const detail = (await collegePilotDetail(data, institutionId, 7))!;
+    expect(detail.days).toHaveLength(7);
+    expect(detail.days.at(-1)).toMatchObject({ sessions: 1, checkIns: 1 });
+    expect(detail.classes).toEqual([expect.objectContaining({ label: "CS-1 · 2026-2030", students: 1, installed: 1, sessions: 1, verified: 1 })]);
+    expect(detail.teachers).toEqual([expect.objectContaining({ id: teacherId.toString(), sessions: 1 })]);
+
+    const webhook = vi.fn(async () => new Response("ok"));
+    vi.stubGlobal("fetch", webhook);
+    vi.stubEnv("ALERT_WEBHOOK_URL", "https://hooks.example.test/alert");
+    try {
+      for (let index = 0; index < 3; index += 1) await recordError({ source: "api", route: `/api/v1/sessions/${sessionId}`, method: "PATCH", message: "TypeError: cannot read x of student@example.com" });
+    } finally { vi.unstubAllGlobals(); vi.stubEnv("ALERT_WEBHOOK_URL", ""); }
+    const saved = await data.errorEvents.find().toArray();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ route: "/api/v1/sessions/:id", message: "TypeError: cannot read x of <email>", count: 3 });
+    // One alert for the three.
+    expect(webhook).toHaveBeenCalledTimes(1);
+    expect((await pilotHealth(data)).errorsToday).toBe(3);
+  });
+
   it("gives the session's teacher a quick look at a student, and lists today's sessions", async () => {
     const absence = await absentRecord();
     const live = await (await createSession()).json();
@@ -1198,6 +1268,10 @@ describe("isolated MongoDB workflows", () => {
     expect(body.recent[0].status).toBe("ABSENT");
     expect((await look(actor(new ObjectId(), "teacher"))).status).toBe(403);
     expect((await look(actor(adminId, "admin"))).status).toBe(200);
+    // The roster names students by their record in the session; that works the same.
+    const record = (await collections(state.database!).attendanceRecords.findOne({ sessionId: new ObjectId(live.id), studentId }))!;
+    const byRecord = await requestUsers.run(actor(teacherId, "teacher"), () => studentQuickLook(get(`/api/v1/sessions/${live.id}/students/${record._id}`), { params: Promise.resolve({ id: live.id, studentId: record._id.toString() }) }));
+    expect(await byRecord.json()).toMatchObject({ present: 0, total: 1 });
 
     const todayList = await getTeacherToday(actor(teacherId, "teacher"));
     expect(todayList.map((item) => item.id)).toEqual([absence.sessionId.toString(), live.id]);

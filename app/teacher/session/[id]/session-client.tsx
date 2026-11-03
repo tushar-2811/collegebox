@@ -12,13 +12,19 @@ import {
   X,
   Clock3,
   Copy,
+  ListChecks,
+  MapPin,
+  Smartphone,
+  Trash2,
   LoaderCircle,
   QrCode,
   StopCircle,
   UserCheck,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
+import { useConfirm } from "@/components/confirm-dialog";
 import { QRCodeSVG } from "qrcode.react";
 import { ProductShell } from "@/components/product-shell";
 import { SkeletonContent } from "@/components/page-skeleton";
@@ -104,6 +110,13 @@ export function SessionClient({
   const open = useRef(true);
   const [remindedUntil, setRemindedUntil] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Within a day of starting, a session started by mistake can be deleted.
+  const [canDelete, setCanDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const confirm = useConfirm();
+  // The check-ins being reviewed one at a time (record ids, fixed when the review starts).
+  const [reviewQueue, setReviewQueue] = useState<string[] | null>(null);
+  const router = useRouter();
 
   const load = useCallback(async () => {
     const response = await fetch(`/api/v1/sessions/${id}`, {
@@ -114,6 +127,7 @@ export function SessionClient({
       session?: SessionData;
       roster?: RosterRow[];
       canEdit?: boolean;
+      canDelete?: boolean;
     } | null;
     if (!response.ok || !body?.session) {
       setError(body?.error ?? "Session could not be loaded.");
@@ -123,6 +137,7 @@ export function SessionClient({
     open.current = body.session.state === "OPEN";
     setRoster(body.roster ?? []);
     setCanEdit(Boolean(body.canEdit));
+    setCanDelete(Boolean(body.canDelete));
     setError(null);
   }, [id]);
 
@@ -191,18 +206,20 @@ export function SessionClient({
 
   function undo(key: number) {
     const item = queued.current.get(key);
-    if (!item) return;
+    if (!item) return false;
     window.clearTimeout(item.timer);
     queued.current.delete(key);
     setOverrides((current) => { const next = { ...current }; for (const recordId of item.ids) delete next[recordId]; return next; });
+    return true;
   }
 
   function mark(ids: string[], status: MarkStatus, message: string) {
-    if (!ids.length) return;
+    if (!ids.length) return undefined;
     setOverrides((current) => ({ ...current, ...Object.fromEntries(ids.map((recordId) => [recordId, status as AttendanceStatus])) }));
     const key = queueSeq.current++;
     queued.current.set(key, { ids, status, timer: window.setTimeout(() => void commit(key), UNDO_MS) });
     toast.show(message, { duration: UNDO_MS, action: { label: "Undo", onClick: () => undo(key) } });
+    return key;
   }
   const markPresent = (ids: string[], message: string) => mark(ids, "PRESENT_MANUAL", message);
   const students = (count: number) => `${count} ${count === 1 ? "student" : "students"}`;
@@ -280,6 +297,40 @@ export function SessionClient({
       setRemindedUntil(0);
       toast.show("Connection lost. Try the reminder again.", { tone: "error" });
     }
+  }
+
+  async function deleteSession() {
+    if (!session) return;
+    const marked = counts.present + counts.review;
+    const when = new Date(session.openedAt).toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+    const ok = await confirm({
+      title: "Delete this session?",
+      tone: "danger",
+      confirmLabel: "Delete session",
+      cancelLabel: "Keep it",
+      message: <><p>{session.className}{session.subject ? ` · ${session.subject}` : ""}, started {when}.</p><p>It disappears from all {roster.length} students&apos; records and reports{marked ? `, including the ${marked} who checked in or were marked` : ""}. This can&apos;t be undone.</p></>,
+    });
+    if (!ok) return;
+    setDeleting(true);
+    // Marks still in their Undo window would only fail once the session is gone.
+    for (const item of queued.current.values()) window.clearTimeout(item.timer);
+    queued.current.clear();
+    const response = await fetch(`/api/v1/sessions/${id}`, { method: "DELETE" }).catch(() => null);
+    const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+    if (!response?.ok) {
+      setDeleting(false);
+      toast.show(body?.error ?? "The session could not be deleted. Try again.", { tone: "error" });
+      return;
+    }
+    open.current = false;
+    toast.show("Session deleted. It won't count in anyone's attendance.");
+    router.replace(role === "admin" ? "/admin" : "/teacher");
+  }
+
+  // The doubtful check-ins, same-phone ones first, reviewed one at a time.
+  function startReview() {
+    const waiting = shown.filter((row) => row.status === "PRESENT_UNVERIFIED");
+    setReviewQueue([...waiting.filter((row) => row.sharedWith?.length), ...waiting.filter((row) => !row.sharedWith?.length)].map((row) => row.id));
   }
 
   async function closeSession() {
@@ -421,9 +472,10 @@ export function SessionClient({
           </section>}
           <LiveCount manual={session.manual} open={session.state === "OPEN"} present={counts.present} review={counts.review} absent={counts.absent} waiting={session.state === "OPEN" || session.manual ? counts.waiting : counts.notPresent} total={roster.length} canRemind={canEdit && session.state === "OPEN" && counts.waiting > 0 && !session.manual} reminding={remindedUntil > now} onRemind={() => void remind()} />
           <section className="surface">
-            <div className="surface-header">
+            <div className="surface-header roster-header">
               <h2>Class roster · {roster.length} students</h2>
               <div className="request-actions">
+                {canEdit && counts.review ? <Button onClick={startReview}><ListChecks size={17} /> Review {counts.review} one by one</Button> : null}
                 {canEdit && approvable.length ? <Button variant="secondary" onClick={() => markPresent(approvable.map((row) => row.id), `${approvable.length} ${approvable.length === 1 ? "student" : "students"} approved.`)}><CheckCheck size={17} /> Approve {approvable.length} in review</Button> : null}
                 {session.manual ? null : <Button
                   variant="ghost"
@@ -482,6 +534,12 @@ export function SessionClient({
               </div>
             )}
           </section>
+          {canEdit && canDelete ? (
+            <section className="session-delete">
+              <p><strong>Started this by mistake?</strong> Wrong class, subject or a test run: delete it and it won&apos;t count in anyone&apos;s attendance.</p>
+              <Button variant="secondary" className="session-delete-button" disabled={deleting} onClick={() => void deleteSession()}>{deleting ? <LoaderCircle className="spin" size={17} /> : <Trash2 size={17} />} Delete session</Button>
+            </section>
+          ) : null}
           {selecting && selected.size ? (
             <div className="action-dock manual-dock" role="region" aria-label="Mark selected students">
               <span className="action-dock-info"><strong>{selected.size} selected</strong><span className="action-dock-quiet-text"><button type="button" className="link-button" onClick={() => setSelected(new Set())}>Clear</button></span></span>
@@ -500,6 +558,7 @@ export function SessionClient({
               <Button variant="danger" onClick={closeSession}><StopCircle size={16} /> Close</Button>
             </div>
           ) : null}
+          {reviewQueue ? <ReviewQueue sessionId={id} queue={reviewQueue} rows={shown} open={session.state === "OPEN"} onDecide={(row, status) => mark([row.id], status, `${row.name} marked ${status === "ABSENT" ? "absent" : "present"}.`)} onUndo={undo} onClose={() => setReviewQueue(null)} /> : null}
           {lookingAt ? <StudentQuickLook sessionId={id} student={lookingAt} onClose={() => setLookingAt(null)} /> : null}
           {projecting && session.state === "OPEN" ? <ProjectorView session={session} origin={origin} timeLeft={timeLeft} checkedIn={counts.present + counts.review} total={roster.length} onClose={() => setProjecting(false)} /> : null}
           {review ? <dialog ref={dialog} className="review-dialog" aria-labelledby="review-title" onCancel={(event) => { event.preventDefault(); if (!saving) setReview(null); }}><form className="form-grid" onSubmit={(event) => { event.preventDefault(); void updateRecord(review.id, reviewReason); }}><div className="surface-header"><h2 id="review-title">Review {review.name}</h2><Button type="button" size="icon" variant="ghost" aria-label="Close review" title="Close review" disabled={saving} onClick={() => setReview(null)}><X size={18} /></Button></div><div className="field"><label htmlFor="review-status">Attendance result</label><select className="select" id="review-status" value={reviewStatus} onChange={(event) => setReviewStatus(event.target.value as "PRESENT_MANUAL" | "ABSENT")}><option value="PRESENT_MANUAL">Present - manually verified</option><option value="ABSENT">Absent</option></select></div><div className="field"><label htmlFor="review-reason">Reason</label><textarea className="input" id="review-reason" autoFocus value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} minLength={2} maxLength={200} required /></div><Button type="submit" disabled={saving || reviewReason.trim().length < 2}>{saving ? <LoaderCircle className="spin" size={17} /> : <UserCheck size={17} />} Save decision</Button></form></dialog> : null}
@@ -623,6 +682,119 @@ function StudentQuickLook({ sessionId, student, onClose }: { sessionId: string; 
           </>
         )}
       </div>
+    </dialog>
+  );
+}
+
+// Why a check-in is waiting for the teacher, in plain words.
+function doubtReason(row: RosterRow) {
+  if (row.sharedWith?.length) return { icon: <Smartphone size={18} />, text: `Checked in from the same phone as ${row.sharedWith.join(", ")}.`, warn: true };
+  const distance = row.distanceMetres != null ? `about ${Math.round(row.distanceMetres)} m from you` : null;
+  switch (row.reason) {
+    case "OUTSIDE_THRESHOLD": return { icon: <MapPin size={18} />, text: distance ? `Their phone was ${distance}, outside the classroom range.` : "Their phone seemed to be outside the classroom.", warn: true };
+    case "STUDENT_ACCURACY_LOW": return { icon: <MapPin size={18} />, text: `Their phone's location was too imprecise to check${distance ? ` (${distance})` : ""}. Common indoors.`, warn: false };
+    case "TEACHER_ACCURACY_LOW": return { icon: <MapPin size={18} />, text: "Your classroom location was too imprecise to check against.", warn: false };
+    case "STUDENT_LOCATION_UNAVAILABLE": return { icon: <MapPin size={18} />, text: "Their phone couldn't get a location.", warn: false };
+    case "TEACHER_LOCATION_UNAVAILABLE": return { icon: <MapPin size={18} />, text: "Your classroom location wasn't captured, so nothing could be checked.", warn: false };
+    default: return { icon: <MapPin size={18} />, text: distance ? `Their phone was ${distance}.` : "Their location couldn't be confirmed.", warn: false };
+  }
+}
+
+// Doubtful check-ins one at a time: why it's doubtful, the student's record in this subject, and big Present / Absent
+// buttons (keys P and A, S to skip). Each decision gets the usual Undo toast.
+function ReviewQueue({ sessionId, queue, rows, open, onDecide, onUndo, onClose }: { sessionId: string; queue: string[]; rows: RosterRow[]; open: boolean; onDecide: (row: RosterRow, status: MarkStatus) => number | undefined; onUndo: (key: number) => boolean; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [index, setIndex] = useState(0);
+  const [decided, setDecided] = useState(0);
+  const [history, setHistory] = useState<Record<string, QuickLook | "error">>({});
+  // The last decision, while it can still be undone (the page's Undo toasts are behind this dialog).
+  const [last, setLast] = useState<{ key: number; index: number; name: string } | null>(null);
+  const toast = useToast();
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const row = index < queue.length ? byId.get(queue[index]) : undefined;
+  const current = row ? history[row.id] : undefined;
+
+  // The current student's history, and the next one's ahead of time.
+  useEffect(() => {
+    for (const recordId of queue.slice(index, index + 2)) {
+      if (history[recordId]) continue;
+      fetch(`/api/v1/sessions/${sessionId}/students/${recordId}`, { cache: "no-store" })
+        .then(async (response) => { const body = (await response.json().catch(() => null)) as QuickLook | null; setHistory((all) => ({ ...all, [recordId]: response.ok && body ? body : "error" })); })
+        .catch(() => setHistory((all) => ({ ...all, [recordId]: "error" })));
+    }
+  }, [history, index, queue, sessionId]);
+
+  const decide = useCallback((status: MarkStatus | null) => {
+    if (!row) return;
+    if (status) {
+      const key = onDecide(row, status);
+      setDecided((count) => count + 1);
+      setLast(key === undefined ? null : { key, index, name: row.name });
+    } else setLast(null);
+    setIndex((value) => value + 1);
+  }, [index, onDecide, row]);
+
+  function undoLast() {
+    if (!last) return;
+    if (onUndo(last.key)) { setIndex(last.index); setDecided((count) => count - 1); }
+    else toast.show(`${last.name}'s mark is already saved. Change it from the roster.`, { tone: "info" });
+    setLast(null);
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || !row) return;
+      const key = event.key.toLowerCase();
+      if (key === "p") decide("PRESENT_MANUAL");
+      else if (key === "a") decide("ABSENT");
+      else if (key === "s") decide(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [decide, row]);
+
+  const doubt = row ? doubtReason(row) : null;
+  return (
+    <dialog ref={dialog} className="review-dialog review-queue" aria-labelledby="review-queue-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
+      <div className="surface-header">
+        <h2 id="review-queue-title">{row ? `Check-in ${index + 1} of ${queue.length}` : "Review done"}</h2>
+        <Button size="icon" variant="ghost" aria-label="Close review" title="Close review" onClick={onClose}><X size={18} /></Button>
+      </div>
+      <div className="review-queue-progress" aria-hidden><span style={{ width: `${(Math.min(index, queue.length) / queue.length) * 100}%` }} /></div>
+      {!row ? (
+        <div className="review-queue-done">
+          <span className="review-queue-done-icon" aria-hidden><CheckCheck size={28} /></span>
+          <p><strong>{decided ? `${decided} ${decided === 1 ? "check-in" : "check-ins"} decided.` : "Nothing decided."}</strong>{queue.length - decided ? ` ${queue.length - decided} skipped: ${queue.length - decided === 1 ? "it stays" : "they stay"} in Needs review.` : ""}</p>
+          <div className="request-actions">{last ? <Button variant="secondary" onClick={undoLast}>Undo {last.name}</Button> : null}<Button onClick={onClose}>Back to roster</Button></div>
+        </div>
+      ) : (
+        <>
+          <div className="review-queue-student">
+            <span className="avatar">{row.avatar}</span>
+            <div><strong>{row.name}</strong><span>{[row.rollNumber, row.checkedInAt ? `checked in ${row.checkedInAt}` : null].filter(Boolean).join(" · ")}</span></div>
+          </div>
+          {row.status !== "PRESENT_UNVERIFIED" ? <p className="record-note">Already decided: <StatusChip status={row.status} compact /></p> : null}
+          {doubt ? <p className={doubt.warn ? "review-queue-reason warn" : "review-queue-reason"}><span aria-hidden>{doubt.icon}</span>{doubt.text}</p> : null}
+          <div className="review-queue-history">
+            {current === undefined ? <><span className="skeleton skeleton-line" style={{ width: "70%" }} /><span className="skeleton skeleton-line" style={{ width: "50%" }} /></> : current === "error" ? <p className="record-note">Their earlier attendance couldn&apos;t be loaded.</p> : (
+              <>
+                <p><strong className={current.percentage !== null && current.percentage < current.minimumPercent ? "low" : undefined}>{current.percentage === null ? "First class of this subject" : `${current.percentage.toFixed(0)}% in ${current.subject}`}</strong>{current.total ? <span> · present {current.present} of {current.total}</span> : null}</p>
+                {current.recent.length ? <ul className="review-queue-recent" aria-label="Last classes">{current.recent.map((item) => <li key={item.date} title={item.date}><StatusChip status={item.status} compact /><span>{item.date.split(",")[1]?.trim() ?? item.date}</span></li>)}</ul> : null}
+              </>
+            )}
+          </div>
+          <div className="review-queue-actions">
+            <Button variant="secondary" className="review-absent" onClick={() => decide("ABSENT")} disabled={row.status !== "PRESENT_UNVERIFIED"}><UserX size={20} /> Absent</Button>
+            <Button className="review-present" onClick={() => decide("PRESENT_MANUAL")} disabled={row.status !== "PRESENT_UNVERIFIED"}><Check size={20} /> Present</Button>
+          </div>
+          <div className="review-queue-foot">
+            <span className="request-actions"><button type="button" className="link-button" onClick={() => decide(null)}>Skip for now</button>{last ? <button type="button" className="link-button" onClick={undoLast}>Undo {last.name}</button> : null}</span>
+            <span className="review-queue-keys" aria-hidden>Keys: P present · A absent · S skip</span>
+          </div>
+          {!open ? <p className="record-note">Attendance is closed: Present counts as your correction, and the student is told.</p> : null}
+        </>
+      )}
     </dialog>
   );
 }

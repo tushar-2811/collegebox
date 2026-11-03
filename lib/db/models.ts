@@ -381,6 +381,26 @@ export type UserDeviceDocument = {
   updatedAt: Date;
 };
 
+// A server or browser error, grouped by where it happened and what it said, one document per kind of error per day
+// (count goes up for repeats). Kept 30 days. Messages are trimmed and email addresses removed before saving.
+export type ErrorEventDocument = {
+  signature: string;
+  day: string;
+  source: "server" | "api" | "browser";
+  route: string;
+  method?: string | null;
+  message: string;
+  digest?: string | null;
+  // The college of the signed-in person, when known (browser errors).
+  institutionId?: ObjectId | null;
+  role?: "student" | "teacher" | "admin" | null;
+  count: number;
+  firstAt: Date;
+  lastAt: Date;
+  alertedAt?: Date | null;
+  expiresAt: Date;
+};
+
 export const collectionNames = [
   "users",
   "institutions",
@@ -401,6 +421,7 @@ export const collectionNames = [
   "platformOperators",
   "regularizationRequests",
   "userDevices",
+  "errorEvents",
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];
@@ -425,6 +446,7 @@ export type CollegeBoxCollections = {
   platformOperators: Collection<PlatformOperatorDocument>;
   regularizationRequests: Collection<RegularizationRequestDocument>;
   userDevices: Collection<UserDeviceDocument>;
+  errorEvents: Collection<ErrorEventDocument>;
 };
 
 export function collections(database: Db): CollegeBoxCollections {
@@ -448,5 +470,6 @@ export function collections(database: Db): CollegeBoxCollections {
     platformOperators: database.collection<PlatformOperatorDocument>("platformOperators"),
     regularizationRequests: database.collection<RegularizationRequestDocument>("regularizationRequests"),
     userDevices: database.collection<UserDeviceDocument>("userDevices"),
+    errorEvents: database.collection<ErrorEventDocument>("errorEvents"),
   };
 }

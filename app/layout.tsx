@@ -3,6 +3,7 @@ import { Barlow_Condensed, IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { ConfirmProvider } from "@/components/confirm-dialog";
 import { ToastProvider } from "@/components/toast";
+import { ErrorReporter } from "@/components/error-reporter";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -44,6 +45,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         className={`${inter.variable} ${barlowCondensed.variable} ${ibmPlexMono.variable}`}
       >
         <ToastProvider><ConfirmProvider>{children}</ConfirmProvider></ToastProvider>
+        <ErrorReporter />
       </body>
     </html>
   );

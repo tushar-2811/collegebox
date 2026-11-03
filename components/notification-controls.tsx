@@ -1,18 +1,16 @@
 "use client";
 
-import { Bell, BellOff, LoaderCircle, Send, Share, SquarePlus, X } from "lucide-react";
+import { Bell, BellOff, LoaderCircle, Send, Share, SquarePlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { currentDevice, disableNotifications, enableNotifications, type DeviceState } from "@/lib/push/client";
-import { snooze, snoozed } from "@/lib/install/install-state";
 
-type Status = { device: DeviceState; publicKey: string | null; on: boolean };
-const OFFER_DISMISSED = "collegebox-notification-offer-dismissed";
+export type NotificationStatus = { device: DeviceState; publicKey: string | null; on: boolean };
 
 // This device and whether notifications are set up and on, read once in the browser.
-function useNotificationStatus() {
-  const [status, setStatus] = useState<Status | null>(null);
+export function useNotificationStatus() {
+  const [status, setStatus] = useState<NotificationStatus | null>(null);
   useEffect(() => {
     let active = true;
     fetch("/api/v1/devices", { cache: "no-store" })
@@ -48,7 +46,7 @@ function BlockedSteps({ device }: { device: DeviceState }) {
   return <ol className="notify-steps"><li>Click the icon to the left of the web address and set <b>Notifications</b> to <b>Allow</b>.</li><li>Come back here and tap <b>Turn on notifications</b>.</li></ol>;
 }
 
-function useToggle(status: Status | null, setStatus: (status: Status) => void) {
+export function useToggle(status: NotificationStatus | null, setStatus: (status: NotificationStatus) => void) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   async function turnOn() {
@@ -69,57 +67,6 @@ function useToggle(status: Status | null, setStatus: (status: Status) => void) {
     toast.show("Notifications are off for this phone.");
   }
   return { busy, turnOn, turnOff };
-}
-
-// Offered after a check-in: the moment a student sees why it helps. Shown once per phone until turned on or dismissed.
-export function NotificationOffer() {
-  const [status, setStatus] = useNotificationStatus();
-  const { busy, turnOn } = useToggle(status, setStatus);
-  const [dismissed, setDismissed] = useState(() => {
-    try { return typeof window !== "undefined" && window.localStorage.getItem(OFFER_DISMISSED) === "1"; } catch { return false; }
-  });
-  if (!status?.publicKey || status.on || dismissed) return null;
-  const { device } = status;
-  const dismiss = () => { try { window.localStorage.setItem(OFFER_DISMISSED, "1"); } catch { /* private mode */ } setDismissed(true); };
-  if (device.support === "ready" && device.permission === "default") {
-    return (
-      <div className="notify-offer">
-        <Bell size={20} aria-hidden />
-        <div><strong>Get a notification when attendance opens?</strong><p>You&apos;ll know the moment your teacher starts, without opening CollegeBox.</p></div>
-        <div className="notify-offer-actions"><Button onClick={() => void turnOn()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Bell size={17} />} Turn on</Button><Button variant="ghost" onClick={dismiss}>Not now</Button></div>
-      </div>
-    );
-  }
-  if (device.support === "needs-install") {
-    return (
-      <div className="notify-offer">
-        <Bell size={20} aria-hidden />
-        <div><strong>Want a notification when attendance opens?</strong><p>On iPhone, notifications work once CollegeBox is on your Home Screen:</p><InstallSteps /></div>
-        <div className="notify-offer-actions"><Button variant="ghost" onClick={dismiss}>Not now</Button></div>
-      </div>
-    );
-  }
-  return null;
-}
-
-const NUDGE_SNOOZED = "collegebox-notification-nudge-snoozed";
-
-// A one-line version for the student home, shown only when one tap can turn notifications on (permission not asked
-// yet). Blocked phones and iPhones that still need the Home Screen are handled in Settings and the install banner.
-// "Not now" hides it for a week.
-export function NotificationNudge() {
-  const [status, setStatus] = useNotificationStatus();
-  const { busy, turnOn } = useToggle(status, setStatus);
-  const [hidden, setHidden] = useState(false);
-  if (hidden || !status?.publicKey || status.on || status.device.support !== "ready" || status.device.permission !== "default" || snoozed(NUDGE_SNOOZED)) return null;
-  return (
-    <div className="notify-nudge" role="region" aria-label="Notifications">
-      <span className="notify-nudge-icon" aria-hidden><Bell size={18} /></span>
-      <p><strong>Know when class starts</strong><span>Get a notification when attendance opens.</span></p>
-      <Button onClick={() => void turnOn()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : null} Turn on</Button>
-      <button type="button" className="toast-close install-close" aria-label="Not now" onClick={() => { snooze(NUDGE_SNOOZED); setHidden(true); }}><X size={17} /></button>
-    </div>
-  );
 }
 
 // Settings → Notifications: the current state for this phone and exactly what to do next.
