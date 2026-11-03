@@ -10,20 +10,23 @@ import { Button } from "@/components/ui/button";
 import { useInstallState } from "@/lib/install/install-state";
 import { track } from "@/lib/analytics/track";
 
+// The browser and the installed app keep separate "done" marks: Android shares storage between them, and the app
+// still has class alerts to ask about after the browser has finished with location.
 const DONE_KEY = "collegebox-setup-done";
+const APP_DONE_KEY = "collegebox-setup-done-app";
 // Android hands over its install event a moment after the page loads; wait that long before deciding the app can't
 // be installed here, so the permission banner doesn't flash up just before the install one.
 const INSTALL_GRACE_MS = 3000;
 
-function markDone() {
-  try { window.localStorage.setItem(DONE_KEY, "1"); } catch { /* private mode: asked again next visit */ }
+function markDone(key: string) {
+  try { window.localStorage.setItem(key, "1"); } catch { /* private mode: asked again next visit */ }
 }
 
-function done() {
-  try { return window.localStorage.getItem(DONE_KEY) === "1"; } catch { return false; }
+function done(key: string) {
+  try { return window.localStorage.getItem(key) === "1"; } catch { return false; }
 }
 
-// Asks for location (and, for students, notifications) up front, one small banner at a time, so check-in is a single
+// Asks for location (and, for students in the installed app, notifications) up front, one small banner at a time, so check-in is a single
 // tap later and nothing asks in the middle of a class. Installing comes first: while the install banner is up this
 // waits, so in a phone's browser it appears only once the app is installed and opened, or the person chose "Not now",
 // or the phone can't install it. Shown once per phone (the installed app counts as its own phone on iPhones); the ✕
@@ -39,9 +42,11 @@ export function FirstRunSetup({ role }: { role: "student" | "teacher" }) {
 
   const student = role === "student";
   const device = notifications?.device;
-  // Notifications are only offered where this phone can show them right now (iPhones only once CollegeBox is on the
-  // Home Screen, which the install banner covers).
-  const notifyRelevant = student && Boolean(notifications?.publicKey) && device?.support !== "unsupported" && device?.support !== "update-ios" && device?.support !== "needs-install";
+  const inApp = install?.way === "installed";
+  const doneKey = inApp ? APP_DONE_KEY : DONE_KEY;
+  // Class alerts are only offered inside the installed app, where they work on every phone; the browser asks for
+  // location alone.
+  const notifyRelevant = student && inApp && Boolean(notifications?.publicKey) && device?.support !== "unsupported" && device?.support !== "update-ios" && device?.support !== "needs-install";
   const notifyOn = Boolean(notifications?.on);
   const needLocation = location !== "granted" && location !== "denied" && location !== "checking";
   const needNotify = notifyRelevant && !notifyOn && device?.permission !== "denied";
@@ -58,27 +63,27 @@ export function FirstRunSetup({ role }: { role: "student" | "teacher" }) {
   useEffect(() => {
     if (phase !== "waiting" || !ready || skipHere || installFirst) return;
     const decide = () => {
-      if (done()) setPhase("closed");
-      else if (!step) { markDone(); setPhase("closed"); }
+      if (done(doneKey)) setPhase("closed");
+      else if (!step) { markDone(doneKey); setPhase("closed"); }
       else { setPhase("open"); track("setup_shown"); }
     };
     const timer = window.setTimeout(decide, install?.way === "manual" ? INSTALL_GRACE_MS : 0);
     return () => window.clearTimeout(timer);
-  }, [installFirst, install?.way, phase, ready, skipHere, step]);
+  }, [doneKey, installFirst, install?.way, phase, ready, skipHere, step]);
 
   // Each answer moves to the next question; once nothing is left the banner goes.
   useEffect(() => {
     if (phase !== "open" || step) return;
     queueMicrotask(() => {
       track(allSet ? "setup_done" : "setup_skipped");
-      markDone();
+      markDone(doneKey);
       setPhase("closed");
     });
-  }, [allSet, phase, step]);
+  }, [allSet, doneKey, phase, step]);
 
   function close() {
     track("setup_skipped");
-    markDone();
+    markDone(doneKey);
     setPhase("closed");
   }
 
