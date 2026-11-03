@@ -7,6 +7,7 @@ import {
   Play,
 } from "lucide-react";
 import { KindChip } from "@/components/kind-chip";
+import { LocationWarmUp } from "@/components/location-warm-up";
 import { ProductShell } from "@/components/product-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { MetricCard } from "@/components/ui/metric-card";
@@ -37,6 +38,7 @@ export default async function TeacherDashboard({ searchParams }: { searchParams:
       context={context.context}
       user={shellUser(user, context.detail)}
     >
+      <LocationWarmUp />
       <div className="page-heading">
         <div>
           <span className="eyebrow">Your teaching record</span>

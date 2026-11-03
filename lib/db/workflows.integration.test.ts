@@ -1279,7 +1279,7 @@ describe("isolated MongoDB workflows", () => {
     // The server counts its own failures: a wrong code.
     state.user = actor(studentId, "student");
     expect((await checkIn(request("/api/v1/check-ins", "POST", { code: "000000", location: null }))).status).toBe(404);
-    expect(await data.funnelCounters.findOne({ institutionId, event: "check_in_failed", reason: "code_wrong_or_closed" })).toMatchObject({ count: 1 });
+    expect(await data.funnelCounters.findOne({ institutionId, event: "check_in_failed", reason: "code_wrong" })).toMatchObject({ count: 1 });
 
     // Opening an invitation link needs no account.
     state.user = actor(adminId, "admin");

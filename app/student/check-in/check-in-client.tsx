@@ -8,17 +8,20 @@ import {
   MapPin,
   Navigation,
   ShieldAlert,
+  Signal,
   WifiOff,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { attendanceBuffer, bufferText } from "@/lib/domain/attendance-buffer";
+import { LOCATION_ACCURACY_LIMIT_METRES, PROXIMITY_THRESHOLD_METRES } from "@/lib/domain/attendance";
+import type { VerificationReason } from "@/lib/domain/types";
 import type { LocationReading } from "@/lib/location/capture";
 import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { KindChip } from "@/components/kind-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
-import { takeWarmLocation, warmUpLocation } from "@/lib/location/warm-up";
+import { useLiveLocation } from "@/lib/location/live";
 import { LocationHelp, type LocationIssue } from "@/components/location-help";
 import { NotificationOffer } from "@/components/notification-controls";
 import { checkInFeedback } from "@/lib/feedback/check-in-feedback";
@@ -38,8 +41,11 @@ type Standing = { subject: string; sessionType: "LECTURE" | "LAB"; present: numb
 // How often to retry a check-in that couldn't reach the server, and how old a saved location may be when it's resent.
 const RETRY_MS = 10_000;
 const FRESH_LOCATION_MS = 90_000;
-// A warmed-up reading this precise is sent without waiting for a new one.
-const WARM_GOOD_ENOUGH_METRES = 30;
+// A reading this precise is sent straight away. Otherwise the phone gets a few seconds to sharpen it, then (indoors,
+// weak signal) a while longer with a "move near a window" nudge, sending as soon as it's precise enough to verify.
+const GOOD_ENOUGH_METRES = 30;
+const FIRST_WAIT_MS = 6000;
+const WEAK_WAIT_MS = 14_000;
 type SessionSummary = {
   id: string;
   program: string;
@@ -74,6 +80,9 @@ export function CheckInClient({
   const [accuracy, setAccuracy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [locationIssue, setLocationIssue] = useState<LocationIssue | null>(null);
+  const [locating, setLocating] = useState<"finding" | "weak" | "sending">("finding");
+  const [outcome, setOutcome] = useState<{ reason: VerificationReason; distanceMetres: number | null } | null>(null);
+  const live = useLiveLocation();
 
   // Without a code, the session from the "Class is live" card is used.
   const byCode = code.length === 6;
@@ -104,9 +113,6 @@ export function CheckInClient({
     void findSession(new URLSearchParams({ code }).toString());
   }
 
-  // Start reading location as the page opens (only if already allowed), so it's ready by the time they tap.
-  useEffect(() => { void warmUpLocation(); }, []);
-
   useEffect(() => {
     if (!initialSessionId) return;
     const start = window.setTimeout(() => void findSession(new URLSearchParams({ session: initialSessionId }).toString()), 0);
@@ -121,7 +127,7 @@ export function CheckInClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...(byCode ? { code } : { sessionId: session?.id ?? initialSessionId }), location }),
       });
-      const body = (await response.json().catch(() => null)) as { error?: string; status?: string; standing?: Standing | null } | null;
+      const body = (await response.json().catch(() => null)) as { error?: string; status?: string; reason?: VerificationReason; distanceMetres?: number | null; standing?: Standing | null } | null;
       if (!response.ok) {
         // A retry can land after an earlier attempt already got through.
         if (retrying && response.status === 409) { setStep("recorded"); return true; }
@@ -130,6 +136,7 @@ export function CheckInClient({
         return true;
       }
       setStanding(body?.standing ?? null);
+      setOutcome(body?.reason ? { reason: body.reason, distanceMetres: body.distanceMetres ?? null } : null);
       const verified = body?.status === "PRESENT_VERIFIED";
       setStep(verified ? "success" : "review");
       checkInFeedback(verified ? "present" : "review");
@@ -141,6 +148,7 @@ export function CheckInClient({
 
   async function submitLocation(location: LocationReading | null) {
     setStep("locating");
+    setLocating("sending");
     // A later failure here is about the server, not location, so drop the location help.
     if (location) setLocationIssue(null);
     if (!await send(location, false)) {
@@ -181,32 +189,29 @@ export function CheckInClient({
 
   async function shareLocation() {
     setStep("locating");
+    setLocating("finding");
     setError(null);
     setLocationIssue(null);
-    // A precise reading taken moments ago (while the class card or this page was open) is used straight away.
-    const warm = await takeWarmLocation();
-    if (warm && warm.accuracyMetres <= WARM_GOOD_ENOUGH_METRES) {
-      setAccuracy(Math.round(warm.accuracyMetres));
-      void submitLocation(warm);
+    let reading: LocationReading | null;
+    try {
+      // Usually already there: the page has been reading location since it opened.
+      reading = await live.waitFor(GOOD_ENOUGH_METRES, FIRST_WAIT_MS);
+      if (!reading || reading.accuracyMetres > LOCATION_ACCURACY_LIMIT_METRES) {
+        setLocating("weak");
+        reading = (await live.waitFor(LOCATION_ACCURACY_LIMIT_METRES, WEAK_WAIT_MS)) ?? reading;
+      }
+    } catch (caught) {
+      if (caught instanceof Error && caught.message === "UNSUPPORTED") { void submitLocation(null); return; }
+      setLocationIssue("blocked");
+      track("check_in_failed", "location_blocked");
+      setError("Location is blocked for this site, so CollegeBox couldn't check you're in the room.");
+      setStep("error");
       return;
     }
-    let reading;
-    try {
-      reading = await captureBestLocation();
-      if (warm && warm.accuracyMetres < reading.accuracyMetres) reading = warm;
-    } catch (caught) {
-      if (warm) { setAccuracy(Math.round(warm.accuracyMetres)); void submitLocation(warm); return; }
-      if (caught instanceof Error && caught.message === "UNSUPPORTED") {
-        void submitLocation(null);
-        return;
-      }
-      // GeolocationPositionError code 1 means permission was refused; anything else is a weak or missing reading.
-      const blocked = typeof caught === "object" && caught !== null && "code" in caught && caught.code === 1;
-      setLocationIssue(blocked ? "blocked" : "weak");
-      track("check_in_failed", blocked ? "location_blocked" : "location_weak");
-      setError(blocked
-        ? "Location is blocked for this site, so CollegeBox couldn't check you're in the room."
-        : "Your phone couldn't find a location reading in time.");
+    if (!reading) {
+      setLocationIssue("weak");
+      track("check_in_failed", "location_weak");
+      setError("Your phone couldn't get a location fix in 20 seconds. This happens deep inside buildings.");
       setStep("error");
       return;
     }
@@ -296,6 +301,7 @@ export function CheckInClient({
               <div className="flow-icon">
                 <MapPin size={28} />
               </div>
+              <LiveLine reading={live.reading} watching={live.status === "watching"} />
               <h2>Share location once</h2>
               <p>
                 We compare your position with the teacher&apos;s captured
@@ -317,15 +323,7 @@ export function CheckInClient({
               </Button>
             </>
           ) : null}
-          {step === "locating" ? (
-            <div className="result-state">
-              <div className="flow-icon">
-                <LoaderCircle className="spin" size={32} />
-              </div>
-              <h2>Checking your position…</h2>
-              <p>Getting the most accurate reading. This can take up to 8 seconds; keep this page open.</p>
-            </div>
-          ) : null}
+          {step === "locating" ? <Locating phase={locating} accuracy={live.reading ? Math.round(live.reading.accuracyMetres) : null} /> : null}
           {step === "success" ? (
             <div className="result-state">
               <div className="flow-icon success-icon">
@@ -350,10 +348,7 @@ export function CheckInClient({
               </div>
               <StatusChip status="PRESENT_UNVERIFIED" />
               <h2>Check-in received.</h2>
-              <p>
-                Your reading needs teacher review. You have not been
-                automatically marked absent.
-              </p>
+              <p>{reviewReason(outcome, accuracy)} You have not been marked absent.</p>
               <StandingLine standing={standing} pending />
               <NotificationOffer />
               <ButtonLink href="/student">Back to dashboard</ButtonLink>
@@ -414,4 +409,42 @@ function StandingLine({ standing, pending = false }: { standing: Standing | null
       <span>{bufferText(buffer, standing.minimumPercent)}</span>
     </div>
   );
+}
+
+// Shown while finding the location: a ring that fills over the wait, and what the phone has so far. Indoors with a
+// weak signal it says what helps and keeps trying by itself.
+function Locating({ phase, accuracy }: { phase: "finding" | "weak" | "sending"; accuracy: number | null }) {
+  const weak = phase === "weak";
+  return (
+    <div className="result-state">
+      <div className={`locating-ring${weak ? " weak" : ""}${phase === "sending" ? " sending" : ""}`} aria-hidden>
+        <svg className="locating-svg" viewBox="0 0 64 64"><circle className="track" cx="32" cy="32" r="28" /><circle key={phase} className="fill" cx="32" cy="32" r="28" style={{ animationDuration: `${weak ? WEAK_WAIT_MS : FIRST_WAIT_MS}ms` }} /></svg>
+        {weak ? <Signal size={24} /> : <MapPin size={24} />}
+      </div>
+      <h2>{phase === "sending" ? "Checking you in…" : weak ? "Weak signal indoors" : "Getting your location…"}</h2>
+      {phase === "sending" ? null : <p>{weak ? "Move near a window or doorway. Still trying automatically." : "Keep this page open."}</p>}
+      {phase !== "sending" && accuracy !== null ? <span className="locating-accuracy">Accurate to ±{accuracy} m{accuracy > LOCATION_ACCURACY_LIMIT_METRES ? `, needs ±${LOCATION_ACCURACY_LIMIT_METRES} m` : ""}</span> : null}
+    </div>
+  );
+}
+
+// "Location ready · ±12 m" on the screen before the tap, so the student sees it's already done.
+function LiveLine({ reading, watching }: { reading: LocationReading | null; watching: boolean }) {
+  if (reading) return <span className="live-location ready"><CheckCircle2 size={15} aria-hidden /> Location ready · ±{Math.round(reading.accuracyMetres)} m</span>;
+  if (watching) return <span className="live-location"><LoaderCircle className="spin" size={15} aria-hidden /> Finding your location…</span>;
+  return null;
+}
+
+// Why a check-in went to the teacher, in the student's terms.
+function reviewReason(outcome: { reason: VerificationReason; distanceMetres: number | null } | null, accuracy: number | null) {
+  const distance = outcome?.distanceMetres == null ? null : Math.round(outcome.distanceMetres);
+  switch (outcome?.reason) {
+    case "OUTSIDE_THRESHOLD": return `You're about ${distance} m from your teacher; within ${PROXIMITY_THRESHOLD_METRES} m is confirmed automatically. Your teacher will review it.`;
+    case "STUDENT_ACCURACY_LOW": return `Your phone's location was only accurate to ±${accuracy ?? "?"} m, too rough to confirm you're in the room. Your teacher will review it.`;
+    case "TEACHER_ACCURACY_LOW": return "Your teacher's location was too rough to compare with yours, so they'll review it.";
+    case "TEACHER_LOCATION_UNAVAILABLE": return "Your teacher didn't capture the classroom's location, so they'll review check-ins.";
+    case "STUDENT_LOCATION_UNAVAILABLE": return "You checked in without location, so your teacher will review it.";
+    case "SHARED_DEVICE": return "Someone else already checked in from this phone, so your teacher will review it.";
+    default: return "Your check-in needs teacher review.";
+  }
 }

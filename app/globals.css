@@ -902,6 +902,22 @@ textarea {
 .session-mini-card p { margin: 0; color: var(--color-ink-muted); font-size: 0.76rem; }
 .result-state { display: grid; justify-items: center; gap: 16px; padding: 24px 0; }
 .result-state h2 { margin-top: 4px; }
+/* Finding the location: a ring that fills over the wait; amber when the signal is weak, spinning while sending. */
+.locating-ring { position: relative; display: grid; width: 76px; height: 76px; place-items: center; color: var(--color-indigo-dark); }
+.locating-ring .locating-svg { position: absolute; inset: 0; rotate: -90deg; }
+.locating-ring circle { fill: none; stroke-width: 5; }
+.locating-ring .track { stroke: #e9e7ff; }
+.locating-ring .fill { stroke: var(--color-indigo); stroke-linecap: round; stroke-dasharray: 176; stroke-dashoffset: 176; animation: locating-fill linear forwards; }
+.locating-ring.weak { color: var(--color-warning); }
+.locating-ring.weak .track { stroke: #fff0b6; }
+.locating-ring.weak .fill { stroke: #d99400; }
+.locating-ring.sending .locating-svg { animation: spin 0.9s linear infinite; }
+.locating-ring.sending .fill { stroke-dashoffset: 120; animation: none; }
+@keyframes locating-fill { to { stroke-dashoffset: 0; } }
+.locating-accuracy { color: var(--color-ink-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.live-location { display: inline-flex; align-items: center; justify-self: center; gap: 6px; border-radius: 999px; padding: 6px 12px; background: #f1f2f6; color: var(--color-ink-muted); font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+.live-location.ready { background: var(--color-mint-soft); color: var(--color-success); }
+.live-location.weak { background: #fff0b6; color: var(--color-warning); }
 .result-state p { max-width: 430px; margin: -6px 0 4px; color: var(--color-ink-muted); }
 .capture-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; border: 1px dashed #aab1bf; border-radius: 14px; padding: 18px; }
 .capture-row h3, .capture-row p { margin: 0; }
