@@ -110,9 +110,23 @@ export async function pilotOverview(data: CollegeBoxCollections, days: number): 
 }
 
 export type PilotDay = { day: string; sessions: number; checkIns: number };
-export type PilotClass = { key: string; label: string; students: number; installed: number; notificationsOn: number; sessions: number; records: number; present: number; checkIns: number; verified: number };
-export type PilotTeacher = { id: string; name: string; sessions: number; manualSessions: number; lastSessionAt: Date | null; waitingReview: number };
-export type CollegePilotDetail = { college: CollegePilotRow; days: PilotDay[]; classes: PilotClass[]; teachers: PilotTeacher[] };
+export type PilotClass = { key: string; label: string; invited: number; students: number; onApp: number; installed: number; notificationsOn: number; checkedInStudents: number; sessions: number; records: number; present: number; checkIns: number; verified: number };
+export type PilotTeacher = { id: string; name: string; sessions: number; totalSessions: number; manualSessions: number; lastSessionAt: Date | null; waitingReview: number; device: "android" | "ios" | "desktop" | "other" | null; installed: boolean; lastSeenAt: Date | null };
+// One step of a role's journey from invitation to taking attendance; `of` is the step it is measured against.
+export type FunnelStep = { key: string; label: string; count: number; of: number | null; base?: string; hint?: string };
+export type RoleFunnel = { steps: FunnelStep[]; devices: { android: number; ios: number; desktop: number; other: number } };
+export type CollegeSetup = {
+  admins: number;
+  programs: number;
+  classes: number;
+  subjects: number;
+  batches: number;
+  invitations: { role: "student" | "teacher" | "admin"; waiting: number; expired: number; accepted: number; revoked: number }[];
+  pendingApproval: number;
+  inactiveMembers: number;
+  emails: { sent: number; failed: number; queued: number };
+};
+export type CollegePilotDetail = { college: CollegePilotRow; days: PilotDay[]; classes: PilotClass[]; teachers: PilotTeacher[]; teacherFunnel: RoleFunnel; studentFunnel: RoleFunnel; setup: CollegeSetup };
 
 // One college in detail: day by day, class by class and teacher by teacher.
 export async function collegePilotDetail(data: CollegeBoxCollections, institutionId: ObjectId, days: number): Promise<CollegePilotDetail | null> {
@@ -121,7 +135,8 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
   const since = windowStart(days);
   const timezone = college.timezone || "Asia/Kolkata";
   const match = { institutionId };
-  const [totals, perDay, checkInsPerDay, sessionClasses, students, devices, programs, teacherSessions, teacherReview, teacherMembers] = await Promise.all([
+  const now = new Date();
+  const [totals, perDay, checkInsPerDay, sessionClasses, students, devices, programs, teacherSessions, teacherReview, teacherMembers, invites, classInvites, classCheckIns, memberStates, allDevices, teachersEver, studentsCheckedIn, emails, subjects, batches] = await Promise.all([
     collegeTotals(data, since, match),
     data.attendanceSessions.aggregate<{ _id: string; sessions: number }>([
       { $match: { institutionId, openedAt: { $gte: since }, state: { $ne: "CANCELLED" } } },
@@ -163,6 +178,48 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
       { $group: { _id: "$session.teacherId", count: { $sum: 1 } } },
     ]).toArray(),
     data.memberships.find({ institutionId, role: "teacher", status: "APPROVED" }, { projection: { userId: 1, "staffProfile.fullName": 1 } }).toArray(),
+    // Invitations by role and where they stand.
+    data.staffInvites.aggregate<{ _id: { role: "student" | "teacher" | "admin"; state: string }; count: number }>([
+      { $match: { institutionId } },
+      { $group: { _id: { role: "$role", state: { $cond: [{ $ne: ["$status", "ACTIVE"] }, "$status", { $cond: [{ $gt: ["$expiresAt", now] }, "WAITING", "EXPIRED"] }] } }, count: { $sum: 1 } } },
+    ]).toArray(),
+    data.staffInvites.aggregate<{ _id: { batchId: ObjectId; classId: ObjectId }; count: number }>([
+      { $match: { institutionId, role: "student", status: { $ne: "REVOKED" }, "studentPlacement.classId": { $type: "objectId" } } },
+      { $group: { _id: { batchId: "$studentPlacement.batchId", classId: "$studentPlacement.classId" }, count: { $sum: 1 } } },
+    ]).toArray(),
+    // Students in each class who checked in at least once in the period.
+    data.attendanceRecords.aggregate<{ _id: { batchId: ObjectId; classId: ObjectId }; students: number }>([
+      { $match: { institutionId, checkedInAt: { $gte: since } } },
+      { $lookup: { from: "attendanceSessions", localField: "sessionId", foreignField: "_id", pipeline: [{ $project: { batchId: 1, classId: 1 } }], as: "session" } },
+      { $unwind: "$session" },
+      { $group: { _id: { batchId: "$session.batchId", classId: "$session.classId" }, students: { $addToSet: "$studentId" } } },
+      { $project: { students: { $size: "$students" } } },
+    ]).toArray(),
+    data.memberships.aggregate<{ _id: { role: string; status: string }; count: number }>([
+      { $match: { institutionId } },
+      { $group: { _id: { role: "$role", status: "$status" }, count: { $sum: 1 } } },
+    ]).toArray(),
+    // Each person's most recent device, for teachers and students alike.
+    data.userDevices.aggregate<{ _id: ObjectId; role: string; platform: "android" | "ios" | "desktop" | "other"; installed: boolean; reachable: number; lastSeenAt: Date }>([
+      { $match: { institutionId, role: { $in: ["student", "teacher"] } } },
+      { $sort: { lastSeenAt: -1 } },
+      { $group: { _id: "$userId", role: { $first: "$role" }, platform: { $first: "$platform" }, installed: { $max: "$installed" }, reachable: { $max: { $cond: [{ $eq: [{ $type: "$push.endpoint" }, "string"] }, 1, 0] } }, lastSeenAt: { $max: "$lastSeenAt" } } },
+    ]).toArray(),
+    data.attendanceSessions.aggregate<{ _id: ObjectId; sessions: number }>([
+      { $match: { institutionId, state: { $ne: "CANCELLED" } } },
+      { $group: { _id: "$teacherId", sessions: { $sum: 1 } } },
+    ]).toArray(),
+    data.attendanceRecords.aggregate<{ _id: null; ever: number; period: number }>([
+      { $match: { institutionId, checkedInAt: { $type: "date" } } },
+      { $group: { _id: "$studentId", last: { $max: "$checkedInAt" } } },
+      { $group: { _id: null, ever: { $sum: 1 }, period: { $sum: { $cond: [{ $gte: ["$last", since] }, 1, 0] } } } },
+    ]).toArray(),
+    data.emailOutbox.aggregate<{ _id: string; count: number }>([
+      { $match: { institutionId, kind: "INVITATION" } },
+      { $group: { _id: "$status", count: { $sum: 1 } } },
+    ]).toArray(),
+    data.subjects.countDocuments({ institutionId, status: "ACTIVE" }),
+    data.batches.countDocuments({ institutionId, status: "ACTIVE" }),
   ]);
 
   // Every day in the window, including quiet ones, in the college's time zone.
@@ -180,7 +237,7 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
   for (const program of programs) for (const domain of program.domains ?? []) for (const item of domain.classes ?? []) className.set(item._id.toString(), item.name);
   const deviceByUser = new Map(devices.map((device) => [device._id.toString(), device]));
   const classes = new Map<string, PilotClass>();
-  const classOf = (key: string, label: string) => { if (!classes.has(key)) classes.set(key, { key, label, students: 0, installed: 0, notificationsOn: 0, sessions: 0, records: 0, present: 0, checkIns: 0, verified: 0 }); return classes.get(key)!; };
+  const classOf = (key: string, label: string) => { if (!classes.has(key)) classes.set(key, { key, label, invited: 0, students: 0, onApp: 0, installed: 0, notificationsOn: 0, checkedInStudents: 0, sessions: 0, records: 0, present: 0, checkIns: 0, verified: 0 }); return classes.get(key)!; };
   for (const row of sessionClasses) Object.assign(classOf(`${row._id.batchId}:${row._id.classId}`, row.label), { sessions: row.sessions, records: row.records, present: row.present, checkIns: row.checkIns, verified: row.verified });
   for (const member of students) {
     const profile = member.studentProfile;
@@ -188,26 +245,84 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
     const item = classOf(`${profile.batchId}:${profile.classId}`, className.get(profile.classId.toString()) ?? "Class");
     item.students += 1;
     const device = deviceByUser.get(member.userId.toString());
+    if (device) item.onApp += 1;
     if (device?.installed) item.installed += 1;
     if (device?.reachable) item.notificationsOn += 1;
   }
+  // Labels come from the sessions or the catalog; a class with invitations only uses the catalog name.
+  for (const row of classInvites) classOf(`${row._id.batchId}:${row._id.classId}`, className.get(row._id.classId.toString()) ?? "Class").invited = row.count;
+  for (const row of classCheckIns) { const item = classes.get(`${row._id.batchId}:${row._id.classId}`); if (item) item.checkedInStudents = row.students; }
+  const batchLabel = new Map((await data.batches.find({ institutionId }, { projection: { label: 1 } }).toArray()).map((batch) => [batch._id.toString(), batch.label]));
+  for (const item of classes.values()) if (!item.label.includes(" · ")) { const label = batchLabel.get(item.key.split(":")[0]); if (label) item.label = `${item.label} · ${label}`; }
 
   // Teachers: everyone approved, including those who haven't run a session yet.
   const review = new Map(teacherReview.map((row) => [row._id.toString(), row.count]));
+  const lastDevice = new Map(allDevices.map((device) => [device._id.toString(), device]));
+  const everRan = new Map(teachersEver.map((row) => [row._id.toString(), row.sessions]));
+  const teacherFacts = (id: string) => { const device = lastDevice.get(id); return { totalSessions: everRan.get(id) ?? 0, device: device?.platform ?? null, installed: Boolean(device?.installed), lastSeenAt: device?.lastSeenAt ?? null }; };
   const ran = new Map(teacherSessions.map((row) => [row._id.toString(), row]));
   const teachers: PilotTeacher[] = teacherMembers.map((member) => {
     const id = member.userId.toString();
     const row = ran.get(id);
-    return { id, name: row?.name ?? member.staffProfile?.fullName ?? "Teacher", sessions: row?.sessions ?? 0, manualSessions: row?.manualSessions ?? 0, lastSessionAt: row?.lastSessionAt ?? null, waitingReview: review.get(id) ?? 0 };
+    return { id, name: row?.name ?? member.staffProfile?.fullName ?? "Teacher", sessions: row?.sessions ?? 0, manualSessions: row?.manualSessions ?? 0, lastSessionAt: row?.lastSessionAt ?? null, waitingReview: review.get(id) ?? 0, ...teacherFacts(id) };
   });
-  for (const row of teacherSessions) if (!teachers.some((teacher) => teacher.id === row._id.toString())) teachers.push({ id: row._id.toString(), name: row.name, sessions: row.sessions, manualSessions: row.manualSessions, lastSessionAt: row.lastSessionAt, waitingReview: review.get(row._id.toString()) ?? 0 });
+  for (const row of teacherSessions) if (!teachers.some((teacher) => teacher.id === row._id.toString())) teachers.push({ id: row._id.toString(), name: row.name, sessions: row.sessions, manualSessions: row.manualSessions, lastSessionAt: row.lastSessionAt, waitingReview: review.get(row._id.toString()) ?? 0, ...teacherFacts(row._id.toString()) });
   teachers.sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name));
+
+  // From invitation to taking attendance, for each role.
+  const invitation = (role: string, state: string) => invites.find((row) => row._id.role === role && row._id.state === state)?.count ?? 0;
+  const members = (role: string, status: string) => memberStates.find((row) => row._id.role === role && row._id.status === status)?.count ?? 0;
+  const joinedIds = (role: "teacher" | "student") => new Set((role === "teacher" ? teacherMembers : students).map((member) => member.userId.toString()));
+  const roleDevices = (role: "teacher" | "student") => { const ids = joinedIds(role); return allDevices.filter((device) => ids.has(device._id.toString())); };
+  const deviceMix = (list: typeof allDevices) => ({ android: list.filter((d) => d.platform === "android").length, ios: list.filter((d) => d.platform === "ios").length, desktop: list.filter((d) => d.platform === "desktop").length, other: list.filter((d) => d.platform === "other").length });
+  const funnelFor = (role: "teacher" | "student"): RoleFunnel => {
+    const used = roleDevices(role);
+    const joined = members(role, "APPROVED");
+    const invited = invitation(role, "ACCEPTED") + invitation(role, "WAITING") + invitation(role, "EXPIRED");
+    const waiting = invitation(role, "WAITING");
+    const expired = invitation(role, "EXPIRED");
+    const pending = members(role, "PENDING") + members(role, "INVITED");
+    const phones = used.filter((device) => device.platform === "android" || device.platform === "ios");
+    const installed = used.filter((device) => device.installed).length;
+    const active = used.filter((device) => device.lastSeenAt >= since).length;
+    const iphonesNotInstalled = used.filter((device) => device.platform === "ios" && !device.installed).length;
+    const steps: FunnelStep[] = [
+      { key: "invited", label: "Invited", count: invited, of: null, hint: [waiting ? `${waiting} links not used yet` : "", expired ? `${expired} expired unused` : "", invitation(role, "REVOKED") ? `${invitation(role, "REVOKED")} revoked` : ""].filter(Boolean).join(" · ") || undefined },
+      { key: "joined", label: "Joined", count: joined, of: invited || null, base: "Invited", hint: pending ? `${pending} waiting for approval` : undefined },
+      { key: "used", label: "Used the app", count: used.length, of: joined, base: "Joined", hint: used.length ? `${phones.length} on a phone` : undefined },
+      { key: "installed", label: "Installed it", count: installed, of: used.length, base: "Used the app", hint: role === "student" && iphonesNotInstalled ? `${iphonesNotInstalled} on iPhone without it installed, so no notifications` : undefined },
+    ];
+    if (role === "student") steps.push({ key: "notifications", label: "Notifications on", count: used.filter((device) => device.reachable).length, of: used.length, base: "Used the app" });
+    if (role === "teacher") {
+      const ran = [...everRan.keys()].filter((id) => joinedIds("teacher").has(id)).length;
+      steps.push({ key: "attendance", label: "Took attendance", count: ran, of: joined, base: "Joined", hint: `${teacherSessions.length} in the last ${days} days` });
+    } else {
+      steps.push({ key: "attendance", label: "Checked in", count: studentsCheckedIn[0]?.ever ?? 0, of: joined, base: "Joined", hint: `${studentsCheckedIn[0]?.period ?? 0} in the last ${days} days` });
+    }
+    steps.push({ key: "active", label: `Active in ${days} days`, count: active, of: joined, base: "Joined" });
+    return { steps, devices: deviceMix(used) };
+  };
+  const emailCount = (statuses: string[]) => emails.filter((row) => statuses.includes(row._id)).reduce((sum, row) => sum + row.count, 0);
+  const classCount = programs.reduce((sum, program) => sum + (program.domains ?? []).reduce((inner, domain) => inner + (domain.classes?.length ?? 0), 0), 0);
 
   return {
     college: { id: institutionId.toString(), name: college.name, timezone, ...(totals.get(institutionId.toString()) ?? empty()) },
     days: dayList,
     classes: [...classes.values()].sort((a, b) => a.label.localeCompare(b.label)),
     teachers,
+    teacherFunnel: funnelFor("teacher"),
+    studentFunnel: funnelFor("student"),
+    setup: {
+      admins: members("admin", "APPROVED"),
+      programs: programs.length,
+      classes: classCount,
+      subjects,
+      batches,
+      invitations: (["teacher", "student", "admin"] as const).map((role) => ({ role, waiting: invitation(role, "WAITING"), expired: invitation(role, "EXPIRED"), accepted: invitation(role, "ACCEPTED"), revoked: invitation(role, "REVOKED") })),
+      pendingApproval: memberStates.filter((row) => row._id.status === "PENDING" || row._id.status === "INVITED").reduce((sum, row) => sum + row.count, 0),
+      inactiveMembers: memberStates.filter((row) => row._id.status === "REJECTED" || row._id.status === "DEACTIVATED").reduce((sum, row) => sum + row.count, 0),
+      emails: { sent: emailCount(["SENT", "DELIVERED"]), failed: emailCount(["FAILED", "BOUNCED"]), queued: emailCount(["QUEUED", "PROCESSING"]) },
+    },
   };
 }
 

@@ -1242,7 +1242,11 @@ describe("isolated MongoDB workflows", () => {
     expect(detail.days).toHaveLength(7);
     expect(detail.days.at(-1)).toMatchObject({ sessions: 1, checkIns: 1 });
     expect(detail.classes).toEqual([expect.objectContaining({ label: "CS-1 · 2026-2030", students: 1, installed: 1, sessions: 1, verified: 1 })]);
-    expect(detail.teachers).toEqual([expect.objectContaining({ id: teacherId.toString(), sessions: 1 })]);
+    expect(detail.teachers).toEqual([expect.objectContaining({ id: teacherId.toString(), sessions: 1, totalSessions: 1, device: null })]);
+    const step = (funnel: typeof detail.studentFunnel, key: string) => funnel.steps.find((item) => item.key === key)?.count;
+    expect([step(detail.studentFunnel, "joined"), step(detail.studentFunnel, "used"), step(detail.studentFunnel, "installed"), step(detail.studentFunnel, "notifications"), step(detail.studentFunnel, "attendance")]).toEqual([1, 1, 1, 1, 1]);
+    expect([step(detail.teacherFunnel, "joined"), step(detail.teacherFunnel, "used"), step(detail.teacherFunnel, "attendance")]).toEqual([1, 0, 1]);
+    expect(detail.setup).toMatchObject({ admins: 1, programs: 1, classes: 1, subjects: 2, batches: 1, pendingApproval: 1 });
 
     const webhook = vi.fn(async () => new Response("ok"));
     vi.stubGlobal("fetch", webhook);
