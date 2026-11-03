@@ -307,6 +307,25 @@ export const collectionValidators: Record<CollectionName, Document> = {
       ...timestamps,
     },
   ),
+  errorEvents: objectSchema(
+    ["signature", "day", "source", "route", "message", "count", "firstAt", "lastAt", "expiresAt"],
+    {
+      signature: { bsonType: "string", pattern: "^[0-9a-f]{32}$" },
+      day: { bsonType: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+      source: { enum: ["server", "api", "browser"] },
+      route: { bsonType: "string", maxLength: 200 },
+      method: { bsonType: ["string", "null"], maxLength: 10 },
+      message: { bsonType: "string", maxLength: 300 },
+      digest: { bsonType: ["string", "null"], maxLength: 64 },
+      institutionId: { bsonType: ["objectId", "null"] },
+      role: { enum: ["student", "teacher", "admin", null] },
+      count: number,
+      firstAt: date,
+      lastAt: date,
+      alertedAt: { bsonType: ["date", "null"] },
+      expiresAt: date,
+    },
+  ),
   auditEvents: objectSchema(
     ["institutionId", "actorId", "action", "resourceType", "resourceId", "createdAt"],
     {
@@ -389,6 +408,9 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "regularizationRequests", key: { institutionId: 1, teacherId: 1, status: 1, createdAt: -1 } },
   { collection: "regularizationRequests", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
   { collection: "regularizationRequests", key: { institutionId: 1, groupId: 1 } },
+  { collection: "errorEvents", key: { signature: 1, day: 1 }, options: { unique: true } },
+  { collection: "errorEvents", key: { lastAt: -1 } },
+  { collection: "errorEvents", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
 ];
 
 export const obsoleteIndexes: Partial<Record<CollectionName, string[]>> = {

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { MongoServerError } from "mongodb";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
+import { describeError, recordError } from "@/lib/monitoring/errors";
 
 const DEFAULT_MAX_BODY_BYTES = 32_768;
 
@@ -74,6 +75,9 @@ export function withApiGuard<Arguments extends unknown[]>(handler: (request: Req
       if (error instanceof SyntaxError) return NextResponse.json({ error: "Request body must contain valid JSON." }, { status: 400 });
       if (error instanceof MongoServerError && error.code === 11000) return NextResponse.json({ error: "This record already exists. Refresh before retrying." }, { status: 409 });
       console.error("API request failed", { type: error instanceof Error ? error.name : "UnknownError" });
+      // After the response, so a database outage doesn't also hold up the error reply (outside a request, now).
+      const report = () => recordError({ source: "api", route: new URL(request.url).pathname, method: request.method, message: describeError(error) });
+      try { after(report); } catch { void report(); }
       return NextResponse.json({ error: "The service is temporarily unavailable. Please try again." }, { status: 503 });
     }
   };

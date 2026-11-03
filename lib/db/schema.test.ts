@@ -15,7 +15,7 @@ describe("MongoDB schema definitions", () => {
   });
 
   it("requires institutionId on every tenant-owned collection", () => {
-    const globalCollections = new Set(["users", "institutions", "rateLimitBuckets", "platformOperators"]);
+    const globalCollections = new Set(["users", "institutions", "rateLimitBuckets", "platformOperators", "errorEvents"]);
     for (const name of collectionNames) {
       if (globalCollections.has(name)) continue;
       expect(collectionValidators[name].required).toContain("institutionId");

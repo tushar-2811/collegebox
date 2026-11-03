@@ -9,11 +9,11 @@ import { Button } from "@/components/ui/button";
 import { promptInstall, useInstallState } from "@/lib/install/install-state";
 import { cn } from "@/lib/utils";
 
-type LocationState = "granted" | "prompt" | "denied" | "unknown" | "checking";
+export type LocationState = "granted" | "prompt" | "denied" | "unknown" | "checking";
 
 // Location permission as the browser reports it, kept current if the person changes it in their phone's settings.
 // Older iPhones have no permissions API; there we only know once a reading is asked for.
-function useLocationPermission() {
+export function useLocationPermission() {
   const [state, setState] = useState<LocationState>("checking");
   useEffect(() => {
     let status: PermissionStatus | null = null;

@@ -19,8 +19,8 @@ const inputSchema = z.object({
 // Marks several students in one session present at once: the live roster's one-tap Approve and "Approve all in review"
 // (sent after the teacher's Undo window), and the manual-attendance roster's Mark present / Mark absent. Same rules as a
 // single review: own session in the current semester, or an administrator; marking present after closing counts as a
-// teacher regularization; open requests for those records close. Marking absent is only for a session still open,
-// and never overrides a location-verified check-in.
+// teacher regularization; open requests for those records close. Marking absent never overrides a location-verified
+// check-in, and after closing applies only to check-ins still waiting for review.
 async function markPresent(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
@@ -39,14 +39,15 @@ async function markPresent(request: Request, { params }: { params: Promise<{ id:
   const actorId = new ObjectId(user.id);
   const status = parsed.data.status;
   const absent = status === "ABSENT";
-  if (absent && session.state !== "OPEN") return NextResponse.json({ error: "Attendance is already closed. Students can be marked absent only while it is open." }, { status: 409 });
-  const reason = parsed.data.reason ?? (absent ? "Marked absent by teacher in class." : "Confirmed by teacher in class.");
+  // After closing, absent is only a review decision on a check-in still waiting for one.
+  const reviewOnly = absent && session.state !== "OPEN";
+  const reason = parsed.data.reason ?? (reviewOnly ? "Not confirmed by teacher in review." : absent ? "Marked absent by teacher in class." : "Confirmed by teacher in class.");
 
   const marked = await withTransaction(async (database, transaction) => {
     const transactionData = collections(database);
     const now = new Date();
     // Already-present records are left alone, so a repeated request changes nothing.
-    const records = await transactionData.attendanceRecords.find({ _id: { $in: recordIds }, institutionId, sessionId, status: { $in: absent ? ["NOT_MARKED", "PRESENT_UNVERIFIED", "PRESENT_MANUAL"] : ["NOT_MARKED", "ABSENT", "PRESENT_UNVERIFIED"] } }, { session: transaction }).toArray();
+    const records = await transactionData.attendanceRecords.find({ _id: { $in: recordIds }, institutionId, sessionId, status: { $in: reviewOnly ? ["PRESENT_UNVERIFIED"] : absent ? ["NOT_MARKED", "PRESENT_UNVERIFIED", "PRESENT_MANUAL"] : ["NOT_MARKED", "ABSENT", "PRESENT_UNVERIFIED"] } }, { session: transaction }).toArray();
     if (!records.length) return [];
     const ids = records.map((record) => record._id);
     const regularized = session.state === "CLOSED" && !absent ? { regularizedAt: now, regularizedBy: "TEACHER" as const } : {};

@@ -83,6 +83,14 @@ Anonymous requests (for example the sign-in exchange, limited to 10 per minute) 
 
 All downloads and uploads are Excel (XLSX) only, including the student and teacher roster imports, their templates and the post-import invitation-link lists; CSV is not offered anywhere. PDF downloads were removed, and any other `format` (including `pdf` or `csv`) returns 400. XLSX exports stream their data without a row cap and preserve names in any script. Colleges that need paper copies print from Excel. Verify the actual college names and report template. Large summary groups and report queries still require load testing against the hosting tier.
 
+## Monitoring And Alerts
+
+- **Errors.** Server errors (page renders, route handlers, the API guard's 503s) and browser errors (uncaught errors, crashed pages) are saved in `errorEvents`, grouped by page and message per day, kept 30 days, with email addresses and long ids/tokens removed. Operators see them on `/platform/pilot`.
+- **Error alerts.** Set `ALERT_WEBHOOK_URL` in Vercel to a Slack, Discord or Google Chat incoming webhook. Each new kind of error is posted once an hour at most, with how many times it happened that day. The dashboard shows whether alerts are on.
+- **Uptime.** An outage can't report itself, so watch `/api/health` from outside: in UptimeRobot (free), add an HTTP(s) monitor for `https://<your domain>/api/health` every 5 minutes, alerting the same chat or your email. It returns 503 when MongoDB is unreachable or production configuration is incomplete.
+- **Scheduler.** The dashboard flags sessions still open five minutes after they should have closed, which means the Cloudflare cron has stopped.
+- Adding `errorEvents` needs `npm run db:schema` against each database before the release that uses it.
+
 ## Recovery And Operations
 
 - Monitor `/api/health`, which returns only a generic state and is unavailable when production configuration is incomplete or MongoDB is unreachable. Add alerts for scheduler failures, API error rates, export failures and database capacity.
