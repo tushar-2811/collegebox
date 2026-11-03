@@ -22,7 +22,7 @@ export function InstallPrompt() {
     <>
       <aside className="install-prompt" aria-label="Install CollegeBox">
         <span className="install-prompt-icon" aria-hidden><Smartphone size={20} /></span>
-        <div>
+        <div className="install-prompt-text">
           <strong>Get the CollegeBox app</strong>
           <p>{ios ? "Add it to your Home Screen to check in faster and get notified when class starts." : "Open attendance in one tap, full screen, with notifications."}</p>
         </div>
