@@ -93,6 +93,11 @@ async function collegeTotals(data: CollegeBoxCollections, since: Date, match: Do
   return totals;
 }
 
+// A date as YYYY-MM-DD in a time zone (the counters' day).
+function dayIn(date: Date, timezone: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
 export function windowStart(days: number, now = new Date()) {
   return new Date(now.getTime() - days * 86_400_000);
 }
@@ -126,7 +131,9 @@ export type CollegeSetup = {
   inactiveMembers: number;
   emails: { sent: number; failed: number; queued: number };
 };
-export type CollegePilotDetail = { college: CollegePilotRow; days: PilotDay[]; classes: PilotClass[]; teachers: PilotTeacher[]; teacherFunnel: RoleFunnel; studentFunnel: RoleFunnel; setup: CollegeSetup };
+// A count of something that went wrong or was declined in the period, by reason.
+export type PilotProblem = { event: string; reason: string | null; role: string | null; count: number };
+export type CollegePilotDetail = { college: CollegePilotRow; days: PilotDay[]; classes: PilotClass[]; teachers: PilotTeacher[]; teacherFunnel: RoleFunnel; studentFunnel: RoleFunnel; setup: CollegeSetup; problems: PilotProblem[] };
 
 // One college in detail: day by day, class by class and teacher by teacher.
 export async function collegePilotDetail(data: CollegeBoxCollections, institutionId: ObjectId, days: number): Promise<CollegePilotDetail | null> {
@@ -136,7 +143,7 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
   const timezone = college.timezone || "Asia/Kolkata";
   const match = { institutionId };
   const now = new Date();
-  const [totals, perDay, checkInsPerDay, sessionClasses, students, devices, programs, teacherSessions, teacherReview, teacherMembers, invites, classInvites, classCheckIns, memberStates, allDevices, teachersEver, studentsCheckedIn, emails, subjects, batches] = await Promise.all([
+  const [totals, perDay, checkInsPerDay, sessionClasses, students, devices, programs, teacherSessions, teacherReview, teacherMembers, invites, classInvites, classCheckIns, memberStates, allDevices, teachersEver, studentsCheckedIn, emails, subjects, batches, opened, profiles, milestones, locatedStudents, locatedTeachers, counters] = await Promise.all([
     collegeTotals(data, since, match),
     data.attendanceSessions.aggregate<{ _id: string; sessions: number }>([
       { $match: { institutionId, openedAt: { $gte: since }, state: { $ne: "CANCELLED" } } },
@@ -220,6 +227,25 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
     ]).toArray(),
     data.subjects.countDocuments({ institutionId, status: "ACTIVE" }),
     data.batches.countDocuments({ institutionId, status: "ACTIVE" }),
+    // Opened links: recorded when the page opens in a browser; an accepted invitation was necessarily opened.
+    data.staffInvites.aggregate<{ _id: string; count: number }>([
+      { $match: { institutionId, status: { $ne: "REVOKED" }, $or: [{ openedAt: { $type: "date" } }, { status: "ACCEPTED" }] } },
+      { $group: { _id: "$role", count: { $sum: 1 } } },
+    ]).toArray(),
+    // Signed in but never finished their details (the onboarding form).
+    data.memberships.aggregate<{ _id: string; count: number }>([
+      { $match: { institutionId, status: "APPROVED", $or: [{ studentProfile: { $type: "object" } }, { staffProfile: { $type: "object" } }] } },
+      { $group: { _id: "$role", count: { $sum: 1 } } },
+    ]).toArray(),
+    data.userMilestones.find({ institutionId }, { projection: { userId: 1, role: 1, steps: 1 } }).toArray(),
+    // Anyone whose location reached CollegeBox had allowed it, including before milestones were recorded.
+    data.attendanceRecords.distinct("studentId", { institutionId, distanceMetres: { $gte: 0 } }),
+    data.attendanceSessions.distinct("teacherId", { institutionId, teacherLocationEvidenceId: { $type: "objectId" } }),
+    data.funnelCounters.aggregate<{ _id: { event: string; reason: string | null; role: string | null }; count: number }>([
+      { $match: { institutionId, day: { $gte: dayIn(since, timezone) } } },
+      { $group: { _id: { event: "$event", reason: "$reason", role: "$role" }, count: { $sum: "$count" } } },
+      { $sort: { count: -1 } },
+    ]).toArray(),
   ]);
 
   // Every day in the window, including quiet ones, in the college's time zone.
@@ -278,6 +304,12 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
   const funnelFor = (role: "teacher" | "student"): RoleFunnel => {
     const used = roleDevices(role);
     const joined = members(role, "APPROVED");
+    const linkOpened = opened.find((row) => row._id === role)?.count ?? 0;
+    const finished = profiles.find((row) => row._id === role)?.count ?? 0;
+    const ids = joinedIds(role);
+    const allowed = new Set([...milestones.filter((item) => item.steps.locationAllowed).map((item) => item.userId.toString()), ...(role === "student" ? locatedStudents : locatedTeachers).map((id) => id.toString())].filter((id) => ids.has(id)));
+    const setupShown = milestones.filter((item) => item.role === role && item.steps.setupShown).length;
+    const setupDone = milestones.filter((item) => item.role === role && item.steps.setupDone).length;
     const invited = invitation(role, "ACCEPTED") + invitation(role, "WAITING") + invitation(role, "EXPIRED");
     const waiting = invitation(role, "WAITING");
     const expired = invitation(role, "EXPIRED");
@@ -288,18 +320,21 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
     const iphonesNotInstalled = used.filter((device) => device.platform === "ios" && !device.installed).length;
     const steps: FunnelStep[] = [
       { key: "invited", label: "Invited", count: invited, of: null, hint: [waiting ? `${waiting} links not used yet` : "", expired ? `${expired} expired unused` : "", invitation(role, "REVOKED") ? `${invitation(role, "REVOKED")} revoked` : ""].filter(Boolean).join(" · ") || undefined },
-      { key: "joined", label: "Joined", count: joined, of: invited || null, base: "Invited", hint: pending ? `${pending} waiting for approval` : undefined },
-      { key: "used", label: "Used the app", count: used.length, of: joined, base: "Joined", hint: used.length ? `${phones.length} on a phone` : undefined },
+      { key: "opened", label: "Opened the link", count: linkOpened, of: invited || null, base: "Invited" },
+      { key: "joined", label: "Signed in", count: joined, of: linkOpened || null, base: "Opened the link", hint: pending ? `${pending} waiting for approval` : undefined },
+      { key: "details", label: "Finished details", count: finished, of: joined, base: "Signed in", hint: joined - finished > 0 ? `${joined - finished} signed in but left the details form` : undefined },
+      { key: "used", label: "Used the app", count: used.length, of: finished, base: "Finished details", hint: used.length ? `${phones.length} on a phone` : undefined },
+      { key: "location", label: "Allowed location", count: allowed.size, of: used.length, base: "Used the app", hint: setupShown ? `Setup screen: ${setupDone} of ${setupShown} finished it` : undefined },
       { key: "installed", label: "Installed it", count: installed, of: used.length, base: "Used the app", hint: role === "student" && iphonesNotInstalled ? `${iphonesNotInstalled} on iPhone without it installed, so no notifications` : undefined },
     ];
     if (role === "student") steps.push({ key: "notifications", label: "Notifications on", count: used.filter((device) => device.reachable).length, of: used.length, base: "Used the app" });
     if (role === "teacher") {
       const ran = [...everRan.keys()].filter((id) => joinedIds("teacher").has(id)).length;
-      steps.push({ key: "attendance", label: "Took attendance", count: ran, of: joined, base: "Joined", hint: `${teacherSessions.length} in the last ${days} days` });
+      steps.push({ key: "attendance", label: "Took attendance", count: ran, of: finished, base: "Finished details", hint: `${teacherSessions.length} in the last ${days} days` });
     } else {
-      steps.push({ key: "attendance", label: "Checked in", count: studentsCheckedIn[0]?.ever ?? 0, of: joined, base: "Joined", hint: `${studentsCheckedIn[0]?.period ?? 0} in the last ${days} days` });
+      steps.push({ key: "attendance", label: "Checked in", count: studentsCheckedIn[0]?.ever ?? 0, of: finished, base: "Finished details", hint: `${studentsCheckedIn[0]?.period ?? 0} in the last ${days} days` });
     }
-    steps.push({ key: "active", label: `Active in ${days} days`, count: active, of: joined, base: "Joined" });
+    steps.push({ key: "active", label: `Active in ${days} days`, count: active, of: finished, base: "Finished details" });
     return { steps, devices: deviceMix(used) };
   };
   const emailCount = (statuses: string[]) => emails.filter((row) => statuses.includes(row._id)).reduce((sum, row) => sum + row.count, 0);
@@ -310,6 +345,7 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
     days: dayList,
     classes: [...classes.values()].sort((a, b) => a.label.localeCompare(b.label)),
     teachers,
+    problems: counters.map((row) => ({ event: row._id.event, reason: row._id.reason, role: row._id.role, count: row.count })),
     teacherFunnel: funnelFor("teacher"),
     studentFunnel: funnelFor("student"),
     setup: {
@@ -326,15 +362,20 @@ export async function collegePilotDetail(data: CollegeBoxCollections, institutio
   };
 }
 
-export type PilotHealth = { errors: { id: string; source: string; route: string; message: string; count: number; lastAt: Date; college: string | null }[]; errorsToday: number; overdueSessions: number };
+export type PilotHealth = { errors: { id: string; source: string; route: string; message: string; count: number; lastAt: Date; college: string | null }[]; errorsToday: number; overdueSessions: number; uninvitedSignIns: number };
 
 // Across CollegeBox: recent errors and whether the scheduler that closes sessions is keeping up.
 export async function pilotHealth(data: CollegeBoxCollections): Promise<PilotHealth> {
   const dayAgo = windowStart(1);
-  const [errors, overdueSessions] = await Promise.all([
+  const [errors, overdueSessions, uninvited] = await Promise.all([
     data.errorEvents.find({ lastAt: { $gte: windowStart(7) } }).sort({ lastAt: -1 }).limit(25).toArray(),
     // The cron closes expired sessions every minute; several minutes overdue means it has stopped.
     data.attendanceSessions.countDocuments({ state: "OPEN", closesAt: { $lt: new Date(Date.now() - 5 * 60_000) } }),
+    // Sign-ins by accounts no college invited: often a student using a different Google account from the invited one.
+    data.funnelCounters.aggregate<{ count: number }>([
+      { $match: { institutionId: null, event: "sign_in_failed", lastAt: { $gte: windowStart(7) } } },
+      { $group: { _id: null, count: { $sum: "$count" } } },
+    ]).toArray(),
   ]);
   const ids = [...new Set(errors.map((error) => error.institutionId?.toString()).filter((id): id is string => Boolean(id)))];
   const names = new Map((ids.length ? await data.institutions.find({ _id: { $in: ids.map((id) => new ObjectId(id)) } }, { projection: { name: 1 } }).toArray() : []).map((college) => [college._id.toString(), college.name]));
@@ -342,5 +383,6 @@ export async function pilotHealth(data: CollegeBoxCollections): Promise<PilotHea
     errors: errors.map((error) => ({ id: error._id.toString(), source: error.source, route: error.route, message: error.message, count: error.count, lastAt: error.lastAt, college: error.institutionId ? names.get(error.institutionId.toString()) ?? null : null })),
     errorsToday: errors.filter((error) => error.lastAt >= dayAgo).reduce((sum, error) => sum + error.count, 0),
     overdueSessions,
+    uninvitedSignIns: uninvited[0]?.count ?? 0,
   };
 }

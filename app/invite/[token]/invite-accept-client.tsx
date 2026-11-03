@@ -4,6 +4,7 @@ import { ArrowRight, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { trackInviteOpened } from "@/lib/analytics/track";
 import { firebaseAuthErrorMessage } from "@/lib/firebase/auth-errors";
 import { clearFirebaseIdentity, establishGoogleSession, isFirebaseClientConfigured, pendingGoogleRedirect, startGoogleSignIn } from "@/lib/firebase/client";
 
@@ -24,6 +25,7 @@ export function InviteAcceptClient({
   const [state, setState] = useState<"idle" | "current" | "google">("idle");
   const [error, setError] = useState<string | null>(null);
   const redirectHandled = useRef(false);
+  useEffect(() => { trackInviteOpened(token); }, [token]);
   useEffect(() => {
     let active = true;
     if (isFirebaseClientConfigured) void pendingGoogleRedirect().then(async (result) => {

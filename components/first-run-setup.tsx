@@ -9,9 +9,14 @@ import { useNotificationStatus, useToggle } from "@/components/notification-cont
 import { useLocationPermission } from "@/components/phone-permissions";
 import { Button } from "@/components/ui/button";
 import { useInstallState } from "@/lib/install/install-state";
+import { track } from "@/lib/analytics/track";
 import { cn } from "@/lib/utils";
 
 const DONE_KEY = "collegebox-setup-done";
+
+function markDone() {
+  try { window.localStorage.setItem(DONE_KEY, "1"); } catch { /* private mode: asked again next visit */ }
+}
 
 function done() {
   try { return window.localStorage.getItem(DONE_KEY) === "1"; } catch { return false; }
@@ -62,14 +67,19 @@ export function FirstRunSetup({ role }: { role: "student" | "teacher" }) {
     if (phase !== "waiting" || !ready || skipHere) return;
     queueMicrotask(() => {
       if (done()) setPhase("closed");
-      else if (allSet) finish();
+      else if (allSet) { markDone(); setPhase("closed"); }
       else setPhase("open");
     });
   }, [allSet, phase, ready, skipHere]);
-  useEffect(() => { if (phase === "open" && !dialog.current?.open) dialog.current?.showModal(); }, [phase]);
+  useEffect(() => {
+    if (phase !== "open" || dialog.current?.open) return;
+    dialog.current?.showModal();
+    track("setup_shown");
+  }, [phase]);
 
   function finish() {
-    try { window.localStorage.setItem(DONE_KEY, "1"); } catch { /* private mode: asked again next visit */ }
+    track(allSet ? "setup_done" : "setup_skipped");
+    markDone();
     dialog.current?.close();
     setPhase("closed");
   }
@@ -77,9 +87,9 @@ export function FirstRunSetup({ role }: { role: "student" | "teacher" }) {
   function allowLocation() {
     setAsking(true);
     navigator.geolocation.getCurrentPosition(
-      () => { setAsking(false); setLocation("granted"); },
+      () => { setAsking(false); setLocation("granted"); track("location_allowed"); },
       // Code 1 is a refusal; a timeout or weak signal indoors still means permission was given.
-      (error) => { setAsking(false); setLocation(error.code === 1 ? "denied" : "granted"); },
+      (error) => { setAsking(false); setLocation(error.code === 1 ? "denied" : "granted"); track(error.code === 1 ? "location_denied" : "location_allowed"); },
       { enableHighAccuracy: false, timeout: 15_000, maximumAge: 600_000 },
     );
   }

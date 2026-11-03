@@ -1939,3 +1939,5 @@ a.filter-chip { display: inline-flex; align-items: center; text-decoration: none
   .pilot-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pilot-funnel li { grid-template-columns: 100px minmax(0, 1fr) 36px 40px; }
 }
+.pilot-note { margin: -8px 0 0; }
+.pilot-problems td:nth-child(2) { white-space: normal; min-width: 220px; }

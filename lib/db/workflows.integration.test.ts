@@ -59,6 +59,7 @@ import { POST as decideMany } from "@/app/api/v1/regularization-requests/decide/
 import { DELETE as deleteSession, GET as readSession, PATCH as updateSession } from "@/app/api/v1/sessions/[id]/route";
 import { collegePilotDetail, pilotHealth, pilotOverview } from "@/lib/data/pilot-metrics";
 import { recordError } from "@/lib/monitoring/errors";
+import { POST as funnelEvent } from "@/app/api/v1/funnel-events/route";
 import { GET as liveClasses } from "@/app/api/v1/check-ins/live/route";
 import { GET as studentQuickLook } from "@/app/api/v1/sessions/[id]/students/[studentId]/route";
 import { GET as lowAttendanceDownload } from "@/app/api/v1/reports/low-attendance/route";
@@ -1260,6 +1261,37 @@ describe("isolated MongoDB workflows", () => {
     // One alert for the three.
     expect(webhook).toHaveBeenCalledTimes(1);
     expect((await pilotHealth(data)).errorsToday).toBe(3);
+  });
+
+  it("records the funnel compactly: first-time milestones, daily counts of failures, and opened invitations", async () => {
+    const data = collections(state.database!);
+    const send = (body: Record<string, string>, user: AppUser | null = actor(studentId, "student")) => requestUsers.run(user as AppUser, () => funnelEvent(request("/api/v1/funnel-events", "POST", body)));
+    expect((await send({ event: "location_allowed" })).status).toBe(200);
+    expect((await send({ event: "location_allowed" })).status).toBe(200);
+    expect((await send({ event: "check_in_failed", reason: "location_blocked" })).status).toBe(200);
+    expect((await send({ event: "check_in_failed", reason: "location_blocked" })).status).toBe(200);
+    expect((await send({ event: "not_a_real_event" })).status).toBe(400);
+    const milestones = await data.userMilestones.find({ userId: studentId }).toArray();
+    expect(milestones).toHaveLength(1);
+    expect(milestones[0].steps.locationAllowed).toBeInstanceOf(Date);
+    expect(await data.funnelCounters.findOne({ institutionId, event: "check_in_failed", reason: "location_blocked" })).toMatchObject({ count: 2, role: "student" });
+
+    // The server counts its own failures: a wrong code.
+    state.user = actor(studentId, "student");
+    expect((await checkIn(request("/api/v1/check-ins", "POST", { code: "000000", location: null }))).status).toBe(404);
+    expect(await data.funnelCounters.findOne({ institutionId, event: "check_in_failed", reason: "code_wrong_or_closed" })).toMatchObject({ count: 1 });
+
+    // Opening an invitation link needs no account.
+    state.user = actor(adminId, "admin");
+    const invitation = await (await issueInvite(request("/api/v1/staff-invites", "POST", { email: "opener@test.example", role: "student", sendEmail: false, studentPlacement: { fullName: "Link Opener", rollNumber: "OPEN-1", enrollmentNumber: "EN-OPEN-1", programId: programId.toString(), batchId: batchId.toString(), domainId: domainId.toString(), classId: classId.toString() } }))).json();
+    const token = new URL(invitation.inviteUrl).pathname.split("/").pop()!;
+    expect((await send({ event: "invite_opened", token }, null)).status).toBe(200);
+    expect((await data.staffInvites.findOne({ _id: new ObjectId(invitation.invite.id) }))?.openedAt).toBeInstanceOf(Date);
+
+    const detail = (await collegePilotDetail(data, institutionId, 7))!;
+    const step = (key: string) => detail.studentFunnel.steps.find((item) => item.key === key)?.count;
+    expect([step("invited"), step("opened"), step("location")]).toEqual([1, 1, 1]);
+    expect(detail.problems).toEqual(expect.arrayContaining([{ event: "check_in_failed", reason: "location_blocked", role: "student", count: 2 }]));
   });
 
   it("gives the session's teacher a quick look at a student, and lists today's sessions", async () => {

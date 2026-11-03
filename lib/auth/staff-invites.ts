@@ -30,6 +30,12 @@ export async function getActiveStaffInvite(database: Db, token: string) {
   return collections(database).staffInvites.findOne({ tokenHash, status: "ACTIVE", expiresAt: { $gt: new Date() } });
 }
 
+// Any invitation for a link, whatever its state (for counting why a link didn't work). Null for a malformed link.
+export async function findInviteByToken(database: Db, token: string) {
+  if (!TOKEN_PATTERN.test(token)) return null;
+  return collections(database).staffInvites.findOne({ tokenHash: hashStaffInviteToken(token) }, { projection: { institutionId: 1, role: 1, status: 1, expiresAt: 1, openedAt: 1 } });
+}
+
 export async function validateStudentPlacement(database: Db, institutionId: ObjectId, placement: StudentPlacement, session?: ClientSession) {
   const data = collections(database);
   const program = await data.programs.findOne({ _id: placement.programId, institutionId, status: "ACTIVE" }, { session });

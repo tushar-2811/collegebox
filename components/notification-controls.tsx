@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { currentDevice, disableNotifications, enableNotifications, type DeviceState } from "@/lib/push/client";
+import { track } from "@/lib/analytics/track";
 
 export type NotificationStatus = { device: DeviceState; publicKey: string | null; on: boolean };
 
@@ -57,6 +58,8 @@ export function useToggle(status: NotificationStatus | null, setStatus: (status:
     const result = await enableNotifications(status.publicKey).catch(() => "failed" as const);
     setBusy(false);
     setStatus({ ...status, device: currentDevice(), on: result === "on" });
+    if (result === "on") track("notifications_allowed");
+    else if (result === "denied") track("notifications_denied");
     if (result === "on") toast.show("Notifications are on. You'll hear when attendance opens.");
     else if (result === "failed") toast.show("Notifications couldn't be turned on. Try again.", { tone: "error" });
   }

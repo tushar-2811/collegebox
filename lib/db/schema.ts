@@ -1,5 +1,5 @@
 import type { CreateIndexesOptions, Document, IndexSpecification } from "mongodb";
-import { collectionNames, type CollectionName } from "@/lib/db/models";
+import { collectionNames, MILESTONES, type CollectionName } from "@/lib/db/models";
 
 const objectId = { bsonType: "objectId" };
 const date = { bsonType: "date" };
@@ -157,6 +157,7 @@ export const collectionValidators: Record<CollectionName, Document> = {
       expiresAt: date,
       acceptedAt: date,
       acceptedByUserId: objectId,
+      openedAt: date,
       ...timestamps,
     },
   ),
@@ -307,6 +308,29 @@ export const collectionValidators: Record<CollectionName, Document> = {
       ...timestamps,
     },
   ),
+  userMilestones: objectSchema(
+    ["institutionId", "userId", "role", "steps", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      userId: objectId,
+      role: { enum: ["student", "teacher", "admin"] },
+      steps: { bsonType: "object", additionalProperties: false, properties: Object.fromEntries(MILESTONES.map((key) => [key, date])) },
+      ...timestamps,
+    },
+  ),
+  funnelCounters: objectSchema(
+    ["institutionId", "day", "event", "reason", "role", "count", "lastAt", "expiresAt"],
+    {
+      institutionId: { bsonType: ["objectId", "null"] },
+      day: { bsonType: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+      event: { bsonType: "string", maxLength: 40 },
+      reason: { bsonType: ["string", "null"], maxLength: 40 },
+      role: { enum: ["student", "teacher", "admin", null] },
+      count: number,
+      lastAt: date,
+      expiresAt: date,
+    },
+  ),
   errorEvents: objectSchema(
     ["signature", "day", "source", "route", "message", "count", "firstAt", "lastAt", "expiresAt"],
     {
@@ -408,6 +432,9 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "regularizationRequests", key: { institutionId: 1, teacherId: 1, status: 1, createdAt: -1 } },
   { collection: "regularizationRequests", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
   { collection: "regularizationRequests", key: { institutionId: 1, groupId: 1 } },
+  { collection: "userMilestones", key: { institutionId: 1, userId: 1 }, options: { unique: true } },
+  { collection: "funnelCounters", key: { institutionId: 1, day: 1, event: 1, reason: 1, role: 1 }, options: { unique: true } },
+  { collection: "funnelCounters", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
   { collection: "errorEvents", key: { signature: 1, day: 1 }, options: { unique: true } },
   { collection: "errorEvents", key: { lastAt: -1 } },
   { collection: "errorEvents", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },

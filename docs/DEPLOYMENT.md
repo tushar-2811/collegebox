@@ -89,7 +89,8 @@ All downloads and uploads are Excel (XLSX) only, including the student and teach
 - **Error alerts.** Set `ALERT_WEBHOOK_URL` in Vercel to a Slack, Discord or Google Chat incoming webhook. Each new kind of error is posted once an hour at most, with how many times it happened that day. The dashboard shows whether alerts are on.
 - **Uptime.** An outage can't report itself, so watch `/api/health` from outside: in UptimeRobot (free), add an HTTP(s) monitor for `https://<your domain>/api/health` every 5 minutes, alerting the same chat or your email. It returns 503 when MongoDB is unreachable or production configuration is incomplete.
 - **Scheduler.** The dashboard flags sessions still open five minutes after they should have closed, which means the Cloudflare cron has stopped.
-- Adding `errorEvents` needs `npm run db:schema` against each database before the release that uses it.
+- **Funnel tracking.** `userMilestones` holds one document per person with the first time they reached each phone-only step (setup screen, location, notifications, install prompt); `funnelCounters` holds daily counts of failures and refusals by reason (check-in, sign-in, invitation links), kept 120 days. Invitations record `openedAt` when the link is opened in a browser. Nothing goes to third parties. Both appear on `/platform/pilot/<college>`.
+- Adding `errorEvents`, `userMilestones` and `funnelCounters` (and the invitation `openedAt` field) needs `npm run db:schema` against each database before the release that uses them.
 
 ## Recovery And Operations
 

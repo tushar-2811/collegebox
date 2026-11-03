@@ -8,6 +8,7 @@ import { NotificationSettings } from "@/components/notification-controls";
 import { Button } from "@/components/ui/button";
 import { promptInstall, useInstallState } from "@/lib/install/install-state";
 import { cn } from "@/lib/utils";
+import { track } from "@/lib/analytics/track";
 
 export type LocationState = "granted" | "prompt" | "denied" | "unknown" | "checking";
 
@@ -59,9 +60,9 @@ function LocationRow({ role }: { role: "student" | "teacher" | "admin" }) {
   function ask() {
     setAsking(true);
     navigator.geolocation.getCurrentPosition(
-      () => { setAsking(false); setState("granted"); },
+      () => { setAsking(false); setState("granted"); track("location_allowed"); },
       // Code 1 is a refusal; a timeout or weak signal still means permission was given.
-      (error) => { setAsking(false); setState(error.code === 1 ? "denied" : "granted"); },
+      (error) => { setAsking(false); setState(error.code === 1 ? "denied" : "granted"); track(error.code === 1 ? "location_denied" : "location_allowed"); },
       { enableHighAccuracy: false, timeout: 15_000, maximumAge: 600_000 },
     );
   }
