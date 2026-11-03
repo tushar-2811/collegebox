@@ -1,18 +1,19 @@
 "use client";
 
-import { Bell, CheckCircle2, LoaderCircle, MapPin, Smartphone } from "lucide-react";
-import Image from "next/image";
+import { Bell, LoaderCircle, MapPin, X } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { InstallGuide } from "@/components/install-guide";
+import { useEffect, useState } from "react";
+import { offersInstall } from "@/components/install-prompt";
 import { useNotificationStatus, useToggle } from "@/components/notification-controls";
 import { useLocationPermission } from "@/components/phone-permissions";
 import { Button } from "@/components/ui/button";
 import { useInstallState } from "@/lib/install/install-state";
 import { track } from "@/lib/analytics/track";
-import { cn } from "@/lib/utils";
 
 const DONE_KEY = "collegebox-setup-done";
+// Android hands over its install event a moment after the page loads; wait that long before deciding the app can't
+// be installed here, so the permission banner doesn't flash up just before the install one.
+const INSTALL_GRACE_MS = 3000;
 
 function markDone() {
   try { window.localStorage.setItem(DONE_KEY, "1"); } catch { /* private mode: asked again next visit */ }
@@ -22,65 +23,62 @@ function done() {
   try { return window.localStorage.getItem(DONE_KEY) === "1"; } catch { return false; }
 }
 
-function Step({ icon, title, detail, state, children }: { icon: ReactNode; title: string; detail: ReactNode; state: "on" | "off" | "blocked"; children?: ReactNode }) {
-  return (
-    <li className={cn("setup-step", state)}>
-      <span className="setup-step-icon" aria-hidden>{state === "on" ? <CheckCircle2 size={20} /> : icon}</span>
-      <div className="setup-step-main">
-        <strong>{title}</strong>
-        <p>{detail}</p>
-        {children}
-      </div>
-    </li>
-  );
-}
-
-// The first time someone opens CollegeBox on a phone: ask for location (and, for students, notifications) up front,
-// in one place, with what each is for, so check-in is a single tap later and nothing asks again in the middle of a
-// class. Shown once per phone (the installed app counts as its own phone, which is when iPhones can allow
-// notifications); "Skip for now" also ends it, and Settings → This phone has the same switches.
+// Asks for location (and, for students, notifications) up front, one small banner at a time, so check-in is a single
+// tap later and nothing asks in the middle of a class. Installing comes first: while the install banner is up this
+// waits, so in a phone's browser it appears only once the app is installed and opened, or the person chose "Not now",
+// or the phone can't install it. Shown once per phone (the installed app counts as its own phone on iPhones); the ✕
+// ends it, and Settings → This phone has the same switches.
 export function FirstRunSetup({ role }: { role: "student" | "teacher" }) {
   const pathname = usePathname();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [location, setLocation] = useLocationPermission();
   const [notifications, setNotifications] = useNotificationStatus();
   const { busy, turnOn } = useToggle(notifications, setNotifications);
   const install = useInstallState();
   const [asking, setAsking] = useState(false);
-  const [guide, setGuide] = useState(false);
   const [phase, setPhase] = useState<"waiting" | "open" | "closed">("waiting");
 
   const student = role === "student";
-  // Notifications are only offered where this phone can show them: a student, the app set up for them, and a phone
-  // that supports them (iPhones only once CollegeBox is on the Home Screen).
   const device = notifications?.device;
-  const notifyRelevant = student && Boolean(notifications?.publicKey) && device?.support !== "unsupported" && device?.support !== "update-ios";
+  // Notifications are only offered where this phone can show them right now (iPhones only once CollegeBox is on the
+  // Home Screen, which the install banner covers).
+  const notifyRelevant = student && Boolean(notifications?.publicKey) && device?.support !== "unsupported" && device?.support !== "update-ios" && device?.support !== "needs-install";
   const notifyOn = Boolean(notifications?.on);
-  const ready = location !== "checking" && (!student || notifications !== null);
+  const needLocation = location !== "granted" && location !== "denied" && location !== "checking";
+  const needNotify = notifyRelevant && !notifyOn && device?.permission !== "denied";
+  const step = needLocation ? "location" : needNotify ? "notifications" : null;
   const allSet = location === "granted" && (!notifyRelevant || notifyOn);
-  // Taking attendance (checking in, starting or running a session) asks for location itself; a setup screen there
-  // would only get in the way mid-class.
+  const ready = location !== "checking" && (!student || notifications !== null) && install !== null;
+  const installFirst = install !== null && offersInstall(install);
+  // Taking attendance (checking in, starting or running a session) asks for location itself; a banner there would only
+  // get in the way mid-class.
   const skipHere = ["/student/check-in", "/teacher/start", "/teacher/session"].some((path) => pathname.startsWith(path));
 
-  // Decided once, when the permissions are known: already set up here, everything already allowed, or ask.
+  // Decided once, when the permissions are known and installing isn't being suggested: already set up here,
+  // nothing left to ask, or ask.
   useEffect(() => {
-    if (phase !== "waiting" || !ready || skipHere) return;
-    queueMicrotask(() => {
+    if (phase !== "waiting" || !ready || skipHere || installFirst) return;
+    const decide = () => {
       if (done()) setPhase("closed");
-      else if (allSet) { markDone(); setPhase("closed"); }
-      else setPhase("open");
-    });
-  }, [allSet, phase, ready, skipHere]);
-  useEffect(() => {
-    if (phase !== "open" || dialog.current?.open) return;
-    dialog.current?.showModal();
-    track("setup_shown");
-  }, [phase]);
+      else if (!step) { markDone(); setPhase("closed"); }
+      else { setPhase("open"); track("setup_shown"); }
+    };
+    const timer = window.setTimeout(decide, install?.way === "manual" ? INSTALL_GRACE_MS : 0);
+    return () => window.clearTimeout(timer);
+  }, [installFirst, install?.way, phase, ready, skipHere, step]);
 
-  function finish() {
-    track(allSet ? "setup_done" : "setup_skipped");
+  // Each answer moves to the next question; once nothing is left the banner goes.
+  useEffect(() => {
+    if (phase !== "open" || step) return;
+    queueMicrotask(() => {
+      track(allSet ? "setup_done" : "setup_skipped");
+      markDone();
+      setPhase("closed");
+    });
+  }, [allSet, phase, step]);
+
+  function close() {
+    track("setup_skipped");
     markDone();
-    dialog.current?.close();
     setPhase("closed");
   }
 
@@ -94,32 +92,19 @@ export function FirstRunSetup({ role }: { role: "student" | "teacher" }) {
     );
   }
 
-  if (phase !== "open") return null;
-  const locationUse = student ? "Only at the moment you check in, to confirm you're in the classroom. Never in the background." : "Only when you start attendance, to mark where the classroom is. Never in the background.";
-  const needsInstall = device?.support === "needs-install";
+  if (phase !== "open" || !step || skipHere) return null;
+  const askLocation = step === "location";
   return (
-    <dialog ref={dialog} className="review-dialog setup-dialog" aria-labelledby="setup-title" onCancel={(event) => { event.preventDefault(); finish(); }}>
-      <header className="setup-head">
-        <Image src="/icon/192" alt="" width={44} height={44} loading="eager" unoptimized />
-        <div>
-          <h2 id="setup-title">Set up CollegeBox on this phone</h2>
-          <p>{student ? "Two quick permissions, asked once, so marking attendance is one tap." : "One quick permission, asked once, so starting attendance is one tap."}</p>
-        </div>
-      </header>
-      <ol className="setup-steps">
-        <Step icon={<MapPin size={20} />} title="Location" state={location === "granted" ? "on" : location === "denied" ? "blocked" : "off"} detail={location === "denied" ? "Blocked. Allow location for CollegeBox in your phone's settings, or from Settings → This phone later." : locationUse}>
-          {location === "granted" ? <span className="setup-ok">Allowed</span> : location !== "denied" ? <Button onClick={allowLocation} disabled={asking}>{asking ? <LoaderCircle className="spin" size={17} /> : <MapPin size={17} />} Allow location</Button> : null}
-        </Step>
-        {notifyRelevant ? (
-          <Step icon={needsInstall ? <Smartphone size={20} /> : <Bell size={20} />} title="Notifications" state={notifyOn ? "on" : device?.permission === "denied" ? "blocked" : "off"} detail={notifyOn ? "You'll get one when a teacher opens attendance for your class." : needsInstall ? "On iPhone, notifications work once CollegeBox is on your Home Screen. Add it, open it from there, and you'll be asked here again." : device?.permission === "denied" ? "Blocked on this phone. You can turn them on later in Settings → This phone." : "Know the moment your teacher opens attendance, without keeping the app open. At most a few a day."}>
-            {notifyOn ? <span className="setup-ok">On</span> : needsInstall && install ? <Button variant="secondary" onClick={() => setGuide(true)}><Smartphone size={17} /> Add to Home Screen</Button> : device?.permission !== "denied" ? <Button onClick={() => void turnOn()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Bell size={17} />} Turn on notifications</Button> : null}
-          </Step>
-        ) : null}
-      </ol>
-      <div className="setup-actions">
-        {allSet ? <Button onClick={finish}>Done</Button> : <Button variant="ghost" onClick={finish}>Skip for now</Button>}
+    <aside className="phone-banner" aria-label="Set up CollegeBox">
+      <span className="phone-banner-icon" aria-hidden>{askLocation ? <MapPin size={20} /> : <Bell size={20} />}</span>
+      <div className="phone-banner-text">
+        <strong>{askLocation ? "Allow location" : "Turn on class alerts"}</strong>
+        <p>{askLocation ? (student ? "Confirms you're in class when you check in. Never used in the background." : "Marks where your class is when you start attendance. Never in the background.") : "Know the moment your teacher opens attendance."}</p>
       </div>
-      {guide && install ? <InstallGuide state={install} onClose={() => setGuide(false)} /> : null}
-    </dialog>
+      {askLocation
+        ? <Button onClick={allowLocation} disabled={asking}>{asking ? <LoaderCircle className="spin" size={17} /> : <MapPin size={17} />} Allow location</Button>
+        : <Button onClick={() => void turnOn()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Bell size={17} />} Turn on</Button>}
+      <button type="button" className="phone-banner-close" aria-label="Not now" onClick={close}><X size={18} /></button>
+    </aside>
   );
 }
