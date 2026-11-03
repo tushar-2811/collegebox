@@ -20,6 +20,7 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { captureBestLocation } from "@/lib/location/capture";
 import { takeWarmLocation, warmUpLocation } from "@/lib/location/warm-up";
 import { LocationHelp, type LocationIssue } from "@/components/location-help";
+import { NotificationOffer } from "@/components/notification-controls";
 import { checkInFeedback } from "@/lib/feedback/check-in-feedback";
 
 type Step =
@@ -335,6 +336,7 @@ export function CheckInClient({
                 verified.
               </p>
               <StandingLine standing={standing} />
+              <NotificationOffer />
               <ButtonLink href="/student">Back to dashboard</ButtonLink>
             </div>
           ) : null}
@@ -350,6 +352,7 @@ export function CheckInClient({
                 automatically marked absent.
               </p>
               <StandingLine standing={standing} pending />
+              <NotificationOffer />
               <ButtonLink href="/student">Back to dashboard</ButtonLink>
             </div>
           ) : null}
