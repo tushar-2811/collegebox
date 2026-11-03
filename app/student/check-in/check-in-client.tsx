@@ -22,6 +22,7 @@ import { takeWarmLocation, warmUpLocation } from "@/lib/location/warm-up";
 import { LocationHelp, type LocationIssue } from "@/components/location-help";
 import { NotificationOffer } from "@/components/notification-controls";
 import { checkInFeedback } from "@/lib/feedback/check-in-feedback";
+import { track } from "@/lib/analytics/track";
 
 type Step =
   | "code"
@@ -160,6 +161,7 @@ export function CheckInClient({
       if (session && Date.now() > new Date(session.closesAt).getTime() + 30_000) {
         waiting.current = null;
         setError("The class closed before your phone reconnected. Ask your teacher to mark you present.");
+        track("check_in_failed", "offline_class_closed");
         setStep("error");
         return;
       }
@@ -201,6 +203,7 @@ export function CheckInClient({
       // GeolocationPositionError code 1 means permission was refused; anything else is a weak or missing reading.
       const blocked = typeof caught === "object" && caught !== null && "code" in caught && caught.code === 1;
       setLocationIssue(blocked ? "blocked" : "weak");
+      track("check_in_failed", blocked ? "location_blocked" : "location_weak");
       setError(blocked
         ? "Location is blocked for this site, so CollegeBox couldn't check you're in the room."
         : "Your phone couldn't find a location reading in time.");

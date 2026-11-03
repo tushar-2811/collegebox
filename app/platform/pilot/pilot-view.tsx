@@ -28,6 +28,8 @@ export function PilotOverviewView({ email, days, colleges, health, alerts, now }
         <div className={alerts ? "pilot-health-item good" : "pilot-health-item warn"}><BellRing size={18} aria-hidden /><span><strong>{alerts ? "Error alerts on" : "Error alerts off"}</strong>{alerts ? " · sent to your chat" : " · set ALERT_WEBHOOK_URL"}</span></div>
       </section>
 
+      {health.uninvitedSignIns ? <p className="record-note pilot-note">{health.uninvitedSignIns} sign-in {health.uninvitedSignIns === 1 ? "attempt" : "attempts"} in the last 7 days came from Google accounts no college invited. Usually a student signing in with a different account from the invited one.</p> : null}
+
       <section className="metric-grid">
         <MetricCard label="Students on the app" value={pct(sum("studentsOnApp"), sum("students"))} detail={`${sum("studentsOnApp")} of ${sum("students")} · ${pct(sum("installed"), sum("studentsOnApp"))} installed it`} accent="indigo" icon={Smartphone} />
         <MetricCard label="Notifications on" value={pct(sum("notificationsOn"), sum("students"))} detail={`${sum("notificationsOn")} students can be told when class starts`} accent="sun" icon={BellRing} />

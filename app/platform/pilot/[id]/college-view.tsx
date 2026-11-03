@@ -49,6 +49,27 @@ export function CollegePilotView({ email, days, detail, now }: { email: string; 
       </div>
 
       <section className="surface">
+        <div className="surface-header"><h2>Why things fail</h2><span className="record-note">Last {days} days · counted as they happen</span></div>
+        {detail.problems.length ? (
+          <div className="data-table-wrap">
+            <table className="data-table pilot-table pilot-problems">
+              <thead><tr><th>What happened</th><th>Why</th><th>Who</th><th className="num">Times</th></tr></thead>
+              <tbody>
+                {detail.problems.map((problem) => (
+                  <tr key={`${problem.event}:${problem.reason}:${problem.role}`}>
+                    <td>{problemNames[problem.event] ?? problem.event}</td>
+                    <td>{problem.reason ? reasonNames[problem.reason] ?? problem.reason : "—"}</td>
+                    <td>{problem.role ? roleNames[problem.role] ?? problem.role : "Unknown"}</td>
+                    <td className="num">{problem.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="surface-body record-note">Nothing has failed in the last {days} days, or tracking began after it did.</p>}
+      </section>
+
+      <section className="surface">
         <div className="surface-header"><h2>Setup and invitations</h2><span className="record-note">All time</span></div>
         <div className="pilot-setup">
           <dl className="pilot-facts">
@@ -154,7 +175,17 @@ const deviceName = { android: "Android", ios: "iPhone", desktop: "Computer", oth
 
 // How far down a step is from the one it's measured against.
 const rate = (step: FunnelStep) => (step.of ? Math.min(1, step.count / step.of) : null);
-const verbs: Record<string, string> = { joined: "joined", used: "opened the app", installed: "installed it", notifications: "turned notifications on", attendance: "taken part in attendance", active: "used it recently" };
+const verbs: Record<string, string> = { opened: "opened the link", joined: "signed in", details: "finished their details", used: "opened the app", location: "allowed location", installed: "installed it", notifications: "turned notifications on", attendance: "taken part in attendance", active: "used it recently" };
+
+// What each counted problem means, in plain words.
+const problemNames: Record<string, string> = { check_in_failed: "Check-in failed", sign_in_failed: "Sign-in failed", invite_unusable: "Invitation link didn't work", location_denied: "Refused location", notifications_denied: "Refused notifications", setup_skipped: "Skipped the setup screen", install_dismissed: "Dismissed the install prompt" };
+const reasonNames: Record<string, string> = {
+  code_wrong_or_closed: "Wrong code, or class already closed", class_closed: "Class had closed", manual_session: "Teacher was marking manually", code_required: "Teacher required the code", not_on_roster: "Not on this class's roster", already_recorded: "Already marked", closed_while_checking_in: "Class closed mid-check-in",
+  location_blocked: "Location blocked on the phone", location_weak: "No location reading in time", offline_class_closed: "Phone was offline until class closed",
+  not_invited: "Account not invited", wrong_google_account: "Used a different Google account", invite_expired_or_used: "Invitation expired or used", invite_not_usable: "Invitation couldn't be used", google_not_verified: "Google sign-in couldn't be verified", stale_sign_in: "Sign-in took too long", unverified_google_account: "Unverified Google account",
+  expired: "Expired (links last 7 days)", already_used: "Already used", revoked: "Revoked", unknown_link: "Broken or mistyped link",
+};
+const roleNames: Record<string, string> = { student: "Students", teacher: "Teachers", admin: "Admins" };
 
 // The step where the most people are lost (at least two people missing), for the "Where it's stuck" summary.
 function biggestDrop(role: string, funnel: RoleFunnel) {
@@ -166,7 +197,7 @@ function biggestDrop(role: string, funnel: RoleFunnel) {
   if (!worst) return null;
   const step: FunnelStep = worst;
   // A low join rate is usually explained by the invitations themselves (unused or expired links).
-  const hint = step.key === "joined" ? funnel.steps[0].hint : step.hint;
+  const hint = step.key === "opened" || step.key === "joined" ? funnel.steps[0].hint : step.hint;
   return { role, from: step.base ?? "", to: step.label, missing: step.of! - step.count, of: step.of!, rate: pct(step.count, step.of!), verb: verbs[step.key] ?? "made it", hint };
 }
 
@@ -185,7 +216,8 @@ function Funnel({ title, funnel }: { title: string; funnel: RoleFunnel }) {
               <span className="pilot-funnel-label">{step.label}</span>
               <span className="pilot-funnel-bar" aria-hidden><span style={{ width: `${(step.count / top) * 100}%` }} /></span>
               <strong className="pilot-funnel-count">{step.count}</strong>
-              <span className="pilot-funnel-share">{share === null ? "" : pct(step.count, step.of!)}</span>
+              {/* Capped: people who joined before a step was recorded can outnumber the step before it. */}
+              <span className="pilot-funnel-share">{share === null ? "" : `${Math.round(share * 100)}%`}</span>
               {step.hint ? <span className="pilot-funnel-hint">{step.hint}</span> : null}
             </li>
           );

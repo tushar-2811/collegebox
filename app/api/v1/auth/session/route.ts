@@ -6,10 +6,19 @@ import { isFirebaseAdminConfigured } from "@/lib/env";
 import { dashboardFor, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, upsertUserFromFirebase } from "@/lib/auth/session";
 import { NotInvitedError } from "@/lib/auth/access";
 import { NOT_INVITED_CODE } from "@/lib/auth/invite-only";
-import { StaffInviteError } from "@/lib/auth/staff-invites";
+import { findInviteByToken, StaffInviteError } from "@/lib/auth/staff-invites";
+import { countEvent } from "@/lib/analytics/funnel";
+import { getDatabase } from "@/lib/db/mongodb";
 import { withApiGuard } from "@/lib/security/api-guard";
 
 const bodySchema = z.object({ idToken: z.string().min(1), inviteToken: z.string().optional() });
+
+// Counts why a sign-in failed, against the invitation's college when there is one (a stranger has none).
+async function signInFailed(inviteToken: string | undefined, reason: string, response: Response) {
+  const invite = inviteToken ? await findInviteByToken(await getDatabase(), inviteToken).catch(() => null) : null;
+  await countEvent({ institutionId: invite?.institutionId ?? null, event: "sign_in_failed", reason, role: invite?.role ?? null });
+  return response;
+}
 
 async function createSession(request: Request) {
   if (!isFirebaseAdminConfigured) {
@@ -24,9 +33,9 @@ async function createSession(request: Request) {
   try {
     const auth = getFirebaseAdminAuth();
     const decoded = await auth.verifyIdToken(parsed.data.idToken, true);
-    if (Date.now() - decoded.auth_time * 1000 > 5 * 60_000) return NextResponse.json({ error: "Sign in with Google again to create a fresh session." }, { status: 403 });
+    if (Date.now() - decoded.auth_time * 1000 > 5 * 60_000) return signInFailed(parsed.data.inviteToken, "stale_sign_in", NextResponse.json({ error: "Sign in with Google again to create a fresh session." }, { status: 403 }));
     if (!decoded.email_verified || decoded.firebase.sign_in_provider !== "google.com") {
-      return NextResponse.json({ error: "Use a verified Google account." }, { status: 403 });
+      return signInFailed(parsed.data.inviteToken, "unverified_google_account", NextResponse.json({ error: "Use a verified Google account." }, { status: 403 }));
     }
     const user = await upsertUserFromFirebase(decoded, parsed.data.inviteToken);
     const sessionCookie = await auth.createSessionCookie(parsed.data.idToken, {
@@ -42,9 +51,9 @@ async function createSession(request: Request) {
     });
     return NextResponse.json({ ok: true, redirectTo: dashboardFor(user) });
   } catch (error) {
-    if (error instanceof NotInvitedError) return NextResponse.json({ error: error.message, code: NOT_INVITED_CODE }, { status: 403 });
-    if (error instanceof StaffInviteError) return NextResponse.json({ error: error.message }, { status: error.status });
-    return NextResponse.json({ error: "Google sign-in could not be verified." }, { status: 401 });
+    if (error instanceof NotInvitedError) return signInFailed(parsed.data.inviteToken, "not_invited", NextResponse.json({ error: error.message, code: NOT_INVITED_CODE }, { status: 403 }));
+    if (error instanceof StaffInviteError) return signInFailed(parsed.data.inviteToken, error.status === 403 ? "wrong_google_account" : error.status === 410 ? "invite_expired_or_used" : "invite_not_usable", NextResponse.json({ error: error.message }, { status: error.status }));
+    return signInFailed(parsed.data.inviteToken, "google_not_verified", NextResponse.json({ error: "Google sign-in could not be verified." }, { status: 401 }));
   }
 }
 

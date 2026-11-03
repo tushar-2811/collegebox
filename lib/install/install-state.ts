@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { track } from "@/lib/analytics/track";
 
 // Whether CollegeBox can be (or already is) installed on this device, and how. Android browsers hand us an install
 // event we keep for the Install button; iPhones need the Share → Add to Home Screen steps, which only Safari (and
@@ -17,7 +18,7 @@ const notify = () => { cached = null; for (const listener of listeners) listener
 
 if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (event) => { event.preventDefault(); installEvent = event as InstallEvent; notify(); });
-  window.addEventListener("appinstalled", () => { installEvent = null; installedNow = true; notify(); });
+  window.addEventListener("appinstalled", () => { installEvent = null; installedNow = true; notify(); track("install_accepted"); });
 }
 
 function read(): InstallState {
@@ -43,8 +44,10 @@ export function useInstallState() {
 export async function promptInstall() {
   const event = installEvent;
   if (!event) return false;
+  track("install_prompt_shown");
   await event.prompt();
   const { outcome } = await event.userChoice;
+  if (outcome === "dismissed") track("install_dismissed");
   installEvent = null;
   if (outcome === "accepted") installedNow = true;
   notify();

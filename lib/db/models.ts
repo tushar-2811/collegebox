@@ -111,6 +111,8 @@ export type StaffInviteDocument = {
   expiresAt: Date;
   acceptedAt?: Date;
   acceptedByUserId?: ObjectId;
+  // When the link was first opened (the funnel's "opened the invitation").
+  openedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -401,6 +403,32 @@ export type ErrorEventDocument = {
   expiresAt: Date;
 };
 
+// The first time each person reached a step that only their phone knows about (the setup screen, permissions, the
+// install prompt), for the operator's funnel. One document per person and college; it never grows.
+export const MILESTONES = ["setupShown", "setupDone", "locationAllowed", "notificationsAllowed", "installPromptShown", "installAccepted"] as const;
+export type Milestone = (typeof MILESTONES)[number];
+export type UserMilestoneDocument = {
+  institutionId: ObjectId;
+  userId: ObjectId;
+  role: UserRole;
+  steps: Partial<Record<Milestone, Date>>;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+// How often something went wrong or was declined (a failed check-in and why, a refused permission, an unusable
+// invitation link), one document per college, day, event, reason and role, with a count. Kept 120 days.
+export type FunnelCounterDocument = {
+  institutionId: ObjectId | null;
+  day: string;
+  event: string;
+  reason: string | null;
+  role: UserRole | null;
+  count: number;
+  lastAt: Date;
+  expiresAt: Date;
+};
+
 export const collectionNames = [
   "users",
   "institutions",
@@ -422,6 +450,8 @@ export const collectionNames = [
   "regularizationRequests",
   "userDevices",
   "errorEvents",
+  "userMilestones",
+  "funnelCounters",
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];
@@ -447,6 +477,8 @@ export type CollegeBoxCollections = {
   regularizationRequests: Collection<RegularizationRequestDocument>;
   userDevices: Collection<UserDeviceDocument>;
   errorEvents: Collection<ErrorEventDocument>;
+  userMilestones: Collection<UserMilestoneDocument>;
+  funnelCounters: Collection<FunnelCounterDocument>;
 };
 
 export function collections(database: Db): CollegeBoxCollections {
@@ -471,5 +503,7 @@ export function collections(database: Db): CollegeBoxCollections {
     regularizationRequests: database.collection<RegularizationRequestDocument>("regularizationRequests"),
     userDevices: database.collection<UserDeviceDocument>("userDevices"),
     errorEvents: database.collection<ErrorEventDocument>("errorEvents"),
+    userMilestones: database.collection<UserMilestoneDocument>("userMilestones"),
+    funnelCounters: database.collection<FunnelCounterDocument>("funnelCounters"),
   };
 }
