@@ -1910,5 +1910,5 @@ a.filter-chip { display: inline-flex; align-items: center; text-decoration: none
   .roster-header > .request-actions { width: 100%; }
   .roster-header > .request-actions .button { flex: 1 1 auto; }
 }
-.pilot-table th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
+.pilot-table th { font-size: 0.6rem; letter-spacing: 0.03em; white-space: normal; vertical-align: bottom; line-height: 1.25; }
 .pilot-table td:first-child { white-space: normal; min-width: 180px; }
