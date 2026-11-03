@@ -35,13 +35,20 @@ export async function warmUpLocation() {
   if (inflight) return inflight;
   if (!(await locationAllowed())) return null;
   inflight = captureBestLocation({ maxWaitMs: 10_000 })
-    .then((reading) => {
-      latest = reading;
-      try { window.sessionStorage.setItem(KEY, JSON.stringify(reading)); } catch { /* private mode: memory only */ }
-      return reading;
-    }, () => null)
+    .then((reading) => { rememberLocation(reading); return reading; }, () => null)
     .finally(() => { inflight = null; });
   return inflight;
+}
+
+// A fresh reading taken earlier (on the home screen), without waiting for one under way.
+export function peekWarmLocation() {
+  return fresh(latest) ?? stored();
+}
+
+// Keeps a reading taken elsewhere (the live location on the check-in and start pages) for the next page.
+export function rememberLocation(reading: LocationReading) {
+  latest = reading;
+  try { window.sessionStorage.setItem(KEY, JSON.stringify(reading)); } catch { /* private mode: memory only */ }
 }
 
 // For the check-in: a fresh warmed-up reading, waiting for one under way; null if there's none.

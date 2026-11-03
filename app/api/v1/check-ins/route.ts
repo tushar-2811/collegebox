@@ -29,7 +29,7 @@ async function findEligibleSession(lookup: SessionLookup, userId: ObjectId, inst
   const database = await getDatabase();
   const data = collections(database);
   const session = await data.attendanceSessions.findOne({ institutionId, ...("code" in lookup ? { code: lookup.code } : { _id: new ObjectId(lookup.sessionId) }), state: "OPEN", closesAt: { $gt: new Date() } });
-  if (!session) return { error: "code" in lookup ? "That attendance code is invalid or the session has closed." : "This class is no longer taking attendance.", reason: "code" in lookup ? "code_wrong_or_closed" : "class_closed" } as const;
+  if (!session) return closedOrWrong(data, lookup, institutionId);
   // In manual attendance the teacher marks everyone from the roster; students don't check in.
   if (session.locationMode === "MANUAL") return { error: MANUAL_SESSION, code: "MANUAL_SESSION", reason: "manual_session" } as const;
   if ("sessionId" in lookup && session.requireCode) return { error: CODE_REQUIRED, code: "CODE_REQUIRED", reason: "code_required" } as const;
@@ -61,6 +61,25 @@ async function findEligibleSession(lookup: SessionLookup, userId: ObjectId, inst
     return { error: "This session does not match your approved program, batch, semester, and class.", reason: "not_on_roster" } as const;
   }
   return { attendanceRecord, database, enrollment, session } as const;
+}
+
+// "Attendance closed 2 min ago" when the class did take attendance today, so the student knows they were late rather
+// than wondering whether they typed the code wrong.
+async function closedOrWrong(data: ReturnType<typeof collections>, lookup: SessionLookup, institutionId: ObjectId): Promise<{ error: string; reason: string; code?: undefined }> {
+  const recent = new Date(Date.now() - 12 * 60 * 60_000);
+  const closed = await data.attendanceSessions.findOne({ institutionId, ...("code" in lookup ? { code: lookup.code } : { _id: new ObjectId(lookup.sessionId) }), closesAt: { $gt: recent } }, { sort: { closesAt: -1 }, projection: { closesAt: 1, closedAt: 1, state: 1 } });
+  if (!closed) return "code" in lookup
+    ? { error: "That code doesn't match any class taking attendance. Check the six digits your teacher is showing.", reason: "code_wrong" }
+    : { error: "This class is no longer taking attendance.", reason: "class_closed" };
+  return { error: `Attendance for this class closed ${closedAgo((closed.closedAt ?? closed.closesAt).getTime())}. Ask your teacher to mark you present.`, reason: "class_closed" };
+}
+
+function closedAgo(at: number) {
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 }
 
 // Counts why a check-in didn't go through, for the operator's funnel, then answers the student.
@@ -136,7 +155,7 @@ async function submitCheckIn(request: Request) {
     );
     return updatedRecord;
   });
-  if (!record) return failed(institutionId, "closed_while_checking_in", NextResponse.json({ error: "Attendance was already recorded or the session has closed." }, { status: 409 }));
+  if (!record) return failed(institutionId, "closed_while_checking_in", NextResponse.json({ error: "Attendance closed while you were checking in. Ask your teacher to mark you present." }, { status: 409 }));
   // The standing is a nicety for the success screen; a failure to compute it never fails the check-in.
   const standing = await checkInStanding(database, session, userId, outcome.status).catch(() => null);
   return rememberDevice(NextResponse.json({ ...outcome, standing }, { status: 201 }), device);

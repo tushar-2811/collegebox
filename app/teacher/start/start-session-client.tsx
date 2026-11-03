@@ -8,7 +8,7 @@ import { ProductShell } from "@/components/product-shell";
 import { Button, ButtonLink } from "@/components/ui/button";
 import type { RecentClassChoice, SubjectOption, TeacherClassOption } from "@/lib/data/live";
 import { LOCATION_ACCURACY_LIMIT_METRES } from "@/lib/domain/attendance";
-import { captureBestLocation, type LocationReading } from "@/lib/location/capture";
+import { useLiveLocation } from "@/lib/location/live";
 type SelectOption = { id: string; label: string };
 
 function uniqueOptions(options: SelectOption[]) {
@@ -26,13 +26,14 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
   const [sessionType, setSessionType] = useState<"LECTURE" | "LAB" | "">("");
   const [labGroupId, setLabGroupId] = useState("");
   const [duration, setDuration] = useState(5);
-  const [location, setLocation] = useState<LocationReading | null>(null);
+  // Read from the moment the page opens (when location is already allowed), while the teacher picks the class.
+  const live = useLiveLocation();
+  const location = live.reading;
   const [manualMode, setManualMode] = useState(false);
   const [requireCode, setRequireCode] = useState(false);
   const [manualReason, setManualReason] = useState("");
   const [requestKey, setRequestKey] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "locating" | "starting">("idle");
-  const [locatingAccuracy, setLocatingAccuracy] = useState<number | null>(null);
+  const [state, setState] = useState<"idle" | "starting">("idle");
   const [error, setError] = useState<string | null>(null);
   const [openSessionId, setOpenSessionId] = useState<string | null>(null);
 
@@ -71,20 +72,6 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
     setClassId(next?.classId ?? "");
   }
 
-  async function captureLocation() {
-    setRequestKey(null);
-    setState("locating");
-    setLocatingAccuracy(null);
-    setError(null);
-    try {
-      setLocation(await captureBestLocation({ onProgress: setLocatingAccuracy }));
-    } catch (caught) {
-      setError(caught instanceof Error && caught.message === "UNSUPPORTED" ? "This browser does not provide location access." : "Location permission is required before opening attendance.");
-    } finally {
-      setState("idle");
-    }
-  }
-
   // Recent classes the teacher can still start: the class must still be offered (in its batch's current semester), the
   // subject still active, and a lab group still present.
   const quickChoices = recent.flatMap((choice) => {
@@ -115,13 +102,19 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
     setState("starting");
     setError(null);
     setOpenSessionId(null);
+    // The reading is normally seconds old; one that went stale (a laptop that reads once) is read again first.
+    let anchor = location;
+    if (!manualMode) {
+      anchor = await live.waitFor(LOCATION_ACCURACY_LIMIT_METRES, 5000).catch(() => null);
+      if (!anchor) { setError("Couldn't read this device's location. Allow location for CollegeBox, or move near a window, and try again."); setState("idle"); return; }
+    }
     const identifier = requestKey ?? crypto.randomUUID();
     setRequestKey(identifier);
     try {
     const response = await fetch("/api/v1/sessions", {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": identifier },
-      body: JSON.stringify({ programId, batchId, termId, classId, subjectId, sessionType, labGroupId: sessionType === "LAB" && labGroupId ? labGroupId : null, durationMinutes: duration, requireCode, location: manualMode ? null : location, ...(manualMode ? { manualReason } : {}) }),
+      body: JSON.stringify({ programId, batchId, termId, classId, subjectId, sessionType, labGroupId: sessionType === "LAB" && labGroupId ? labGroupId : null, durationMinutes: duration, requireCode, location: manualMode ? null : anchor, ...(manualMode ? { manualReason } : {}) }),
     });
     const body = (await response.json().catch(() => null)) as { error?: string; id?: string; openSessionId?: string } | null;
     if (!response.ok || !body?.id) {
@@ -193,8 +186,9 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
           <div className="field session-duration-field"><label htmlFor="duration">Check-in window</label><select className="select" id="duration" value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value={5}>5 minutes</option><option value={8}>8 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option></select></div>
           {manualMode ? null : <label className="checkbox-row"><input type="checkbox" checked={requireCode} onChange={(event) => { setRequireCode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> <span>Students must type the code<span className="field-hint">Off: students in this class can also check in from the &ldquo;Class is live&rdquo; card on their home screen. Turn on if you suspect proxy check-ins; you can change it during the session.</span></span></label>}
           <label className="checkbox-row"><input type="checkbox" checked={manualMode} onChange={(event) => { setManualMode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> <span>Manual attendance<span className="field-hint">You mark every student present or absent yourself; students don&rsquo;t check in. They only get a notification that attendance has started.</span></span></label>
-          {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><Button variant={location ? "secondary" : "primary"} onClick={() => void captureLocation()} disabled={state !== "idle"}>{state === "locating" ? <LoaderCircle className="spin" size={18} /> : location ? <CheckCircle2 size={18} /> : <Crosshair size={18} />}{state === "locating" ? (locatingAccuracy ? `Improving accuracy · ±${Math.round(locatingAccuracy)} m` : "Finding location…") : location ? `Captured · ±${Math.round(location.accuracyMetres)} m` : "Capture location"}</Button></div>}
-          {weakLocation ? <div className="info-panel warning" role="status"><h3>Location too imprecise to verify students</h3><p>Your reading is accurate to ±{Math.round(location!.accuracyMetres)} m. Students are verified only when readings are within ±{LOCATION_ACCURACY_LIMIT_METRES} m, so every check-in would go to your review. Move near a window or open area and capture again, or use a phone instead of a laptop.</p><Button variant="secondary" onClick={() => void captureLocation()} disabled={state !== "idle"}><RotateCw size={17} /> Capture again</Button></div> : null}
+          {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><LocationStatus live={live} /></div>}
+          {weakLocation ? <div className="info-panel warning" role="status"><h3>Weak signal, still improving</h3><p>Your reading is accurate to ±{Math.round(location!.accuracyMetres)} m; students are verified only within ±{LOCATION_ACCURACY_LIMIT_METRES} m. It keeps sharpening by itself: move near a window or open area, or use a phone instead of a laptop.</p><Button variant="secondary" onClick={live.restart} disabled={state !== "idle"}><RotateCw size={17} /> Read again</Button></div> : null}
+          {!manualMode && live.status === "blocked" ? <div className="info-panel danger" role="alert"><h3>Location is blocked</h3><p>Allow location for CollegeBox in your browser or phone settings, then tap Allow location. Or turn on Manual attendance.</p></div> : null}
           {error ? <div className="info-panel danger" role="alert"><h3>Session not ready</h3><p>{error}</p>{openSessionId ? <Link className="button button-secondary" href={`/teacher/session/${openSessionId}`}>Open my running session</Link> : null}</div> : null}
           <div className="action-dock-phone single"><Button size="large" disabled={(!manualMode && !location) || (manualMode && manualReason.trim().length < 2) || !selectedClass || !selectedSubject || !sessionType || state !== "idle"} onClick={start}>{state === "starting" ? <LoaderCircle className="spin" size={19} /> : <Play size={19} />} Start attendance session</Button></div>
         </div>
@@ -202,4 +196,16 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
       <div className="info-panel"><h3><MapPin size={15} /> Exact-class attendance</h3><p>Only approved students enrolled in the selected program, batch, semester, and class are added to this session.</p></div>
     </div>
   </ProductShell>;
+}
+
+// The classroom location, already being read: "Finding location…", then "Ready · ±12 m". Only asks (a tap) when
+// location hasn't been allowed yet.
+function LocationStatus({ live }: { live: ReturnType<typeof useLiveLocation> }) {
+  const { reading, status } = live;
+  if (reading) {
+    const weak = reading.accuracyMetres > LOCATION_ACCURACY_LIMIT_METRES;
+    return <span className={`live-location${weak ? " weak" : " ready"}`} role="status">{weak ? <LoaderCircle className="spin" size={16} aria-hidden /> : <CheckCircle2 size={16} aria-hidden />}{weak ? "Improving" : "Ready"} · ±{Math.round(reading.accuracyMetres)} m</span>;
+  }
+  if (status === "watching") return <span className="live-location" role="status"><LoaderCircle className="spin" size={16} aria-hidden /> Finding location…</span>;
+  return <Button onClick={live.start}><Crosshair size={18} /> {status === "blocked" ? "Try again" : "Allow location"}</Button>;
 }
