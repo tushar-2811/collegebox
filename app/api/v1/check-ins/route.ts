@@ -67,13 +67,13 @@ async function findEligibleSession(lookup: SessionLookup, userId: ObjectId, inst
 
 // "Attendance closed 2 min ago" when the class did take attendance today, so the student knows they were late rather
 // than wondering whether they typed the code wrong.
-async function closedOrWrong(data: ReturnType<typeof collections>, lookup: SessionLookup, institutionId: ObjectId): Promise<{ error: string; reason: string; code?: undefined }> {
+async function closedOrWrong(data: ReturnType<typeof collections>, lookup: SessionLookup, institutionId: ObjectId): Promise<{ error: string; reason: string; code?: "SESSION_CLOSED" }> {
   const recent = new Date(Date.now() - 12 * 60 * 60_000);
   const closed = await data.attendanceSessions.findOne({ institutionId, ...("code" in lookup ? { code: lookup.code } : { _id: new ObjectId(lookup.sessionId) }), closesAt: { $gt: recent } }, { sort: { closesAt: -1 }, projection: { closesAt: 1, closedAt: 1, state: 1 } });
   if (!closed) return "code" in lookup
     ? { error: "That code doesn't match any class taking attendance. Check the six digits your teacher is showing.", reason: "code_wrong" }
-    : { error: "This class is no longer taking attendance.", reason: "class_closed" };
-  return { error: `Attendance for this class closed ${closedAgo((closed.closedAt ?? closed.closesAt).getTime())}. Ask your teacher to mark you present.`, reason: "class_closed" };
+    : { error: "Attendance for this class has closed.", code: "SESSION_CLOSED", reason: "class_closed" };
+  return { error: `Attendance for this class closed ${closedAgo((closed.closedAt ?? closed.closesAt).getTime())}.`, code: "SESSION_CLOSED", reason: "class_closed" };
 }
 
 function closedAgo(at: number) {
@@ -98,6 +98,7 @@ async function failed(institutionId: ObjectId, reason: string, response: Respons
 }
 
 function lookupError(result: { error: string; code?: string }) {
+  if (result.code === "SESSION_CLOSED") return NextResponse.json({ error: result.error, code: result.code }, { status: 410 });
   return result.code ? NextResponse.json({ error: result.error, code: result.code }, { status: 403 }) : NextResponse.json({ error: result.error }, { status: 404 });
 }
 
@@ -172,7 +173,7 @@ async function submitCheckIn(request: Request) {
     );
     return updatedRecord;
   });
-  if (!record) return failed(institutionId, "closed_while_checking_in", NextResponse.json({ error: "Attendance closed while you were checking in. Ask your teacher to mark you present." }, { status: 409 }));
+  if (!record) return failed(institutionId, "closed_while_checking_in", NextResponse.json({ error: "Attendance closed while you were checking in.", code: "SESSION_CLOSED" }, { status: 409 }));
   // The standing is a nicety for the success screen; a failure to compute it never fails the check-in.
   const standing = await checkInStanding(database, session, userId, outcome.status).catch(() => null);
   return rememberDevice(NextResponse.json({ ...outcome, standing }, { status: 201 }), device);

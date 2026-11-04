@@ -216,6 +216,15 @@ describe("isolated MongoDB workflows", () => {
     expect(await collections(state.database!).funnelCounters.findOne({ institutionId, event: "check_in_failed", reason: "fake_location_too_precise" })).toMatchObject({ count: 1 });
   });
 
+  it("tells a student who taps a late notification that the class has closed, and how long ago", async () => {
+    const session = await (await createSession()).json();
+    await collections(state.database!).attendanceSessions.updateOne({ _id: new ObjectId(session.id) }, { $set: { closesAt: new Date(Date.now() - 3 * 60_000) } });
+    state.user = actor(studentId, "student");
+    const response = await checkIn(request("/api/v1/check-ins", "POST", { sessionId: session.id, location: null }));
+    expect(response.status).toBe(410);
+    expect(await response.json()).toMatchObject({ code: "SESSION_CLOSED", error: "Attendance for this class closed 3 min ago." });
+  });
+
   it("rejects repeated check-in and finalizes missed students exactly once", async () => {
     const session = await (await createSession()).json();
     state.user = actor(studentId, "student");
@@ -1396,7 +1405,7 @@ describe("isolated MongoDB workflows", () => {
       // Without keys nothing is sent; with the code required the notification sends students to type it.
       vi.stubEnv("VAPID_PRIVATE_KEY", "");
       expect(await notifySessionOpened(state.database!, institutionId, new ObjectId(session.id), teacherId)).toEqual({ devices: 0, sent: 0, removed: 0 });
-      expect(sessionOpenedNotice({ id: "s1", subjectName: "Databases", className: "CSE-1", sessionType: "LAB", labGroupName: "G2", requireCode: true, minutes: 8 })).toEqual({ title: "Databases · Lab · G2: attendance is open", body: "8 minutes to check in. Type the code shown in class.", url: "/student/check-in", tag: "session-s1" });
+      expect(sessionOpenedNotice({ id: "s1", subjectName: "Databases", className: "CSE-1", sessionType: "LAB", labGroupName: "G2", requireCode: true, minutes: 8 })).toEqual({ title: "Databases · Lab · G2: attendance is open", body: "8 minutes to check in. Type the code shown in class.", url: "/student/check-in?session=s1", tag: "session-s1" });
 
       const summary = await studentPhoneSummary(data, institutionId);
       expect(summary).toMatchObject({ reported: 3, android: 3, iphone: 0, notificationsOn: 2 });

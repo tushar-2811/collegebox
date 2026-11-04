@@ -22,7 +22,7 @@ export function sessionOpenedNotice(session: { id: string; subjectName?: string 
     return {
       title: `${session.subjectName ?? session.className} · ${type}: ${session.minutes} ${session.minutes === 1 ? "minute" : "minutes"} left`,
       body: `You haven't checked in yet. ${how}`,
-      url: session.requireCode ? "/student/check-in" : `/student/check-in?session=${session.id}`,
+      url: `/student/check-in?session=${session.id}`,
       tag: `session-${session.id}`,
     };
   }
@@ -31,7 +31,7 @@ export function sessionOpenedNotice(session: { id: string; subjectName?: string 
     body: session.requireCode
       ? `${session.minutes} minutes to check in. Type the code shown in class.`
       : `${session.minutes} minutes to check in. Tap to check in from the classroom.`,
-    url: session.requireCode ? "/student/check-in" : `/student/check-in?session=${session.id}`,
+    url: `/student/check-in?session=${session.id}`,
     tag: `session-${session.id}`,
   };
 }
