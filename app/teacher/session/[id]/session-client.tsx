@@ -523,7 +523,7 @@ export function SessionClient({
           </section>
           {canEdit && canDelete ? (
             <section className="session-delete">
-              <p><strong>Started this by mistake?</strong> Wrong class, subject or a test run: delete it and it won&apos;t count in anyone&apos;s attendance.</p>
+              <p><strong>Started by mistake?</strong> Delete it and it won&apos;t count in anyone&apos;s attendance.</p>
               <Button variant="secondary" className="session-delete-button" disabled={deleting} onClick={() => void deleteSession()}>{deleting ? <LoaderCircle className="spin" size={17} /> : <Trash2 size={17} />} Delete session</Button>
             </section>
           ) : null}

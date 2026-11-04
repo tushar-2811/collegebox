@@ -1830,7 +1830,11 @@ a.filter-chip { display: inline-flex; align-items: center; text-decoration: none
 .session-delete p { flex: 1 1 260px; margin: 0; color: var(--color-ink-muted); font-size: 0.86rem; line-height: 1.45; }
 .session-delete p strong { color: var(--color-ink); }
 .session-delete-button { color: var(--color-danger); }
-@media (max-width: 599px) { .session-delete-button { width: 100%; } }
+@media (max-width: 599px) {
+  .session-delete { gap: 10px; padding: 12px 14px; }
+  .session-delete p { flex-basis: 100%; font-size: 0.78rem; line-height: 1.4; }
+  .session-delete-button { width: 100%; min-height: 40px; font-size: 0.84rem; }
+}
 
 /* Teacher: doubtful check-ins one at a time */
 .review-queue { display: grid; gap: 14px; width: min(460px, calc(100vw - 32px)); }

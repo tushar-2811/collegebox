@@ -2,6 +2,7 @@
 
 import {
   CheckCircle2,
+  Clock3,
   Crosshair,
   KeyRound,
   LoaderCircle,
@@ -36,6 +37,8 @@ type Step =
   | "review"
   | "recorded"
   | "waiting"
+  // The class stopped taking attendance (often: a notification tapped after it closed).
+  | "closed"
   | "error";
 type Standing = { subject: string; sessionType: "LECTURE" | "LAB"; present: number; total: number; minimumPercent: number };
 // How often to retry a check-in that couldn't reach the server, and how old a saved location may be when it's resent.
@@ -95,8 +98,14 @@ export function CheckInClient({
       const response = await fetch(`/api/v1/check-ins?${query}`);
       const body = (await response.json().catch(() => null)) as {
         error?: string;
+        code?: string;
         session?: SessionSummary;
       } | null;
+      if (body?.code === "SESSION_CLOSED") {
+        setError(body.error ?? "Attendance for this class has closed.");
+        setStep("closed");
+        return;
+      }
       if (!response.ok || !body?.session) {
         setError(body?.error ?? "Session could not be found.");
         setStep("code");
@@ -128,8 +137,13 @@ export function CheckInClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...(byCode ? { code } : { sessionId: session?.id ?? initialSessionId }), location, signals: location ? locationSignals() : null }),
       });
-      const body = (await response.json().catch(() => null)) as { error?: string; status?: string; reason?: VerificationReason; distanceMetres?: number | null; standing?: Standing | null } | null;
+      const body = (await response.json().catch(() => null)) as { error?: string; code?: string; status?: string; reason?: VerificationReason; distanceMetres?: number | null; standing?: Standing | null } | null;
       if (!response.ok) {
+        if (body?.code === "SESSION_CLOSED") {
+          setError(body.error ?? "Attendance for this class has closed.");
+          setStep("closed");
+          return true;
+        }
         // A retry can land after an earlier attempt already got through.
         if (retrying && response.status === 409) { setStep("recorded"); return true; }
         setError(body?.error ?? "Attendance could not be recorded.");
@@ -373,6 +387,18 @@ export function CheckInClient({
               <h2>Waiting for network…</h2>
               <p>Your check-in is saved on this phone and will be sent automatically as soon as you&apos;re back online. Keep this page open.</p>
               <LoaderCircle className="spin" size={22} aria-label="Retrying" />
+            </div>
+          ) : null}
+          {step === "closed" ? (
+            <div className="result-state">
+              <div className="flow-icon warning-icon">
+                <Clock3 size={32} />
+              </div>
+              <h2>Attendance has closed.</h2>
+              <p>{error}</p>
+              <p>If you were in class, ask your teacher to mark you present, or request it from History once the class shows there.</p>
+              <ButtonLink href="/student/history">Open History</ButtonLink>
+              <Button variant="ghost" onClick={() => { setError(null); setStep("code"); }}>Enter a code for another class</Button>
             </div>
           ) : null}
           {step === "error" ? (
