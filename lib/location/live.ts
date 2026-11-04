@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocationReading } from "@/lib/location/capture";
+import { distanceInMetres } from "@/lib/domain/attendance";
+import type { LocationSignals } from "@/lib/domain/location-integrity";
 import { locationAllowed, peekWarmLocation, rememberLocation } from "@/lib/location/warm-up";
 
 // Keeps the phone's location live while the check-in or start-attendance page is open, so the reading is already
@@ -14,6 +16,10 @@ const REPLACE_AFTER_MS = 30_000;
 const USABLE_FOR_MS = 60_000;
 // Some phones go quiet without an error; with nothing after this long the watch is restarted.
 const RESTART_AFTER_MS = 12_000;
+// The raw readings kept for the fake-location check: the last minute, at most this many.
+const HISTORY_SIZE = 30;
+// Movement between two readings this close in time counts as a jump.
+const JUMP_WINDOW_MS = 10_000;
 
 export type LiveStatus = "off" | "watching" | "blocked" | "unsupported";
 
@@ -27,6 +33,7 @@ export function useLiveLocation() {
   const watchId = useRef<number | null>(null);
   const restartTimer = useRef<number | null>(null);
   const listeners = useRef(new Set<() => void>());
+  const history = useRef<{ reading: LocationReading; at: number }[]>([]);
 
   const changed = useCallback(() => { for (const listener of listeners.current) listener(); }, []);
   const setLive = useCallback((next: LiveStatus) => { state.current = next; setStatus(next); changed(); }, [changed]);
@@ -53,7 +60,11 @@ export function useLiveLocation() {
     setLive("watching");
     const startedAt = Date.now();
     watchId.current = navigator.geolocation.watchPosition(
-      (position) => accept({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyMetres: position.coords.accuracy, capturedAt: new Date().toISOString() }),
+      (position) => {
+        const next = { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyMetres: position.coords.accuracy, capturedAt: new Date().toISOString() };
+        history.current = [...history.current, { reading: next, at: Date.now() }].slice(-HISTORY_SIZE);
+        accept(next);
+      },
       // Code 1 is a refusal. Anything else is a weak signal: the phone keeps trying, and so do we.
       (error) => { if (error.code === 1) { stop(); setLive("blocked"); } },
       { enableHighAccuracy: true, maximumAge: 0 },
@@ -87,6 +98,25 @@ export function useLiveLocation() {
     check();
   }), [start]);
 
+  // How the readings behaved while the page was open (every reading, not just the best), for the server's check for
+  // fake-GPS apps: how many, whether they ever moved or changed accuracy, and the biggest jump between close readings.
+  const signals = useCallback((): LocationSignals => {
+    const cutoff = Date.now() - USABLE_FOR_MS;
+    const recent = history.current.filter((item) => item.at >= cutoff);
+    let maxJumpMetres = 0;
+    for (let index = 1; index < recent.length; index += 1) {
+      if (recent[index].at - recent[index - 1].at <= JUMP_WINDOW_MS) maxJumpMetres = Math.max(maxJumpMetres, distanceInMetres(recent[index - 1].reading, recent[index].reading));
+    }
+    return {
+      readings: recent.length,
+      distinctPositions: new Set(recent.map(({ reading }) => `${reading.latitude},${reading.longitude}`)).size,
+      constantAccuracy: new Set(recent.map(({ reading }) => reading.accuracyMetres)).size <= 1,
+      bestAccuracyMetres: recent.length ? Math.min(...recent.map(({ reading }) => reading.accuracyMetres)) : null,
+      maxJumpMetres: Math.round(maxJumpMetres),
+      spanMs: recent.length ? recent[recent.length - 1].at - recent[0].at : 0,
+    };
+  }, []);
+
   // A reading from the home screen moments ago is shown straight away; watching starts if location is allowed.
   useEffect(() => {
     let active = true;
@@ -95,5 +125,5 @@ export function useLiveLocation() {
     return () => { active = false; stop(); };
   }, [accept, start, stop]);
 
-  return { reading, status, start, restart, waitFor };
+  return { reading, status, start, restart, waitFor, signals };
 }

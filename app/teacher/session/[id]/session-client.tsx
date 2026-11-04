@@ -14,6 +14,7 @@ import {
   Copy,
   ListChecks,
   MapPin,
+  ShieldAlert,
   Smartphone,
   Trash2,
   LoaderCircle,
@@ -179,7 +180,8 @@ export function SessionClient({
     (filter === "all" || (filter === "review" && row.status === "PRESENT_UNVERIFIED") || (filter === "absent" && (row.status === "NOT_MARKED" || row.status === "ABSENT")) || (filter === "present" && isPresentStatus(row.status))) &&
     (!search || row.name.toLowerCase().includes(search) || row.rollNumber.toLowerCase().includes(search)));
   // Same-phone check-ins are left out of "Approve all" so the teacher looks at them first.
-  const approvable = shown.filter((row) => row.status === "PRESENT_UNVERIFIED" && !row.sharedWith?.length);
+  // Same-phone and possibly-faked locations are left for the teacher to check one by one.
+  const approvable = shown.filter((row) => row.status === "PRESENT_UNVERIFIED" && !row.sharedWith?.length && row.reason !== "LOCATION_SUSPICIOUS");
   const sharedInReview = counts.review - approvable.length;
   // Manual attendance while it's open: the roster gets tick boxes and Present / Absent for the ticked students.
   const selecting = Boolean(session?.manual && session.state === "OPEN" && canEdit);
@@ -267,17 +269,6 @@ export function SessionClient({
     await load();
     } catch { setError("Connection lost. Refresh the roster before retrying."); }
     finally { setSaving(false); }
-  }
-
-  async function setRequireCode(value: boolean) {
-    const response = await fetch(`/api/v1/sessions/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "requireCode", value }) });
-    if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-      setError(body?.error ?? "The setting could not be changed.");
-      return;
-    }
-    toast.show(value ? "Students must now type the code." : "Students can check in from their home screen again.");
-    await load();
   }
 
   async function remind() {
@@ -454,13 +445,15 @@ export function SessionClient({
             </div>
             <div>
               <span className="mono-type code-label">Session code</span>
-              <div className="session-code">{session.code}</div>
+              <div className="session-code-row">
+                <div className="session-code">{session.code}</div>
+                {session.state === "OPEN" ? <button type="button" className="session-code-copy" aria-label="Copy session code" title="Copy code" onClick={() => { void navigator.clipboard.writeText(session.code).then(() => toast.show("Session code copied."), () => toast.show("Copy failed. Read the code from the screen.", { tone: "error" })); }}><Copy size={18} /></button> : null}
+              </div>
               <p>
                 {session.state === "OPEN"
                   ? session.requireCode ? "Students must scan this QR or type the code." : "Students can check in from their home screen, scan this QR, or enter the code."
                   : "This code is no longer accepting check-ins."}
               </p>
-              {session.state === "OPEN" && canEdit ? <label className="checkbox-row require-code-toggle"><input type="checkbox" checked={session.requireCode} onChange={(event) => void setRequireCode(event.target.checked)} /> Students must type the code</label> : null}
             </div>
             <div className="session-clock">
               <Clock3 size={20} />
@@ -477,12 +470,6 @@ export function SessionClient({
               <div className="request-actions">
                 {canEdit && counts.review ? <Button onClick={startReview}><ListChecks size={17} /> Review {counts.review} one by one</Button> : null}
                 {canEdit && approvable.length ? <Button variant="secondary" onClick={() => markPresent(approvable.map((row) => row.id), `${approvable.length} ${approvable.length === 1 ? "student" : "students"} approved.`)}><CheckCheck size={17} /> Approve {approvable.length} in review</Button> : null}
-                {session.manual ? null : <Button
-                  variant="ghost"
-                  onClick={() => { void navigator.clipboard.writeText(session.code).then(() => toast.show("Session code copied."), () => toast.show("Copy failed. Read the code from the screen.", { tone: "error" })); }}
-                >
-                  <Copy size={17} /> Copy code
-                </Button>}
               </div>
             </div>
             {roster.length ? (
@@ -494,7 +481,7 @@ export function SessionClient({
                   ))}
                 </div>
                 {selecting ? <label className="checkbox-row roster-select-all"><input type="checkbox" checked={visible.length > 0 && visible.every((row) => selected.has(row.id))} onChange={(event) => setSelected(event.target.checked ? new Set([...selected, ...visible.map((row) => row.id)]) : new Set([...selected].filter((rowId) => !visible.some((row) => row.id === rowId))))} /> Select all {visible.length === shown.length ? "" : "shown "}({visible.length})</label> : null}
-                {canEdit && sharedInReview > 0 ? <p className="record-note">{sharedInReview} same-phone {sharedInReview === 1 ? "check-in is" : "check-ins are"} left out of Approve all. Check {sharedInReview === 1 ? "it" : "them"} one by one.</p> : null}
+                {canEdit && sharedInReview > 0 ? <p className="record-note">{sharedInReview} same-phone or possibly faked {sharedInReview === 1 ? "check-in is" : "check-ins are"} left out of Approve all. Check {sharedInReview === 1 ? "it" : "them"} one by one.</p> : null}
               </div>
             ) : null}
             {roster.length === 0 ? (
@@ -691,6 +678,7 @@ function doubtReason(row: RosterRow) {
   if (row.sharedWith?.length) return { icon: <Smartphone size={18} />, text: `Checked in from the same phone as ${row.sharedWith.join(", ")}.`, warn: true };
   const distance = row.distanceMetres != null ? `about ${Math.round(row.distanceMetres)} m from you` : null;
   switch (row.reason) {
+    case "LOCATION_SUSPICIOUS": return { icon: <ShieldAlert size={18} />, text: `Their location looked faked (a fake-GPS app, or impossible movement)${distance ? `; it showed ${distance}` : ""}. Check they're in the room.`, warn: true };
     case "OUTSIDE_THRESHOLD": return { icon: <MapPin size={18} />, text: distance ? `Their phone was ${distance}, outside the classroom range.` : "Their phone seemed to be outside the classroom.", warn: true };
     case "STUDENT_ACCURACY_LOW": return { icon: <MapPin size={18} />, text: `Their phone's location was too imprecise to check${distance ? ` (${distance})` : ""}. Common indoors.`, warn: false };
     case "TEACHER_ACCURACY_LOW": return { icon: <MapPin size={18} />, text: "Your classroom location was too imprecise to check against.", warn: false };

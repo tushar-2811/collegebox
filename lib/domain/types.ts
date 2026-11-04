@@ -19,7 +19,9 @@ export type VerificationReason =
   | "MANUAL_ACCESSIBILITY_NEED"
   | "MANUAL_OTHER"
   // Another student already checked in from the same phone in this session.
-  | "SHARED_DEVICE";
+  | "SHARED_DEVICE"
+  // The location looked faked (a fake-GPS app): too precise, frozen, jumping, or impossibly far from the last check-in.
+  | "LOCATION_SUSPICIOUS";
 
 export type GeoPoint = {
   latitude: number;

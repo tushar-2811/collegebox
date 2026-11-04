@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
 import { classifyCheckIn, locationSchema } from "@/lib/domain/attendance";
+import { locationSignalsSchema, locationSuspicion } from "@/lib/domain/location-integrity";
 import type { GeoPoint } from "@/lib/domain/types";
 import { decryptLocation, encryptLocation } from "@/lib/security/location";
 import { claimOpenSession } from "@/lib/data/session-lifecycle";
@@ -20,6 +21,7 @@ const checkInSchema = z.object({
   code: codeSchema.optional(),
   sessionId: z.string().refine(ObjectId.isValid).optional(),
   location: locationSchema.nullable(),
+  signals: locationSignalsSchema.nullable().optional(),
 }).refine((input) => Boolean(input.code) !== Boolean(input.sessionId), "Send either a code or a session.");
 type SessionLookup = { code: string } | { sessionId: string };
 const CODE_REQUIRED = "Your teacher has asked everyone to type the code shown in class.";
@@ -82,6 +84,13 @@ function closedAgo(at: number) {
   return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 }
 
+// The student's last check-in location in the past few hours, for the "faster than a car" check.
+async function previousCheckIn(data: ReturnType<typeof collections>, institutionId: ObjectId, userId: ObjectId) {
+  const evidence = await data.locationEvidence.findOne({ institutionId, actorId: userId, evidenceType: "STUDENT_CHECK_IN", createdAt: { $gt: new Date(Date.now() - 6 * 60 * 60_000) } }, { sort: { createdAt: -1 } });
+  if (!evidence) return null;
+  try { return { location: decryptLocation(evidence.encryptedLocation) as GeoPoint, at: evidence.createdAt }; } catch { return null; }
+}
+
 // Counts why a check-in didn't go through, for the operator's funnel, then answers the student.
 async function failed(institutionId: ObjectId, reason: string, response: Response) {
   await countEvent({ institutionId, event: "check_in_failed", reason, role: "student" });
@@ -128,6 +137,14 @@ async function submitCheckIn(request: Request) {
   const teacherEvidence = session.teacherLocationEvidenceId ? await data.locationEvidence.findOne({ _id: session.teacherLocationEvidenceId, institutionId, sessionId: session._id, evidenceType: "TEACHER_ANCHOR" }) : null;
   const teacherLocation = teacherEvidence ? decryptLocation(teacherEvidence.encryptedLocation) as GeoPoint : null;
   let outcome = classifyCheckIn({ teacherLocation, studentLocation: parsed.data.location });
+  // A location that looks faked goes to the teacher instead of being verified automatically.
+  if (outcome.status === "PRESENT_VERIFIED" || outcome.reason === "OUTSIDE_THRESHOLD") {
+    const suspicion = locationSuspicion({ location: parsed.data.location, signals: parsed.data.signals, previous: await previousCheckIn(data, institutionId, userId) });
+    if (suspicion) {
+      outcome = { status: "PRESENT_UNVERIFIED", reason: "LOCATION_SUSPICIOUS", distanceMetres: outcome.distanceMetres };
+      await countEvent({ institutionId, event: "check_in_failed", reason: `fake_location_${suspicion}`, role: "student" });
+    }
+  }
   const device = readDeviceToken(request);
   const hash = deviceHash(device.token);
   const now = new Date();
