@@ -7,6 +7,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { AppUser } from "@/lib/auth/session";
 
 const state = vi.hoisted(() => ({ database: null as Db | null, client: null as MongoClient | null, user: null as AppUser | null }));
+// Lets sessions store a classroom location (encrypted at rest); read when the env module loads, so set before imports.
+vi.hoisted(() => { process.env.LOCATION_ENCRYPTION_KEY ??= "test-location-key-".repeat(3); });
 vi.mock("server-only", () => ({}));
 // Web push is replaced so tests see exactly what would be sent, without contacting browser push services.
 const pushes = vi.hoisted(() => ({ sent: [] as { endpoint: string; payload: string; options: Record<string, unknown> }[], failFor: new Map<string, number>() }));
@@ -200,6 +202,18 @@ describe("isolated MongoDB workflows", () => {
     state.user = actor(adminId, "admin");
     expect((await updateMembership(request("/api/v1/staff-memberships/test", "PATCH", { action: "approve" }), { params: Promise.resolve({ id: membership!._id.toString() }) })).status).toBe(200);
     expect((await collections(state.database!).studentEnrollments.findOne({ institutionId, userId: pendingId }))?.status).toBe("APPROVED");
+  });
+
+  it("sends a check-in whose location looks faked to the teacher instead of verifying it", async () => {
+    const at = new Date().toISOString();
+    const classroom = { latitude: 28.6139, longitude: 77.209, accuracyMetres: 12, capturedAt: at };
+    const session = await (await createSession(undefined, { location: classroom, manualReason: undefined })).json();
+    state.user = actor(studentId, "student");
+    // Right next to the teacher, but more precise than a phone manages indoors and frozen in place: a fake-GPS app.
+    const response = await checkIn(request("/api/v1/check-ins", "POST", { code: session.code, location: { ...classroom, latitude: 28.61391, accuracyMetres: 1 }, signals: { readings: 6, distinctPositions: 1, constantAccuracy: true, bestAccuracyMetres: 1, maxJumpMetres: 0, spanMs: 6000 } }));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ status: "PRESENT_UNVERIFIED", reason: "LOCATION_SUSPICIOUS" });
+    expect(await collections(state.database!).funnelCounters.findOne({ institutionId, event: "check_in_failed", reason: "fake_location_too_precise" })).toMatchObject({ count: 1 });
   });
 
   it("rejects repeated check-in and finalizes missed students exactly once", async () => {

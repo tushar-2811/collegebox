@@ -38,6 +38,7 @@ export function explainStatus(facts: StatusFacts): string | null {
     if (reason === "STUDENT_LOCATION_UNAVAILABLE") return `You checked in without sharing your location. ${wait}`;
     if (reason === "TEACHER_ACCURACY_LOW" || reason === "TEACHER_LOCATION_UNAVAILABLE") return `The classroom location wasn't precise enough to check anyone automatically. ${wait}`;
     if (reason === "SHARED_DEVICE") return `Another student checked in on the same phone. ${wait}`;
+    if (reason === "LOCATION_SUSPICIOUS") return `Your phone's location looked like it came from a location-changing app. ${wait}`;
     return wait;
   }
   // ABSENT

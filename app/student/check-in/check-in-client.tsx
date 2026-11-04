@@ -83,6 +83,7 @@ export function CheckInClient({
   const [locating, setLocating] = useState<"finding" | "weak" | "sending">("finding");
   const [outcome, setOutcome] = useState<{ reason: VerificationReason; distanceMetres: number | null } | null>(null);
   const live = useLiveLocation();
+  const locationSignals = live.signals;
 
   // Without a code, the session from the "Class is live" card is used.
   const byCode = code.length === 6;
@@ -125,7 +126,7 @@ export function CheckInClient({
       const response = await fetch("/api/v1/check-ins", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...(byCode ? { code } : { sessionId: session?.id ?? initialSessionId }), location }),
+        body: JSON.stringify({ ...(byCode ? { code } : { sessionId: session?.id ?? initialSessionId }), location, signals: location ? locationSignals() : null }),
       });
       const body = (await response.json().catch(() => null)) as { error?: string; status?: string; reason?: VerificationReason; distanceMetres?: number | null; standing?: Standing | null } | null;
       if (!response.ok) {
@@ -144,7 +145,7 @@ export function CheckInClient({
     } catch {
       return false;
     }
-  }, [byCode, code, session, initialSessionId]);
+  }, [byCode, code, session, initialSessionId, locationSignals]);
 
   async function submitLocation(location: LocationReading | null) {
     setStep("locating");
@@ -445,6 +446,7 @@ function reviewReason(outcome: { reason: VerificationReason; distanceMetres: num
     case "TEACHER_LOCATION_UNAVAILABLE": return "Your teacher didn't capture the classroom's location, so they'll review check-ins.";
     case "STUDENT_LOCATION_UNAVAILABLE": return "You checked in without location, so your teacher will review it.";
     case "SHARED_DEVICE": return "Someone else already checked in from this phone, so your teacher will review it.";
+    case "LOCATION_SUSPICIOUS": return "Your phone's location couldn't be trusted (location-changing apps cause this), so your teacher will review it.";
     default: return "Your check-in needs teacher review.";
   }
 }

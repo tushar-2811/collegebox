@@ -30,7 +30,7 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
   const live = useLiveLocation();
   const location = live.reading;
   const [manualMode, setManualMode] = useState(false);
-  const [requireCode, setRequireCode] = useState(false);
+  const [requireCode, setRequireCode] = useState(true);
   const [manualReason, setManualReason] = useState("");
   const [requestKey, setRequestKey] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "starting">("idle");
@@ -184,7 +184,7 @@ export function StartSessionClient({ options, subjects, recent = [], shellUser }
             </div>
           ) : null}
           <div className="field session-duration-field"><label htmlFor="duration">Check-in window</label><select className="select" id="duration" value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value={5}>5 minutes</option><option value={8}>8 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option></select></div>
-          {manualMode ? null : <label className="checkbox-row"><input type="checkbox" checked={requireCode} onChange={(event) => { setRequireCode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> <span>Students must type the code<span className="field-hint">Off: students in this class can also check in from the &ldquo;Class is live&rdquo; card on their home screen. Turn on if you suspect proxy check-ins; you can change it during the session.</span></span></label>}
+          {manualMode ? null : <label className="checkbox-row"><input type="checkbox" checked={requireCode} onChange={(event) => { setRequireCode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> <span>Students must type the code<span className="field-hint">Off: students in this class can also check in from the &ldquo;Class is live&rdquo; card on their home screen. On by default: only students in the room, who can see the code, can check in.</span></span></label>}
           <label className="checkbox-row"><input type="checkbox" checked={manualMode} onChange={(event) => { setManualMode(event.target.checked); setRequestKey(null); }} disabled={state !== "idle"} /> <span>Manual attendance<span className="field-hint">You mark every student present or absent yourself; students don&rsquo;t check in. They only get a notification that attendance has started.</span></span></label>
           {manualMode ? <div className="field"><label htmlFor="manualReason">Reason</label><input className="input" id="manualReason" value={manualReason} onChange={(event) => { setManualReason(event.target.value); setRequestKey(null); }} minLength={2} maxLength={200} required /></div> : <div className="capture-row"><div><h3>Classroom location</h3><p>Captured only for this session; exact evidence expires after 30 days.</p></div><LocationStatus live={live} /></div>}
           {weakLocation ? <div className="info-panel warning" role="status"><h3>Weak signal, still improving</h3><p>Your reading is accurate to ±{Math.round(location!.accuracyMetres)} m; students are verified only within ±{LOCATION_ACCURACY_LIMIT_METRES} m. It keeps sharpening by itself: move near a window or open area, or use a phone instead of a laptop.</p><Button variant="secondary" onClick={live.restart} disabled={state !== "idle"}><RotateCw size={17} /> Read again</Button></div> : null}
