@@ -23,7 +23,6 @@ import {
 } from "@/lib/data/live";
 import { getStudentSemesterReport, getStudentSemesters } from "@/lib/data/student-report";
 import { percentageText } from "@/lib/domain/reports";
-import { attendanceBuffer, bufferText, type AttendanceBuffer } from "@/lib/domain/attendance-buffer";
 import { sessionTypeLabel } from "@/lib/domain/lab-groups";
 import { SemesterPicker } from "./semester-picker";
 import { LiveClassCard } from "./live-class-card";
@@ -49,14 +48,9 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   const subject = attendance.subjects.find((option) => option.id === subjectId) ?? null;
   const filtered = isFiltered(range) || Boolean(subjectId);
   const listQuery = new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...(subjectId ? { subject: subjectId } : {}) }).toString();
-  // "How many can I miss" only makes sense for the semester still running.
+  // The shortage warning only makes sense for the semester still running.
   const minimum = report?.college.minimumPercent ?? 75;
   const live = Boolean(report?.semester.current);
-  const noteFor = (present: number, total: number) => {
-    const buffer = live ? attendanceBuffer(present, total, minimum) : null;
-    const text = bufferText(buffer, minimum);
-    return buffer && text ? { text, tone: bufferTone(buffer) } : undefined;
-  };
   const shortages = live && report ? report.subjects.filter((row) => row.percentage !== null && row.percentage < minimum) : [];
   // Each tile opens History with the classes behind its number: the same semester, and Present / Absent / Awaiting
   // review. Attendance shows the absences, the classes pulling the percentage down.
@@ -127,12 +121,12 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
                 rows={report.subjects.map((subject) => {
                   const label = `${subject.subject} · ${sessionTypeLabel(subject.sessionType)}`;
                   return {
-                    key: subject.key, label, present: subject.present, total: subject.total, percentage: subject.percentage, note: noteFor(subject.present, subject.total),
+                    key: subject.key, label, present: subject.present, total: subject.total, percentage: subject.percentage,
                     detail: [subject.code, subject.pendingRequests ? `${subject.pendingRequests} awaiting teacher` : null].filter(Boolean).join(" · ") || undefined,
                     action: subject.requestable.length ? <ButtonLink href={`/student/regularize?${new URLSearchParams({ subject: `${subject.subject}|${subject.sessionType}` })}`} variant="secondary"><Send size={15} /> Regularize ({subject.requestable.length})</ButtonLink> : undefined,
                   };
                 })}
-                overall={{ key: "overall", label: "Overall", present: report.overall.present, total: report.overall.total, percentage: report.overall.percentage, note: noteFor(report.overall.present, report.overall.total) }}
+                overall={{ key: "overall", label: "Overall", present: report.overall.present, total: report.overall.total, percentage: report.overall.percentage }}
                 minimum={minimum}
               />
               <div className="surface-body semester-report-footer">
@@ -166,9 +160,4 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
       </div>
     </ProductShell>
   );
-}
-
-function bufferTone(buffer: AttendanceBuffer): "ok" | "warning" | "danger" {
-  if (buffer.kind !== "above") return "danger";
-  return buffer.canMiss <= 1 ? "warning" : "ok";
 }
