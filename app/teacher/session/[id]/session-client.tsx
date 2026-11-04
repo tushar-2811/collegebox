@@ -299,7 +299,7 @@ export function SessionClient({
       tone: "danger",
       confirmLabel: "Delete session",
       cancelLabel: "Keep it",
-      message: <><p>{session.className}{session.subject ? ` · ${session.subject}` : ""}, started {when}.</p><p>It disappears from all {roster.length} students&apos; records and reports{marked ? `, including the ${marked} who checked in or were marked` : ""}. This can&apos;t be undone.</p></>,
+      message: <><p className="confirm-detail">{session.className}{session.subject ? ` · ${session.subject}` : ""} · started {when}</p><p>It&apos;s removed from all {roster.length} students&apos; records{marked ? `, including ${marked} already marked` : ""}. This can&apos;t be undone.</p></>,
     });
     if (!ok) return;
     setDeleting(true);
