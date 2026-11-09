@@ -29,6 +29,9 @@ import { LiveClassCard } from "./live-class-card";
 import { DateFilter } from "@/components/date-filter";
 import { SubjectFilter } from "@/components/subject-filter";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
+import { MoneyBasicsTeaser } from "@/components/money-basics-teaser";
+import { moneyBasicsOpenTo } from "@/lib/student-money/config";
+import { getStudentMoneyConfig, studentAudience } from "@/lib/student-money/load";
 
 export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ term?: string | string[]; from?: string; to?: string; subject?: string }> }) {
   const user = await requireRole("student");
@@ -37,11 +40,15 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
   const range = parseDayRange(params.from, params.to);
   const subjectId = typeof params.subject === "string" ? params.subject : null;
   const requestedTerm = typeof rawTerm === "string" ? rawTerm : null;
-  const [context, attendance, semesters] = await Promise.all([
+  const [context, attendance, semesters, moneyConfig, audience] = await Promise.all([
     getUserContext(user),
     getStudentAttendance(user, 1, range, subjectId),
     getStudentSemesters(user),
+    getStudentMoneyConfig(),
+    studentAudience(user),
   ]);
+  const basics = moneyConfig.moneyBasics;
+  const showMoneyBasics = basics.rules.showOnHome && moneyBasicsOpenTo(basics, audience);
   // Only the student's own semesters can be chosen; anything else falls back to the current semester.
   const report = (requestedTerm && semesters.some((semester) => semester.id === requestedTerm) ? await getStudentSemesterReport(user, requestedTerm) : null) ?? await getStudentSemesterReport(user);
   const overall = report?.overall;
@@ -158,6 +165,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
           </div>
         </section>
       </div>
+      {showMoneyBasics ? <MoneyBasicsTeaser userId={user.id} config={{ lessons: basics.lessons, coinsPerCorrect: basics.coinsPerCorrect, copy: basics.copy }} /> : null}
     </ProductShell>
   );
 }

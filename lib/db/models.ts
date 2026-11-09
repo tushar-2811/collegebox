@@ -429,6 +429,20 @@ export type FunnelCounterDocument = {
   expiresAt: Date;
 };
 
+// Students who asked to hear about a first credit line. Interest only: no application, no checks. The consent
+// wording they agreed to is kept with the version, and leaving keeps the row (status LEFT) so the history stays.
+export type CreditWaitlistDocument = {
+  institutionId: ObjectId;
+  userId: ObjectId;
+  status: "JOINED" | "LEFT";
+  consentVersion: string;
+  consentText: string;
+  joinedAt: Date;
+  leftAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 export const collectionNames = [
   "users",
   "institutions",
@@ -452,6 +466,7 @@ export const collectionNames = [
   "errorEvents",
   "userMilestones",
   "funnelCounters",
+  "creditWaitlist",
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];
@@ -479,6 +494,7 @@ export type CollegeBoxCollections = {
   errorEvents: Collection<ErrorEventDocument>;
   userMilestones: Collection<UserMilestoneDocument>;
   funnelCounters: Collection<FunnelCounterDocument>;
+  creditWaitlist: Collection<CreditWaitlistDocument>;
 };
 
 export function collections(database: Db): CollegeBoxCollections {
@@ -505,5 +521,6 @@ export function collections(database: Db): CollegeBoxCollections {
     errorEvents: database.collection<ErrorEventDocument>("errorEvents"),
     userMilestones: database.collection<UserMilestoneDocument>("userMilestones"),
     funnelCounters: database.collection<FunnelCounterDocument>("funnelCounters"),
+    creditWaitlist: database.collection<CreditWaitlistDocument>("creditWaitlist"),
   };
 }

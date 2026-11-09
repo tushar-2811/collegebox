@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "creditWaitlist": {
+    "enabled": true,
+    "rules": {
+      "minAge": 18,
+      "onlyInstitutions": [],
+      "hideForInstitutions": [],
+      "startsAt": null,
+      "endsAt": null,
+      "rolloutPercent": 100,
+      "showOn": ["money", "profile"]
+    },
+    "consentVersion": "2026-11-v1",
+    "copy": {
+      "badge": "Coming later",
+      "title": "Your first credit line on UPI",
+      "body": "We're building a small credit line with regulated banks, for students starting out. Join the waitlist to hear first when it's ready.",
+      "points": [
+        "Use it anywhere UPI works",
+        "Clear terms before you agree to anything",
+        "Paying on time builds your credit score"
+      ],
+      "consent": "Joining only tells us you're interested. It isn't a loan application, nothing is checked, and your attendance is never used. You can leave anytime.",
+      "joinLabel": "Join the waitlist",
+      "joinedTitle": "You're on the waitlist",
+      "joinedBody": "We'll let you know here when it's ready. Nothing else changes.",
+      "leaveLabel": "Leave the waitlist"
+    }
+  },
+  "moneyBasics": {
+    "enabled": true,
+    "rules": {
+      "onlyInstitutions": [],
+      "hideForInstitutions": [],
+      "startsAt": null,
+      "endsAt": null,
+      "showOnHome": true
+    },
+    "copy": {
+      "eyebrow": "Money basics",
+      "title": "Get money-smart in 2 minutes a day.",
+      "intro": "Short, fun lessons on credit, UPI and saving. Answer the quiz at the end of each one to earn coins.",
+      "homeTitle": "Money basics",
+      "homeBody": "Bite-sized lessons on credit, UPI and saving. Earn coins as you go.",
+      "homeCta": "Start learning",
+      "homeCtaResume": "Keep going"
+    },
+    "coinsPerCorrect": 10,
+    "levels": [
+      { "minCoins": 0, "name": "Rookie" },
+      { "minCoins": 20, "name": "Smart spender" },
+      { "minCoins": 40, "name": "Budget boss" },
+      { "minCoins": 60, "name": "Money pro" }
+    ],
+    "lessons": [
+      {
+        "id": "credit-score",
+        "emoji": "📈",
+        "accent": "indigo",
+        "title": "Your credit score, decoded",
+        "tagline": "The 3-digit number lenders check first",
+        "minutes": 2,
+        "slides": [
+          { "big": "300 to 900", "text": "That's the range of a CIBIL score. Above 750 is considered good." },
+          { "big": "On time = up", "text": "Paying bills and EMIs on time slowly pushes your score up. Missing them pulls it down fast." },
+          { "big": "Free to check", "text": "Checking your own score never lowers it. You can check it free once a year with each credit bureau." }
+        ],
+        "quiz": {
+          "question": "Which of these lowers your credit score?",
+          "options": ["Checking your own score", "Paying a bill 30 days late", "Having a savings account"],
+          "answer": 1,
+          "explain": "Late payments hurt the most. Checking your own score is always safe."
+        }
+      },
+      {
+        "id": "bnpl",
+        "emoji": "🛒",
+        "accent": "berry",
+        "title": "Buy now, pay later: the catch",
+        "tagline": "Easy to tap, easy to forget",
+        "minutes": 2,
+        "slides": [
+          { "big": "It's a loan", "text": "Pay later is credit, even when there's no interest. It shows up on your credit report." },
+          { "big": "Late fees bite", "text": "Miss the due date and you pay late fees, and your score drops." },
+          { "big": "One rule", "text": "Only use pay later for things you could pay for today." }
+        ],
+        "quiz": {
+          "question": "Myth or fact: pay later doesn't count as a loan.",
+          "options": ["Myth", "Fact"],
+          "answer": 0,
+          "explain": "Myth. Pay later is credit, and missing a payment affects your score."
+        }
+      },
+      {
+        "id": "loan-apps",
+        "emoji": "🚩",
+        "accent": "coral",
+        "title": "Spot a shady loan app",
+        "tagline": "Three red flags in ten seconds",
+        "minutes": 2,
+        "slides": [
+          { "big": "No lender name?", "text": "A real loan app names the bank or NBFC giving you the money. No name, no loan." },
+          { "big": "Wants your contacts?", "text": "Real lenders don't need your contacts or photos. Asking for them is a red flag." },
+          { "big": "Being threatened?", "text": "Report it at cybercrime.gov.in or call 1930. You don't have to deal with it alone." }
+        ],
+        "quiz": {
+          "question": "A loan app asks to read your contacts. What do you do?",
+          "options": ["Allow it, everyone does", "Uninstall it and report it", "Allow it just this once"],
+          "answer": 1,
+          "explain": "Real lenders never need your contacts. Uninstall and report it."
+        }
+      },
+      {
+        "id": "interest",
+        "emoji": "💸",
+        "accent": "sun",
+        "title": "Interest: the real price tag",
+        "tagline": "Small per month, big per year",
+        "minutes": 2,
+        "slides": [
+          { "big": "3% a month", "text": "Sounds small. But that's 36% a year, close to what credit cards charge on unpaid bills." },
+          { "big": "Look for APR", "text": "The annual rate (APR) is the honest number. Compare loans by APR, not the monthly rate." },
+          { "big": "Fees count too", "text": "Processing fees add to the cost. The total you repay is what matters." }
+        ],
+        "quiz": {
+          "question": "You borrow ₹1,000 at 3% a month for 12 months. Roughly how much interest is that?",
+          "options": ["₹30", "₹360", "₹3"],
+          "answer": 1,
+          "explain": "3% of ₹1,000 is ₹30 a month. Over 12 months that's about ₹360."
+        }
+      },
+      {
+        "id": "upi-safety",
+        "emoji": "🔐",
+        "accent": "mint",
+        "title": "UPI scam-proofing",
+        "tagline": "The one rule that stops most scams",
+        "minutes": 1,
+        "slides": [
+          { "big": "PIN = paying", "text": "You only enter your UPI PIN to send money. Never to receive it." },
+          { "big": "Collect requests", "text": "A request saying \"enter PIN to get your refund\" is a scam. Decline it." },
+          { "big": "OTP stays with you", "text": "No bank, app or college will ever ask for your OTP or PIN." }
+        ],
+        "quiz": {
+          "question": "To receive ₹500 on UPI, you need to…",
+          "options": ["Enter your UPI PIN", "Just share your UPI ID", "Scan their QR code"],
+          "answer": 1,
+          "explain": "Receiving needs nothing but your UPI ID. Any PIN request is a scam."
+        }
+      },
+      {
+        "id": "budget",
+        "emoji": "🎯",
+        "accent": "sky",
+        "title": "The 50-30-20 budget",
+        "tagline": "A simple split for any amount",
+        "minutes": 2,
+        "slides": [
+          { "big": "50% needs", "text": "Food, travel, recharge, books. The things you can't skip." },
+          { "big": "30% wants", "text": "Movies, eating out, shopping. Enjoy them, guilt-free, within the limit." },
+          { "big": "20% saved", "text": "Put it aside first, on the day the money comes in. It adds up fast." }
+        ],
+        "quiz": {
+          "question": "Your monthly pocket money is ₹5,000. How much should you save?",
+          "options": ["₹500", "₹1,000", "₹2,500"],
+          "answer": 1,
+          "explain": "20% of ₹5,000 is ₹1,000. Save it first, then spend the rest."
+        }
+      }
+    ]
+  }
+}
