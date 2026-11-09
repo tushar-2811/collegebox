@@ -1,11 +1,8 @@
 # Student money config
 
-`config/student-money.json` controls two student features:
+`config/student-money.json` controls the **first credit line waitlist**: an opt-in banner that collects the students who are interested. It can appear on the student home screen, the Profile page, or both.
 
-- **First credit line waitlist:** an opt-in card on the student's Profile page and the Money page.
-- **Money basics:** short lessons with a quiz at the end, on `/student/money`, plus a card on the student home screen.
-
-The file controls who sees each feature and every word it shows. To change either feature, edit the file. No code change is needed.
+The file controls who sees the banner, where, and every word it shows. To change any of it, edit the file. No code change is needed.
 
 ## Where the app reads it from
 
@@ -29,40 +26,25 @@ Any other host that serves the JSON over HTTPS also works, for example Cloudflar
 
 ## Rules
 
-| Setting | Applies to | Meaning |
-|---|---|---|
-| `enabled` | both | `false` hides the feature everywhere. |
-| `rules.onlyInstitutions` | both | College ids. When the list isn't empty, only these colleges see the feature. |
-| `rules.hideForInstitutions` | both | College ids that never see the feature, even if they're in `onlyInstitutions`. This is how a college opts out. |
-| `rules.startsAt` / `rules.endsAt` | both | ISO dates with a time zone, e.g. `"2026-12-01T00:00:00+05:30"`. `null` means no limit. |
-| `rules.minAge` | waitlist | Minimum age, worked out from the date of birth on the student's profile. Students without a date of birth don't see the card. Default 18. |
-| `rules.rolloutPercent` | waitlist | Share of students (0–100) who see the card. Each student always gets the same answer. |
-| `rules.showOn` | waitlist | Where the card appears: `"money"` (the Money page), `"profile"`, or both. |
-| `rules.showOnHome` | Money basics | Shows the Money basics card on the student home screen. |
-| `consentVersion` | waitlist | Saved with every sign-up, together with the exact consent text. **Change it whenever you change `copy.consent`.** |
+All settings are under `creditWaitlist`.
+
+| Setting | Meaning |
+|---|---|
+| `enabled` | `false` hides the banner everywhere. |
+| `rules.showOn` | Where the banner appears: `"home"` (below the attendance on the student home), `"profile"`, or both. An empty list shows it nowhere. |
+| `rules.onlyInstitutions` | College ids. When the list isn't empty, only these colleges see the banner. |
+| `rules.hideForInstitutions` | College ids that never see the banner, even if they're in `onlyInstitutions`. This is how a college opts out. |
+| `rules.startsAt` / `rules.endsAt` | ISO dates with a time zone, e.g. `"2026-12-01T00:00:00+05:30"`. `null` means no limit. |
+| `rules.minAge` | Minimum age, worked out from the date of birth on the student's profile. Students without a date of birth don't see the banner. Default 18. |
+| `rules.rolloutPercent` | Share of students (0–100) who see the banner. Each student always gets the same answer. |
+| `consentVersion` | Saved with every sign-up, together with the exact consent text. **Change it whenever you change `copy.consent`.** |
+| `copy.*` | Every word on the banner: badge, title, body, up to 4 points, consent line, button labels, and the "You're on the waitlist" text. |
 
 College ids are the 24-character `_id` values of the `institutions` collection.
 
-The server checks the same rules again when a student joins the waitlist, so a hidden card can't be joined. Leaving the waitlist always works.
+The server checks the same rules again when a student joins the waitlist, so a hidden banner can't be joined. Leaving the waitlist always works.
 
-## Lessons
-
-Each lesson has:
-
-- `id`: lowercase letters, numbers and hyphens, unique. Don't rename an id once it's live: students' progress is stored under it.
-- `emoji`.
-- `accent`: one of `indigo`, `berry`, `mint`, `sun`, `sky`, `coral`.
-- `title`, `tagline` and `minutes`.
-- 1–6 `slides`, each with `big` (a short headline) and `text`.
-- `quiz`:
-  - `question`.
-  - 2–4 `options`.
-  - `answer`: which option is correct, counted from 0 (0 is the first option).
-  - `explain`: shown once the student finds the right answer.
-
-**Coins:** a student earns `coinsPerCorrect` coins for a lesson when they get its quiz right first time. `levels` names the student's level for each coin total. Progress is kept on the phone only and is never sent to the server.
-
-**Text limits:** the config check rejects text over its length limit, so the cards stay tidy on phones. The limits are in `lib/student-money/config.ts`.
+**Text limits:** the config check rejects text over its length limit, so the banner stays tidy on phones. The limits are in `lib/student-money/config.ts`.
 
 ## Waitlist data
 
