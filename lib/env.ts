@@ -8,6 +8,8 @@ const serverSchema = z.object({
   FIREBASE_PRIVATE_KEY: z.string().min(1).optional(),
   FIREBASE_SERVICE_ACCOUNT_PATH: z.string().min(1).optional(),
   LOCATION_ENCRYPTION_KEY: z.string().min(32).optional(),
+  // Where the hosted config/student-money.json lives; without it the bundled copy is used.
+  STUDENT_MONEY_CONFIG_URL: z.string().url().optional(),
 });
 
 export const serverEnv = serverSchema.parse({
@@ -18,6 +20,7 @@ export const serverEnv = serverSchema.parse({
   FIREBASE_PRIVATE_KEY: process.env.FIREBASE_PRIVATE_KEY,
   FIREBASE_SERVICE_ACCOUNT_PATH: process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
   LOCATION_ENCRYPTION_KEY: process.env.LOCATION_ENCRYPTION_KEY,
+  STUDENT_MONEY_CONFIG_URL: process.env.STUDENT_MONEY_CONFIG_URL || undefined,
 });
 export const isFirebaseAdminConfigured = Boolean(
   serverEnv.FIREBASE_SERVICE_ACCOUNT_PATH ||

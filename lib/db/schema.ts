@@ -318,6 +318,19 @@ export const collectionValidators: Record<CollectionName, Document> = {
       ...timestamps,
     },
   ),
+  creditWaitlist: objectSchema(
+    ["institutionId", "userId", "status", "consentVersion", "consentText", "joinedAt", "leftAt", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      userId: objectId,
+      status: { enum: ["JOINED", "LEFT"] },
+      consentVersion: { bsonType: "string", maxLength: 40 },
+      consentText: { bsonType: "string", maxLength: 300 },
+      joinedAt: date,
+      leftAt: { bsonType: ["date", "null"] },
+      ...timestamps,
+    },
+  ),
   funnelCounters: objectSchema(
     ["institutionId", "day", "event", "reason", "role", "count", "lastAt", "expiresAt"],
     {
@@ -433,6 +446,8 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "regularizationRequests", key: { institutionId: 1, studentId: 1, createdAt: -1 } },
   { collection: "regularizationRequests", key: { institutionId: 1, groupId: 1 } },
   { collection: "userMilestones", key: { institutionId: 1, userId: 1 }, options: { unique: true } },
+  { collection: "creditWaitlist", key: { userId: 1 }, options: { unique: true } },
+  { collection: "creditWaitlist", key: { institutionId: 1, status: 1 } },
   { collection: "funnelCounters", key: { institutionId: 1, day: 1, event: 1, reason: 1, role: 1 }, options: { unique: true } },
   { collection: "funnelCounters", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
   { collection: "errorEvents", key: { signature: 1, day: 1 }, options: { unique: true } },
