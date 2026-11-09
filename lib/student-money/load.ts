@@ -12,21 +12,30 @@ export const bundledStudentMoneyConfig: StudentMoneyConfig = studentMoneyConfigS
 // How long a hosted config is reused before it's fetched again.
 const REFRESH_SECONDS = 300;
 
+export type ConfigSource = { from: "hosted" | "bundled"; url: string | null; problem: string | null };
+
 // The hosted config when STUDENT_MONEY_CONFIG_URL is set and reachable and valid, otherwise the bundled copy. A bad
 // edit to the hosted file therefore never breaks a page: students keep seeing the last good bundled version.
-export async function getStudentMoneyConfig(): Promise<StudentMoneyConfig> {
-  const url = serverEnv.STUDENT_MONEY_CONFIG_URL;
-  if (!url) return bundledStudentMoneyConfig;
+export async function loadStudentMoneyConfig(): Promise<{ config: StudentMoneyConfig; source: ConfigSource }> {
+  const url = serverEnv.STUDENT_MONEY_CONFIG_URL ?? null;
+  if (!url) return { config: bundledStudentMoneyConfig, source: { from: "bundled", url: null, problem: null } };
+  let problem: string;
   try {
     const response = await fetch(url, { next: { revalidate: REFRESH_SECONDS }, signal: AbortSignal.timeout(2500) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`The hosted file answered HTTP ${response.status}`);
     const parsed = studentMoneyConfigSchema.safeParse(await response.json());
-    if (parsed.success) return parsed.data;
-    console.warn("Hosted student-money config is invalid; using the bundled copy.", parsed.error.issues.slice(0, 3));
+    if (parsed.success) return { config: parsed.data, source: { from: "hosted", url, problem: null } };
+    const issue = parsed.error.issues[0];
+    problem = `The hosted file is invalid: ${issue.path.join(".") || "file"} — ${issue.message}`;
   } catch (error) {
-    console.warn("Hosted student-money config could not be loaded; using the bundled copy.", error instanceof Error ? error.message : error);
+    problem = error instanceof Error ? error.message : "The hosted file could not be loaded";
   }
-  return bundledStudentMoneyConfig;
+  console.warn(`Student money config: ${problem}. Using the bundled copy.`);
+  return { config: bundledStudentMoneyConfig, source: { from: "bundled", url, problem } };
+}
+
+export async function getStudentMoneyConfig(): Promise<StudentMoneyConfig> {
+  return (await loadStudentMoneyConfig()).config;
 }
 
 // What the config rules need to know about a student: their college, account and date of birth.

@@ -72,8 +72,9 @@ Sign-ups go to the `creditWaitlist` collection, one row per student:
 - `consentVersion` and `consentText`: what the student agreed to.
 - `joinedAt` and `leftAt`.
 
-Count interest per college with:
+The **Credit waitlist** tab of the operator dashboard (`/platform/waitlist`) shows:
 
-```
-db.creditWaitlist.countDocuments({ institutionId: ObjectId("…"), status: "JOINED" })
-```
+- totals, the join rate (joined ÷ students who can see the card) and week-on-week change;
+- sign-ups per day for the last 30 days;
+- a per-college table, the latest 50 sign-ups, and a split by consent version;
+- which config is live (hosted or bundled) and, if the hosted file is failing, why.

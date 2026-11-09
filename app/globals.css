@@ -2120,3 +2120,15 @@ a.filter-chip { display: inline-flex; align-items: center; text-decoration: none
   .money-tile, .lesson-dialog[open], .lesson-stage, .lesson-option, .lesson-result, .lesson-coins-pop, .waitlist-joined { animation: none; }
   .money-tile, .money-teaser, .waitlist-upi-card, .money-level-track span { transition: none; }
 }
+
+/* Operator: credit waitlist sign-ups per day */
+.waitlist-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; height: 160px; }
+.waitlist-chart-axis { display: flex; flex-direction: column; justify-content: space-between; color: var(--color-ink-muted); font-size: 0.7rem; font-variant-numeric: tabular-nums; text-align: right; }
+.waitlist-chart-bars { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--color-border); background: linear-gradient(to bottom, #eceef2 1px, transparent 1px) top / 100% 50%; }
+.waitlist-chart-col { position: relative; display: flex; flex: 1; align-items: flex-end; height: 100%; cursor: default; }
+.waitlist-chart-col .bar { width: 100%; border-radius: 4px 4px 0 0; background: var(--color-indigo); transition: background 120ms ease; }
+.waitlist-chart-col .bar.empty { height: 0; }
+.waitlist-chart-col:hover .bar { background: var(--color-indigo-dark); }
+.waitlist-chart-col:hover::after { position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 2; transform: translateX(-50%); border-radius: 8px; padding: 5px 9px; background: var(--color-ink); color: var(--color-paper); content: attr(data-tip); font-size: 0.72rem; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.waitlist-chart-col:hover::before { position: absolute; inset: 0; border-radius: 4px; background: rgba(90, 78, 230, 0.06); content: ""; }
+.waitlist-chart-dates { display: flex; justify-content: space-between; margin-top: 6px; padding-left: 26px; color: var(--color-ink-muted); font-size: 0.7rem; }

@@ -62,7 +62,7 @@ describe("student money config", () => {
 
   it("picks the level for a coin count", () => {
     expect(levelFor(config.moneyBasics.levels, 0).current.name).toBe("Rookie");
-    expect(levelFor(config.moneyBasics.levels, 25)).toMatchObject({ current: { name: "Smart spender" }, next: { name: "Budget boss" } });
+    expect(levelFor(config.moneyBasics.levels, 35)).toMatchObject({ current: { name: "Smart spender" }, next: { name: "Budget boss" } });
     expect(levelFor(config.moneyBasics.levels, 999).next).toBeNull();
   });
 });

@@ -4,13 +4,14 @@ import { Wordmark } from "@/components/wordmark";
 import { cn } from "@/lib/utils";
 
 // The operator pages' frame: wordmark, the two operator areas, and a wide content column for tables on desktop.
-export function OperatorFrame({ email, current, children }: { email: string; current: "applications" | "pilot"; children: ReactNode }) {
+export function OperatorFrame({ email, current, children }: { email: string; current: "applications" | "pilot" | "waitlist"; children: ReactNode }) {
   return (
     <main className="operator-page">
       <header className="operator-bar">
         <Wordmark />
         <nav className="report-tabs" aria-label="Operator">
           <Link className={cn("report-tab", current === "pilot" && "active")} aria-current={current === "pilot" ? "page" : undefined} href="/platform/pilot">Pilot dashboard</Link>
+          <Link className={cn("report-tab", current === "waitlist" && "active")} aria-current={current === "waitlist" ? "page" : undefined} href="/platform/waitlist">Credit waitlist</Link>
           <Link className={cn("report-tab", current === "applications" && "active")} aria-current={current === "applications" ? "page" : undefined} href="/platform">College applications</Link>
         </nav>
         <span className="operator-email">{email}</span>
