@@ -5,7 +5,7 @@ import type { CreditWaitlistConfig } from "@/lib/student-money/config";
 import type { ConfigSource } from "@/lib/student-money/load";
 import { OperatorFrame, ago, pct } from "../operator-frame";
 
-const PLACES = { money: "Money page", profile: "Profile" } as const;
+const PLACES = { home: "Home", profile: "Profile" } as const;
 const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 export function WaitlistView({ email, overview, config, source, now }: { email: string; overview: WaitlistOverview; config: CreditWaitlistConfig; source: ConfigSource; now: number }) {
@@ -100,7 +100,7 @@ export function WaitlistView({ email, overview, config, source, now }: { email: 
               </tbody>
             </table>
           </div>
-        ) : <p className="surface-body record-note">No sign-ups yet. Students see the card on their Profile and Money pages.</p>}
+        ) : <p className="surface-body record-note">No sign-ups yet.{config.rules.showOn.length ? ` Students see the banner on ${config.rules.showOn.map((place) => PLACES[place]).join(" and ")}.` : " The banner isn't shown anywhere yet (rules.showOn is empty)."}</p>}
       </section>
 
       {versions.length > 1 ? (

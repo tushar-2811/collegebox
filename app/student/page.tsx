@@ -29,9 +29,9 @@ import { LiveClassCard } from "./live-class-card";
 import { DateFilter } from "@/components/date-filter";
 import { SubjectFilter } from "@/components/subject-filter";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
-import { MoneyBasicsTeaser } from "@/components/money-basics-teaser";
-import { moneyBasicsOpenTo } from "@/lib/student-money/config";
-import { getStudentMoneyConfig, studentAudience } from "@/lib/student-money/load";
+import { CreditWaitlistCard } from "@/components/credit-waitlist-card";
+import { showWaitlistOn } from "@/lib/student-money/config";
+import { getStudentMoneyConfig, onCreditWaitlist, studentAudience } from "@/lib/student-money/load";
 
 export default async function StudentDashboard({ searchParams }: { searchParams: Promise<{ term?: string | string[]; from?: string; to?: string; subject?: string }> }) {
   const user = await requireRole("student");
@@ -47,8 +47,10 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
     getStudentMoneyConfig(),
     studentAudience(user),
   ]);
-  const basics = moneyConfig.moneyBasics;
-  const showMoneyBasics = basics.rules.showOnHome && moneyBasicsOpenTo(basics, audience);
+  // The first-credit-line waitlist banner sits below the attendance, when the config shows it here.
+  const waitlist = moneyConfig.creditWaitlist;
+  const showWaitlist = showWaitlistOn("home", waitlist, audience);
+  const joinedWaitlist = showWaitlist ? await onCreditWaitlist(user.id) : false;
   // Only the student's own semesters can be chosen; anything else falls back to the current semester.
   const report = (requestedTerm && semesters.some((semester) => semester.id === requestedTerm) ? await getStudentSemesterReport(user, requestedTerm) : null) ?? await getStudentSemesterReport(user);
   const overall = report?.overall;
@@ -165,7 +167,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
           </div>
         </section>
       </div>
-      {showMoneyBasics ? <MoneyBasicsTeaser userId={user.id} config={{ lessons: basics.lessons, coinsPerCorrect: basics.coinsPerCorrect, copy: basics.copy }} /> : null}
+      {showWaitlist ? <div className="waitlist-slot"><CreditWaitlistCard copy={waitlist.copy} joined={joinedWaitlist} /></div> : null}
     </ProductShell>
   );
 }
