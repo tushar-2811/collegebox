@@ -1,16 +1,51 @@
 import { z } from "zod";
 
-// The shape of config/student-money.json: who sees the first-credit-line waitlist banner, where, and every word it
-// shows. The same file can be hosted anywhere (STUDENT_MONEY_CONFIG_URL), so copy and rules change without a deploy.
-// Anything that fails these checks is ignored and the bundled copy is used instead. Keys this app no longer uses
-// (such as an old "moneyBasics" section) are simply ignored.
+// The shape of config/student-money.json: who sees the first-credit-line waitlist banner, where, and every word on
+// the banner and on the "first credit line" screen it opens. The same file can be hosted anywhere
+// (STUDENT_MONEY_CONFIG_URL), so copy and rules change without a deploy. Anything that fails these checks is ignored
+// and the bundled copy is used instead. Keys this app no longer uses (such as an old "moneyBasics" section) are
+// simply ignored.
 
 const when = z.iso.datetime({ offset: true }).nullable();
 const institutionIds = z.array(z.string().regex(/^[a-f0-9]{24}$/, "Use the college's 24-character id")).default([]);
+const text = (max: number) => z.string().min(1).max(max);
 
 export const WAITLIST_PLACES = ["home", "profile"] as const;
 export type WaitlistPlace = (typeof WAITLIST_PLACES)[number];
 const isPlace = (value: string): value is WaitlistPlace => (WAITLIST_PLACES as readonly string[]).includes(value);
+
+// Icons the screen can show, by name, so the config never needs code to change one.
+export const CREDIT_ICONS = ["qr", "receipt", "bell", "trending", "sparkles", "languages", "wallet", "shield", "lock", "check"] as const;
+export type CreditIcon = (typeof CREDIT_ICONS)[number];
+const icon = z.enum(CREDIT_ICONS);
+const section = { eyebrow: text(40), title: text(80) };
+
+const pageSchema = z.object({
+  hero: z.object({
+    badge: text(60),
+    title: text(40),
+    // Shown on its own line in the sunrise gradient.
+    titleAccent: text(40),
+    body: text(260),
+    cardLabel: text(30),
+    chips: z.array(text(40)).max(3),
+  }),
+  join: z.object({
+    label: text(30),
+    consent: text(300),
+    joinedTitle: text(60),
+    joinedBody: text(160),
+  }),
+  problem: z.object({ ...section, body: text(260), loop: z.array(text(30)).length(3) }),
+  steps: z.object({ ...section, items: z.array(z.object({ title: text(50), body: text(160) })).min(1).max(4) }),
+  perks: z.object({ ...section, items: z.array(z.object({ icon, title: text(40), body: text(100) })).min(1).max(6) }),
+  vision: z.object({ ...section, body: text(300), points: z.array(z.object({ icon, title: text(40), body: text(120) })).max(4) }),
+  trust: z.array(z.object({ icon, text: text(90) })).max(4),
+  // An answer may contain {supportEmail}; that question is left out when SUPPORT_EMAIL isn't set.
+  faq: z.object({ title: text(40), items: z.array(z.object({ q: text(90), a: text(300) })).max(8) }),
+  closing: z.object({ title: text(40), body: text(120) }),
+  disclaimer: text(400),
+});
 
 export const studentMoneyConfigSchema = z.object({
   version: z.number().int(),
@@ -30,22 +65,22 @@ export const studentMoneyConfigSchema = z.object({
     }),
     // Saved with each sign-up. Change it whenever the consent wording changes.
     consentVersion: z.string().min(1).max(40),
-    copy: z.object({
+    // The slim banner on the student home and Profile. It's a link to the screen below; joining happens there.
+    banner: z.object({
       badge: z.string().max(30),
-      title: z.string().min(1).max(60),
-      body: z.string().min(1).max(240),
-      points: z.array(z.string().min(1).max(70)).max(4),
-      consent: z.string().min(1).max(300),
-      joinLabel: z.string().min(1).max(30),
-      joinedTitle: z.string().min(1).max(60),
-      joinedBody: z.string().min(1).max(200),
-      leaveLabel: z.string().min(1).max(30),
+      title: text(60),
+      body: text(120),
+      cta: text(30),
+      joinedLabel: text(40),
     }),
+    // The "first credit line" screen (/student/credit).
+    page: pageSchema,
   }),
 });
 
 export type StudentMoneyConfig = z.infer<typeof studentMoneyConfigSchema>;
 export type CreditWaitlistConfig = StudentMoneyConfig["creditWaitlist"];
+export type CreditPageCopy = CreditWaitlistConfig["page"];
 
 export type Audience = { institutionId: string | null; userId: string; dateOfBirth: Date | null };
 

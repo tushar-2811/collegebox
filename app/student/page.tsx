@@ -29,7 +29,7 @@ import { LiveClassCard } from "./live-class-card";
 import { DateFilter } from "@/components/date-filter";
 import { SubjectFilter } from "@/components/subject-filter";
 import { dayRangeLabel, isFiltered, parseDayRange, today } from "@/lib/domain/date-range";
-import { CreditWaitlistCard } from "@/components/credit-waitlist-card";
+import { CreditBanner } from "@/components/credit-banner";
 import { showWaitlistOn } from "@/lib/student-money/config";
 import { getStudentMoneyConfig, onCreditWaitlist, studentAudience } from "@/lib/student-money/load";
 
@@ -167,7 +167,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
           </div>
         </section>
       </div>
-      {showWaitlist ? <div className="waitlist-slot"><CreditWaitlistCard copy={waitlist.copy} joined={joinedWaitlist} /></div> : null}
+      {showWaitlist ? <div className="waitlist-slot"><CreditBanner copy={waitlist.banner} joined={joinedWaitlist} /></div> : null}
     </ProductShell>
   );
 }
