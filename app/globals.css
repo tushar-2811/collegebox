@@ -2144,8 +2144,7 @@ html:has(.credit-page), body:has(.credit-page) { background: #ffffff; }
 @keyframes ai-blink { 0% { opacity: 1; } 100% { opacity: 0; } }
 
 /* Roadmap: four stages from the first credit line to the bank; the first is where we are */
-.credit-roadmap { position: relative; display: grid; grid-template-columns: repeat(var(--stages, 4), minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
-.credit-roadmap::before { position: absolute; top: 33px; right: 32px; left: 32px; height: 2px; background: linear-gradient(90deg, var(--cr-coral), #ffd98a 22%, rgba(22, 32, 51, 0.1) 34%); content: ""; }
+.credit-roadmap { position: relative; display: grid; grid-template-columns: repeat(var(--stages, 4), minmax(0, 1fr)); gap: 52px; margin: 0; padding: 0; list-style: none; }
 .credit-roadmap li { position: relative; display: grid; align-content: start; gap: 8px; border: 1px solid var(--cr-line); border-radius: 22px; padding: 22px; background: var(--cr-surface); box-shadow: var(--cr-shadow); }
 .credit-roadmap li.is-current { border-color: #ffd98a; background: linear-gradient(180deg, #fff8ec, #ffffff); }
 .credit-roadmap-dot { display: grid; width: 24px; height: 24px; margin-bottom: 8px; place-items: center; border: 2px solid rgba(22, 32, 51, 0.16); border-radius: 50%; background: #fff; }
@@ -2155,6 +2154,22 @@ html:has(.credit-page), body:has(.credit-page) { background: #ffffff; }
 .is-current .credit-roadmap-when { color: var(--cr-label); }
 .credit-roadmap li strong { font-size: 1.08rem; letter-spacing: -0.01em; line-height: 1.3; }
 .credit-roadmap-body { color: var(--cr-soft); font-size: 0.9rem; line-height: 1.55; }
+/* Curved arrows between stages: over the cards, then under, then over again; drawn in when the section appears */
+.credit-roadmap-arrow { position: absolute; z-index: 1; right: -78px; width: 104px; height: 60px; overflow: visible; pointer-events: none; }
+.credit-roadmap-arrow.over { top: -46px; }
+.credit-roadmap-arrow.under { bottom: -46px; transform: scaleY(-1); }
+.credit-roadmap-arrow path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.credit-page.reveal-ready .reveal .credit-roadmap-arrow path { stroke-dashoffset: 1; }
+.credit-page.reveal-ready .reveal.is-in .credit-roadmap-arrow .curve { stroke-dashoffset: 0; transition: stroke-dashoffset 900ms var(--cr-ease); }
+.credit-page.reveal-ready .reveal.is-in .credit-roadmap-arrow .head { stroke-dashoffset: 0; transition: stroke-dashoffset 300ms ease; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(1) .credit-roadmap-arrow .curve { transition-delay: 350ms; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(1) .credit-roadmap-arrow .head { transition-delay: 1200ms; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(2) .credit-roadmap-arrow .curve { transition-delay: 800ms; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(2) .credit-roadmap-arrow .head { transition-delay: 1650ms; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(3) .credit-roadmap-arrow .curve { transition-delay: 1250ms; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(3) .credit-roadmap-arrow .head { transition-delay: 2100ms; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(4) .credit-roadmap-arrow .curve { transition-delay: 1700ms; }
+.credit-page.reveal-ready .reveal.is-in li:nth-child(4) .credit-roadmap-arrow .head { transition-delay: 2550ms; }
 @keyframes ai-ring { 0% { box-shadow: 0 0 0 0 rgba(255, 138, 76, 0.5); } 100% { box-shadow: 0 0 0 10px rgba(255, 138, 76, 0); } }
 
 /* Promises, questions, closing */
@@ -2202,8 +2217,10 @@ html:has(.credit-page), body:has(.credit-page) { background: #ffffff; }
   .credit-steps, .credit-trust { grid-template-columns: 1fr; }
   .credit-vision-points { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .credit-vision-top { grid-template-columns: 1fr; gap: 28px; }
-  .credit-roadmap { grid-template-columns: 1fr; gap: 12px; }
-  .credit-roadmap::before { top: 34px; right: auto; bottom: 34px; left: 33px; width: 2px; height: auto; background: linear-gradient(180deg, var(--cr-coral), #ffd98a 18%, rgba(22, 32, 51, 0.1) 30%); }
+  .credit-roadmap { grid-template-columns: 1fr; gap: 46px; }
+  .credit-roadmap-arrow { right: auto; left: 0; width: 70px; height: 40px; }
+  .credit-roadmap-arrow.over, .credit-roadmap-arrow.under { top: auto; bottom: -43px; transform: rotate(90deg) translateX(-2px); }
+  .credit-roadmap-arrow.under { transform: rotate(90deg) scaleY(-1) translateX(-2px); }
   .credit-roadmap li { padding: 20px 20px 20px 64px; }
   .credit-roadmap-dot { position: absolute; top: 22px; left: 22px; margin: 0; }
   .credit-perks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2249,6 +2266,7 @@ html:has(.credit-page), body:has(.credit-page) { background: #ffffff; }
   .credit-joined-icon i { display: none; }
   .ai-chat::before, .ai-bubble.bot, .ai-bubble.typing i, .ai-caret, .is-current .credit-roadmap-dot { animation: none; }
   .ai-bubble.user, .ai-suggestions { transition: none; }
+  .credit-roadmap-arrow path { transition: none !important; stroke-dashoffset: 0 !important; }
   .credit-banner, .credit-mini-card, .credit-sticky, .credit-step, .credit-perk, .credit-button { transition: none; }
 }
 
