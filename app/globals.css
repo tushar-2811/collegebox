@@ -778,6 +778,13 @@ textarea {
   padding: 10px 0;
 }
 .record-row:last-child { border-bottom: 0; }
+/* Student home, Recent classes: the column is narrow on desktop, so rows are "class | status" like on phones; the
+   empty middle column would otherwise push the rows, and the whole page, wider than the screen. Phones keep their
+   own rule below. */
+@media (min-width: 768px) {
+  .record-row.recent-class-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .record-row.recent-class-row > :nth-child(2) { display: none; }
+}
 .record-title { font-size: 0.83rem; font-weight: 650; }
 .record-subtitle { color: var(--color-ink-muted); font-size: 0.72rem; }
 
