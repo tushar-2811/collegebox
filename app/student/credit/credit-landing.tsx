@@ -104,6 +104,7 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
                 <span className="credit-roadmap-when">{item.when}</span>
                 <strong>{item.title}</strong>
                 <span className="credit-roadmap-body">{item.body}</span>
+                {index < page.roadmap.items.length - 1 ? <RoadmapArrow index={index} /> : null}
               </li>
             ))}
           </ol>
@@ -149,6 +150,25 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
 // Keeps hyphenated words such as "AI-native" on one line in headings, whatever text the config holds.
 function Keep({ text }: { text: string }) {
   return <>{text.split(/(\S*-\S*)/).map((part, index) => (part.includes("-") ? <span key={index} className="credit-nowrap">{part}</span> : part))}</>;
+}
+
+// A hand-drawn curved arrow from one roadmap stage to the next. The arrows alternate over and under the cards (left
+// and right on phones), so the plan reads like a winding path, and they draw themselves in as the section appears.
+function RoadmapArrow({ index }: { index: number }) {
+  const gradient = `credit-arrow-gradient-${index}`;
+  return (
+    <svg className={`credit-roadmap-arrow ${index % 2 ? "under" : "over"}`} viewBox="0 0 104 60" fill="none" aria-hidden>
+      <defs>
+        <linearGradient id={gradient} x1="0" y1="0" x2="104" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#ffc23d" />
+          <stop offset="0.5" stopColor="#ff8a4c" />
+          <stop offset="1" stopColor="#e0528a" />
+        </linearGradient>
+      </defs>
+      <path className="curve" d="M6 52 C 16 14, 66 2, 96 34" stroke={`url(#${gradient})`} strokeWidth="2.6" strokeLinecap="round" pathLength={1} />
+      <path className="head" d="M94.6 24.1 L96 34 L86.2 31.9" stroke="#e0528a" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
+    </svg>
+  );
 }
 
 function SectionHead({ eyebrow, title, id }: { eyebrow: string; title: string; id: string }) {
