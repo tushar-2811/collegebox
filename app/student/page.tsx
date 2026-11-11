@@ -155,7 +155,7 @@ export default async function StudentDashboard({ searchParams }: { searchParams:
           {attendance.total > 0 ? <div className="list-filter">{attendance.subjects.length > 1 ? <SubjectFilter subjects={attendance.subjects} value={subjectId} /> : null}<DateFilter range={range} today={today(attendance.timezone)} label="Filter recent classes by date" /></div> : null}
           <div className="surface-body record-list">
             {attendance.rows.length === 0 ? <p className="record-note">{filtered ? "No classes match these filters. Choose another subject or other dates." : "Ask your teacher to start a session, then enter the six-digit code."}</p> : attendance.rows.slice(0, 6).map((record) => (
-              <div className="record-row" key={record.id}>
+              <div className="record-row recent-class-row" key={record.id}>
                 <div>
                   <div className="record-title">{record.subjectName ?? record.className}</div>
                   <div className="record-subtitle">{[record.subjectName ? record.className : null, record.date].filter(Boolean).join(" · ")}</div>
