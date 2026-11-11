@@ -6,8 +6,8 @@ import { getStudentMoneyConfig, onCreditWaitlist, studentAudience } from "@/lib/
 import { CreditLanding } from "./credit-landing";
 
 export const metadata: Metadata = { title: "Your first credit line" };
-// The screen is dark end to end, so the phone's status bar matches it.
-export const viewport: Viewport = { themeColor: "#0a0d14" };
+// The screen is white end to end, so the phone's status bar matches it.
+export const viewport: Viewport = { themeColor: "#ffffff" };
 
 // The "first credit line" screen: the vision (a first credit line on UPI for students new to credit, on the way to an
 // AI-native bank) and the waitlist sign-up. Opened from the banner; every word comes from config. Students the
