@@ -15,7 +15,7 @@ export type WaitlistPlace = (typeof WAITLIST_PLACES)[number];
 const isPlace = (value: string): value is WaitlistPlace => (WAITLIST_PLACES as readonly string[]).includes(value);
 
 // Icons the screen can show, by name, so the config never needs code to change one.
-export const CREDIT_ICONS = ["qr", "receipt", "bell", "trending", "sparkles", "languages", "wallet", "shield", "lock", "check"] as const;
+export const CREDIT_ICONS = ["qr", "receipt", "bell", "trending", "sparkles", "languages", "wallet", "shield", "lock", "check", "message", "scale", "eye", "landmark"] as const;
 export type CreditIcon = (typeof CREDIT_ICONS)[number];
 const icon = z.enum(CREDIT_ICONS);
 const section = { eyebrow: text(40), title: text(80) };
@@ -39,7 +39,17 @@ const pageSchema = z.object({
   problem: z.object({ ...section, body: text(260), loop: z.array(text(30)).length(3) }),
   steps: z.object({ ...section, items: z.array(z.object({ title: text(50), body: text(160) })).min(1).max(4) }),
   perks: z.object({ ...section, items: z.array(z.object({ icon, title: text(40), body: text(100) })).min(1).max(6) }),
-  vision: z.object({ ...section, body: text(300), points: z.array(z.object({ icon, title: text(40), body: text(120) })).max(4) }),
+  vision: z.object({
+    ...section,
+    body: text(300),
+    // An illustrative chat with the AI assistant, played when the section scrolls into view.
+    chat: z.object({ label: text(40), question: text(80), answer: text(320), suggestions: z.array(text(40)).max(3), placeholder: text(50) }),
+    // "What makes it AI-native": the pillars under the chat.
+    pillarsTitle: text(60),
+    points: z.array(z.object({ icon, title: text(40), body: text(140) })).max(4),
+  }),
+  // "How we'll get there": the stages from the first credit line to the bank. The first stage is the current one.
+  roadmap: z.object({ ...section, items: z.array(z.object({ when: text(20), title: text(50), body: text(200) })).min(2).max(5) }),
   trust: z.array(z.object({ icon, text: text(90) })).max(4),
   // An answer may contain {supportEmail}; that question is left out when SUPPORT_EMAIL isn't set.
   faq: z.object({ title: text(40), items: z.array(z.object({ q: text(90), a: text(300) })).max(8) }),

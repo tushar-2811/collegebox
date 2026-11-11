@@ -98,22 +98,39 @@
       "vision": {
         "eyebrow": "Our vision",
         "title": "Building the world's first AI-native bank.",
-        "body": "Your first credit line is where it starts. We're building a bank designed around AI from day one, one that understands how students earn, spend and grow.",
+        "body": "Most banks bolt an app onto old systems. We're building the other way round: an AI that understands your money sits at the centre, and every product, starting with your first credit line, is built around it.",
+        "chat": {
+          "label": "Preview · coming soon",
+          "question": "Why is my limit ₹2,000?",
+          "answer": "It starts small because this is your first credit line. Pay your next 3 bills on time and your bank partner can review it for an increase. Want a reminder 2 days before each due date?",
+          "suggestions": [
+            "When is my payment due?",
+            "How do I raise my score?",
+            "Explain this charge"
+          ],
+          "placeholder": "Ask anything about your money…"
+        },
+        "pillarsTitle": "What makes it AI-native",
         "points": [
           {
-            "icon": "sparkles",
-            "title": "Explains every rupee",
-            "body": "Plain answers about charges, limits and your score."
+            "icon": "message",
+            "title": "An assistant, not a call centre",
+            "body": "Ask anything about your money, any time, in Hindi or English, and get a straight answer."
           },
           {
-            "icon": "languages",
-            "title": "Speaks your language",
-            "body": "Help in Hindi or English, any time of day."
+            "icon": "scale",
+            "title": "Every decision explained",
+            "body": "Why your limit is what it is, what each charge is for, and exactly what would change it."
           },
           {
-            "icon": "wallet",
-            "title": "Grows with you",
-            "body": "From your first ₹500 to your first salary."
+            "icon": "bell",
+            "title": "Nudges that save you money",
+            "body": "Reminders before due dates and a heads-up before any fee, so paying on time is easy."
+          },
+          {
+            "icon": "eye",
+            "title": "Private by design",
+            "body": "You choose what to share. Your attendance and location are never used for credit."
           }
         ]
       },
@@ -134,6 +151,14 @@
       "faq": {
         "title": "Questions",
         "items": [
+          {
+            "q": "What does \"AI-native bank\" mean?",
+            "a": "A bank built around AI from day one: an assistant that explains your money in plain words, reminds you before you pay a fee, and helps you grow your credit, instead of forms and call centres."
+          },
+          {
+            "q": "Is CollegeBox a bank?",
+            "a": "Not today. Credit will come from RBI-regulated banks and NBFCs. Becoming a bank ourselves is our long-term goal and needs RBI approval."
+          },
           {
             "q": "Is joining a loan application?",
             "a": "No. Joining only tells us you're interested. Nothing is checked and nothing is shared with a lender."
@@ -160,7 +185,33 @@
         "title": "Be first in line.",
         "body": "The waitlist gets it first."
       },
-      "disclaimer": "CollegeBox is not a bank and does not lend. When the credit line launches, it will be offered by RBI-regulated banks or NBFCs, subject to their eligibility checks and terms."
+      "disclaimer": "CollegeBox is not a bank and does not lend. When the credit line launches, it will be offered by RBI-regulated banks or NBFCs, subject to their eligibility checks and terms.",
+      "roadmap": {
+        "eyebrow": "The plan",
+        "title": "How we'll get there.",
+        "items": [
+          {
+            "when": "First",
+            "title": "Your first credit line on UPI",
+            "body": "A small credit line from RBI-regulated bank partners, built for students new to credit. This is what the waitlist is for."
+          },
+          {
+            "when": "Next",
+            "title": "Your AI money copilot",
+            "body": "An assistant inside CollegeBox that explains every charge, reminds you before due dates and helps you budget."
+          },
+          {
+            "when": "Then",
+            "title": "Credit that grows with you",
+            "body": "With your consent, limits that grow as you repay on time, with every decision explained in plain words."
+          },
+          {
+            "when": "Later",
+            "title": "A full AI-native bank",
+            "body": "Savings, payments and credit in one place, under our own licence once RBI approves it. From your first ₹500 to your first salary."
+          }
+        ]
+      }
     }
   }
 }
