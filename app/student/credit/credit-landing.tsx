@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, BadgeCheck, BellRing, ChevronDown, Eye, Landmark, Languages, LockKeyhole, MessagesSquare, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, Scale, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
 import type { CreditIcon, CreditPageCopy } from "@/lib/student-money/config";
 import { AiChatDemo } from "./ai-chat-demo";
+import { AiTypingLine } from "./ai-typing-line";
 import { CreditJoinProvider, JoinCta, RevealOnScroll, StickyJoin } from "./credit-join";
 
 const ICONS: Record<CreditIcon, LucideIcon> = { qr: QrCode, receipt: ReceiptIndianRupee, bell: BellRing, trending: TrendingUp, sparkles: Sparkles, languages: Languages, wallet: Wallet, shield: ShieldCheck, lock: LockKeyhole, check: BadgeCheck, message: MessagesSquare, scale: Scale, eye: Eye, landmark: Landmark };
@@ -19,7 +20,7 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
         <header className="credit-topbar">
           <Link href="/student" className="credit-back" aria-label="Back to CollegeBox"><ArrowLeft size={20} /></Link>
           <span className="credit-brand">CollegeBox<span className="dot">.</span> <span className="credit-brand-tag">Credit</span></span>
-          <span className="credit-topbar-spacer" aria-hidden />
+          <span className="credit-topbar-tag"><Sparkles size={13} aria-hidden /><span>{page.hero.topbarTag}</span></span>
         </header>
 
         <section className="credit-wrap credit-hero">
@@ -27,6 +28,7 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
             <span className="credit-pill"><i className="pulse" aria-hidden />{page.hero.badge}</span>
             <h1><Keep text={page.hero.title} /><span className="credit-gradient-text"><Keep text={page.hero.titleAccent} /></span></h1>
             <p className="credit-lead">{page.hero.body}</p>
+            <AiTypingLine label={page.hero.aiLabel} lines={page.hero.aiLines} />
             <JoinCta copy={page.join} />
           </div>
           <CardArt name={cardName} label={page.hero.cardLabel} chips={page.hero.chips} />

@@ -29,6 +29,11 @@ const pageSchema = z.object({
     body: text(260),
     cardLabel: text(30),
     chips: z.array(text(40)).max(3),
+    // The pill on the right of the top bar, e.g. "AI-native".
+    topbarTag: text(20),
+    // The line under the intro that types out what the AI will do, one phrase after another: "<aiLabel> <phrase>".
+    aiLabel: text(24),
+    aiLines: z.array(text(48)).min(1).max(6),
   }),
   join: z.object({
     label: text(30),
