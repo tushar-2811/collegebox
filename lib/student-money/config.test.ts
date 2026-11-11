@@ -13,15 +13,29 @@ function withWaitlist(rules: Partial<typeof config.creditWaitlist.rules>, enable
 
 describe("credit waitlist config", () => {
   it("ships a valid bundled config", () => {
-    expect(config.creditWaitlist.copy.title.length).toBeGreaterThan(0);
+    expect(config.creditWaitlist.banner.title.length).toBeGreaterThan(0);
+    expect(config.creditWaitlist.page.problem.loop).toHaveLength(3);
   });
 
-  it("still accepts an older hosted file that has lessons and the old Money page place", () => {
+  it("ignores retired keys and places instead of rejecting the file", () => {
     const older = { ...structuredClone(bundled), moneyBasics: { enabled: true, lessons: [] } };
     older.creditWaitlist.rules.showOn = ["money", "profile"];
     const parsed = studentMoneyConfigSchema.safeParse(older);
     expect(parsed.success).toBe(true);
     expect(parsed.data?.creditWaitlist.rules.showOn).toEqual(["profile"]);
+  });
+
+  it("rejects a file in the old card shape, so the bundled copy is used instead", () => {
+    const old: Record<string, unknown> = { ...structuredClone(bundled).creditWaitlist, copy: { title: "Old card" } };
+    delete old.banner;
+    delete old.page;
+    expect(studentMoneyConfigSchema.safeParse({ version: 1, creditWaitlist: old }).success).toBe(false);
+  });
+
+  it("rejects an icon the screen doesn't know", () => {
+    const broken = structuredClone(bundled);
+    (broken.creditWaitlist.page.perks.items[0] as { icon: string }).icon = "rocket";
+    expect(studentMoneyConfigSchema.safeParse(broken).success).toBe(false);
   });
 
   it("counts age by birthday", () => {

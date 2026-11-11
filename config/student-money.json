@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "creditWaitlist": {
     "enabled": true,
     "rules": {
@@ -14,21 +14,153 @@
         "profile"
       ]
     },
-    "consentVersion": "2026-11-v1",
-    "copy": {
-      "badge": "Coming later",
-      "title": "Your first credit line on UPI",
-      "body": "We're building a small credit line with regulated banks, for students starting out. Join the waitlist to hear first when it's ready.",
-      "points": [
-        "Use it anywhere UPI works",
-        "Clear terms before you agree to anything",
-        "Paying on time builds your credit score"
+    "consentVersion": "2026-11-v2",
+    "banner": {
+      "badge": "Coming soon",
+      "title": "Your first credit line, right on UPI",
+      "body": "Made for students who are new to credit.",
+      "cta": "See what's coming",
+      "joinedLabel": "On the waitlist"
+    },
+    "page": {
+      "hero": {
+        "badge": "Coming soon · For students new to credit",
+        "title": "Your first credit line.",
+        "titleAccent": "Right on UPI.",
+        "body": "No credit history? That's exactly who it's for. A small credit line from regulated banks that works anywhere UPI does, and builds your credit score as you use it.",
+        "cardLabel": "First credit line",
+        "chips": [
+          "₹120 · Canteen",
+          "₹40 · Metro",
+          "Paid on time · Score up"
+        ]
+      },
+      "join": {
+        "label": "Join the waitlist",
+        "consent": "Joining only tells us you're interested. It isn't a loan application, nothing is checked, and your attendance is never used.",
+        "joinedTitle": "You're on the waitlist",
+        "joinedBody": "We'll tell you here first when it's ready."
+      },
+      "problem": {
+        "eyebrow": "The problem",
+        "title": "No history, no credit. No credit, no history.",
+        "body": "Lenders want a credit history before they lend, but you can't build one without a first chance. Most students wait years for it.",
+        "loop": [
+          "No credit history",
+          "No credit given",
+          "Still no history"
+        ]
+      },
+      "steps": {
+        "eyebrow": "How it will work",
+        "title": "Three steps to your first credit score.",
+        "items": [
+          {
+            "title": "Join the waitlist",
+            "body": "One tap. No forms, no checks."
+          },
+          {
+            "title": "Get a small limit",
+            "body": "From an RBI-regulated bank or NBFC, with every charge shown before you agree."
+          },
+          {
+            "title": "Pay with UPI, build your score",
+            "body": "Scan any UPI QR. Pay back on time and your credit score grows, and so does your limit."
+          }
+        ]
+      },
+      "perks": {
+        "eyebrow": "Made for student life",
+        "title": "Small limits. Big head start.",
+        "items": [
+          {
+            "icon": "qr",
+            "title": "Any UPI QR",
+            "body": "Canteen, metro, books, recharge."
+          },
+          {
+            "icon": "receipt",
+            "title": "No hidden charges",
+            "body": "The full cost before you say yes."
+          },
+          {
+            "icon": "bell",
+            "title": "Reminders before due dates",
+            "body": "So paying on time is easy."
+          },
+          {
+            "icon": "trending",
+            "title": "A score that grows with you",
+            "body": "Graduate with a credit history, not a blank page."
+          }
+        ]
+      },
+      "vision": {
+        "eyebrow": "Our vision",
+        "title": "Building the world's first AI-native bank.",
+        "body": "Your first credit line is where it starts. We're building a bank designed around AI from day one, one that understands how students earn, spend and grow.",
+        "points": [
+          {
+            "icon": "sparkles",
+            "title": "Explains every rupee",
+            "body": "Plain answers about charges, limits and your score."
+          },
+          {
+            "icon": "languages",
+            "title": "Speaks your language",
+            "body": "Help in Hindi or English, any time of day."
+          },
+          {
+            "icon": "wallet",
+            "title": "Grows with you",
+            "body": "From your first ₹500 to your first salary."
+          }
+        ]
+      },
+      "trust": [
+        {
+          "icon": "shield",
+          "text": "Credit only from RBI-regulated banks and NBFCs"
+        },
+        {
+          "icon": "lock",
+          "text": "Your attendance and location are never used for credit"
+        },
+        {
+          "icon": "check",
+          "text": "Joining is free and doesn't touch your credit score"
+        }
       ],
-      "consent": "Joining only tells us you're interested. It isn't a loan application, nothing is checked, and your attendance is never used. You can leave anytime.",
-      "joinLabel": "Join the waitlist",
-      "joinedTitle": "You're on the waitlist",
-      "joinedBody": "We'll let you know here when it's ready. Nothing else changes.",
-      "leaveLabel": "Leave the waitlist"
+      "faq": {
+        "title": "Questions",
+        "items": [
+          {
+            "q": "Is joining a loan application?",
+            "a": "No. Joining only tells us you're interested. Nothing is checked and nothing is shared with a lender."
+          },
+          {
+            "q": "Who will give the credit?",
+            "a": "RBI-regulated banks and NBFCs. They decide limits and charges, and show you the full terms before you agree."
+          },
+          {
+            "q": "Will joining affect my CIBIL score?",
+            "a": "No. There's no credit check when you join."
+          },
+          {
+            "q": "Can my college see that I joined?",
+            "a": "No. Your college only sees your attendance."
+          },
+          {
+            "q": "Changed your mind?",
+            "a": "Email {supportEmail} from your college Google account and we'll take you off the waitlist."
+          }
+        ]
+      },
+      "closing": {
+        "title": "Be first in line.",
+        "body": "The waitlist gets it first."
+      },
+      "disclaimer": "CollegeBox is not a bank and does not lend. When the credit line launches, it will be offered by RBI-regulated banks or NBFCs, subject to their eligibility checks and terms."
     }
   }
 }

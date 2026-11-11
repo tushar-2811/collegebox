@@ -1,0 +1,167 @@
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, BadgeCheck, BellRing, ChevronDown, Languages, LockKeyhole, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
+import type { CreditIcon, CreditPageCopy } from "@/lib/student-money/config";
+import { CreditJoinProvider, JoinCta, RevealOnScroll, StickyJoin } from "./credit-join";
+
+const ICONS: Record<CreditIcon, LucideIcon> = { qr: QrCode, receipt: ReceiptIndianRupee, bell: BellRing, trending: TrendingUp, sparkles: Sparkles, languages: Languages, wallet: Wallet, shield: ShieldCheck, lock: LockKeyhole, check: BadgeCheck };
+
+type Props = { page: CreditPageCopy; faq: CreditPageCopy["faq"]["items"]; joined: boolean; cardName: string };
+
+// The "first credit line" screen itself: hero with the card, the credit loop, how it works, perks, the AI-native bank
+// vision, promises, questions and a closing call to join. Pure layout; the page loads the data.
+export function CreditLanding({ page, faq, joined, cardName }: Props) {
+  return (
+    <CreditJoinProvider joined={joined}>
+      <main className="credit-page">
+        <header className="credit-topbar">
+          <Link href="/student" className="credit-back" aria-label="Back to CollegeBox"><ArrowLeft size={20} /></Link>
+          <span className="credit-brand">CollegeBox<span className="dot">.</span> <span className="credit-brand-tag">Credit</span></span>
+          <span className="credit-topbar-spacer" aria-hidden />
+        </header>
+
+        <section className="credit-wrap credit-hero">
+          <div className="credit-hero-text">
+            <span className="credit-pill"><i className="pulse" aria-hidden />{page.hero.badge}</span>
+            <h1><Keep text={page.hero.title} /><span className="credit-gradient-text"><Keep text={page.hero.titleAccent} /></span></h1>
+            <p className="credit-lead">{page.hero.body}</p>
+            <JoinCta copy={page.join} />
+          </div>
+          <CardArt name={cardName} label={page.hero.cardLabel} chips={page.hero.chips} />
+        </section>
+
+        <section className="credit-wrap credit-section credit-problem reveal" aria-labelledby="credit-problem">
+          <SectionHead eyebrow={page.problem.eyebrow} title={page.problem.title} id="credit-problem" />
+          <p className="credit-section-body">{page.problem.body}</p>
+          <ol className="credit-loop" aria-label="The credit loop">
+            {page.problem.loop.map((step, index) => (
+              <li key={step}>
+                <span className="credit-loop-node">{step}</span>
+                {index < page.problem.loop.length - 1 ? <ArrowRight className="credit-loop-arrow" size={18} aria-hidden /> : <RotateCcw className="credit-loop-arrow back" size={18} aria-hidden />}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="credit-wrap credit-section reveal" aria-labelledby="credit-steps">
+          <SectionHead eyebrow={page.steps.eyebrow} title={page.steps.title} id="credit-steps" />
+          <ol className="credit-steps">
+            {page.steps.items.map((step, index) => (
+              <li key={step.title} className="credit-step">
+                <span className="credit-step-number" aria-hidden>{String(index + 1).padStart(2, "0")}</span>
+                <strong>{step.title}</strong>
+                <span>{step.body}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="credit-wrap credit-section reveal" aria-labelledby="credit-perks">
+          <SectionHead eyebrow={page.perks.eyebrow} title={page.perks.title} id="credit-perks" />
+          <ul className="credit-perks">
+            {page.perks.items.map((perk) => {
+              const Icon = ICONS[perk.icon];
+              return <li key={perk.title} className="credit-perk"><span className="credit-perk-icon" aria-hidden><Icon size={22} /></span><strong>{perk.title}</strong><span>{perk.body}</span></li>;
+            })}
+          </ul>
+        </section>
+
+        <section className="credit-wrap credit-section reveal" aria-labelledby="credit-vision">
+          <div className="credit-vision">
+            <div className="credit-vision-inner">
+              <span className="credit-vision-orb" aria-hidden />
+              <span className="credit-eyebrow"><Sparkles size={14} aria-hidden /> {page.vision.eyebrow}</span>
+              <h2 id="credit-vision"><Keep text={page.vision.title} /></h2>
+              <p>{page.vision.body}</p>
+              {page.vision.points.length ? (
+                <ul className="credit-vision-points">
+                  {page.vision.points.map((point) => {
+                    const Icon = ICONS[point.icon];
+                    return <li key={point.title}><Icon size={20} aria-hidden /><strong>{point.title}</strong><span>{point.body}</span></li>;
+                  })}
+                </ul>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        {page.trust.length ? (
+          <section className="credit-wrap credit-trust reveal" aria-label="Our promises">
+            {page.trust.map((item) => {
+              const Icon = ICONS[item.icon];
+              return <div key={item.text} className="credit-trust-item"><Icon size={20} aria-hidden /><span>{item.text}</span></div>;
+            })}
+          </section>
+        ) : null}
+
+        {faq.length ? (
+          <section className="credit-wrap credit-section credit-faq reveal" aria-labelledby="credit-faq">
+            <h2 id="credit-faq" className="credit-title">{page.faq.title}</h2>
+            <div className="credit-faq-list">
+              {faq.map((item) => (
+                <details key={item.q} className="credit-faq-item">
+                  <summary>{item.q}<ChevronDown size={20} aria-hidden /></summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <section className="credit-wrap credit-closing reveal" aria-labelledby="credit-closing">
+          <h2 id="credit-closing"><Keep text={page.closing.title} /></h2>
+          <p>{page.closing.body}</p>
+          <JoinCta copy={page.join} align="center" />
+        </section>
+
+        <p className="credit-wrap credit-disclaimer">{page.disclaimer}</p>
+      </main>
+      <StickyJoin copy={page.join} />
+      <RevealOnScroll />
+    </CreditJoinProvider>
+  );
+}
+
+// Keeps hyphenated words such as "AI-native" on one line in headings, whatever text the config holds.
+function Keep({ text }: { text: string }) {
+  return <>{text.split(/(\S*-\S*)/).map((part, index) => (part.includes("-") ? <span key={index} className="credit-nowrap">{part}</span> : part))}</>;
+}
+
+function SectionHead({ eyebrow, title, id }: { eyebrow: string; title: string; id: string }) {
+  return (
+    <div className="credit-section-head">
+      <span className="credit-eyebrow">{eyebrow}</span>
+      <h2 id={id} className="credit-title"><Keep text={title} /></h2>
+    </div>
+  );
+}
+
+// The hero visual: a credit card with a sunrise rising over it, carrying the student's own name, and a few UPI
+// payments floating around it. Pure CSS, so it's crisp on any screen.
+function CardArt({ name, label, chips }: { name: string; label: string; chips: CreditPageCopy["hero"]["chips"] }) {
+  return (
+    <div className="credit-art" aria-hidden>
+      <span className="credit-art-glow" />
+      <div className="credit-card">
+        <span className="credit-card-sun" />
+        <span className="credit-card-sheen" />
+        <div className="credit-card-row">
+          <span className="credit-card-brand">CollegeBox<span>.</span></span>
+          <span className="credit-card-upi">UPI</span>
+        </div>
+        <div className="credit-card-row chip-row">
+          <i className="credit-card-chip" />
+          <Nfc size={22} className="credit-card-nfc" />
+        </div>
+        <div className="credit-card-bottom">
+          <span className="credit-card-label">{label}</span>
+          <span className="credit-card-name">{name}</span>
+        </div>
+      </div>
+      {chips.map((chip, index) => (
+        <span key={chip} className={`credit-float c${index}`}>
+          <span className="tick"><BadgeCheck size={14} /></span>{chip}
+        </span>
+      ))}
+    </div>
+  );
+}

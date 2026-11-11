@@ -1,8 +1,13 @@
 # Student money config
 
-`config/student-money.json` controls the **first credit line waitlist**: an opt-in banner that collects the students who are interested. It can appear on the student home screen, the Profile page, or both.
+`config/student-money.json` controls the **first credit line waitlist**:
 
-The file controls who sees the banner, where, and every word it shows. To change any of it, edit the file. No code change is needed.
+- **The banner:** a slim link on the student home screen, the Profile page, or both. It has no buttons.
+- **The "first credit line" screen** (`/student/credit`) that the banner opens. It explains the vision (a first credit line on UPI for students new to credit, on the way to an AI-native bank), and its **Join the waitlist** button records the student's interest.
+
+The file controls who sees them, where, and every word they show. To change any of it, edit the file. No code change is needed.
+
+> **Version 2 (November 2026):** the old `copy` section was replaced by `banner` and `page`. A hosted copy in the old shape is rejected (the dashboard says so) and the bundled copy is used, so paste the new file into the gist.
 
 ## Where the app reads it from
 
@@ -38,13 +43,25 @@ All settings are under `creditWaitlist`.
 | `rules.minAge` | Minimum age, worked out from the date of birth on the student's profile. Students without a date of birth don't see the banner. Default 18. |
 | `rules.rolloutPercent` | Share of students (0–100) who see the banner. Each student always gets the same answer. |
 | `consentVersion` | Saved with every sign-up, together with the exact consent text. **Change it whenever you change `copy.consent`.** |
-| `copy.*` | Every word on the banner: badge, title, body, up to 4 points, consent line, button labels, and the "You're on the waitlist" text. |
+| `banner.*` | The banner's badge, title, one-line body, link text, and the label shown once the student has joined. |
+| `page.hero` | The screen's badge, two-line headline (`titleAccent` is the second line, in the sunrise gradient), intro, the label on the card, and up to 3 floating payment chips. The card shows the student's own name. |
+| `page.join` | The join button, the consent line under it, and the "You're on the waitlist" text. **The consent line is saved with every sign-up: change `consentVersion` whenever you change it.** |
+| `page.problem` / `steps` / `perks` / `vision` | The sections' headings and text. `problem.loop` has exactly 3 steps. Perks and vision points take an `icon`: one of `qr`, `receipt`, `bell`, `trending`, `sparkles`, `languages`, `wallet`, `shield`, `lock`, `check`. |
+| `page.trust` | Up to 4 promises, each with an `icon` from the same list. |
+| `page.faq` | Questions and answers. An answer may contain `{supportEmail}`; it's filled from the `SUPPORT_EMAIL` setting, and that question is hidden until it's set. |
+| `page.closing` / `disclaimer` | The closing "Be first in line" block and the small print at the bottom. Keep the disclaimer: CollegeBox isn't a bank and doesn't lend. |
 
 College ids are the 24-character `_id` values of the `institutions` collection.
 
-The server checks the same rules again when a student joins the waitlist, so a hidden banner can't be joined. Leaving the waitlist always works.
+The server checks the same rules again when a student joins, so a hidden banner can't be joined. Students outside the rules who open `/student/credit` directly are sent to their home screen.
 
-**Text limits:** the config check rejects text over its length limit, so the banner stays tidy on phones. The limits are in `lib/student-money/config.ts`.
+**Leaving:** there's no leave button in the app. A student who changes their mind writes to support (the "Changed your mind?" question). Mark them as left with:
+
+```
+db.creditWaitlist.updateOne({ userId: ObjectId("…") }, { $set: { status: "LEFT", leftAt: new Date(), updatedAt: new Date() } })
+```
+
+**Text limits:** the config check rejects text over its length limit, so the banner and screen stay tidy on phones. The limits are in `lib/student-money/config.ts`.
 
 ## Waitlist data
 
