@@ -1,14 +1,17 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, BadgeCheck, BellRing, ChevronDown, Languages, LockKeyhole, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
+import type { CSSProperties } from "react";
+import { ArrowLeft, ArrowRight, BadgeCheck, BellRing, ChevronDown, Eye, Landmark, Languages, LockKeyhole, MessagesSquare, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, Scale, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
 import type { CreditIcon, CreditPageCopy } from "@/lib/student-money/config";
+import { AiChatDemo } from "./ai-chat-demo";
 import { CreditJoinProvider, JoinCta, RevealOnScroll, StickyJoin } from "./credit-join";
 
-const ICONS: Record<CreditIcon, LucideIcon> = { qr: QrCode, receipt: ReceiptIndianRupee, bell: BellRing, trending: TrendingUp, sparkles: Sparkles, languages: Languages, wallet: Wallet, shield: ShieldCheck, lock: LockKeyhole, check: BadgeCheck };
+const ICONS: Record<CreditIcon, LucideIcon> = { qr: QrCode, receipt: ReceiptIndianRupee, bell: BellRing, trending: TrendingUp, sparkles: Sparkles, languages: Languages, wallet: Wallet, shield: ShieldCheck, lock: LockKeyhole, check: BadgeCheck, message: MessagesSquare, scale: Scale, eye: Eye, landmark: Landmark };
 
 type Props = { page: CreditPageCopy; faq: CreditPageCopy["faq"]["items"]; joined: boolean; cardName: string };
 
 // The "first credit line" screen itself: hero with the card, the credit loop, how it works, perks, the AI-native bank
-// vision, promises, questions and a closing call to join. Pure layout; the page loads the data.
+// vision (with a chat preview and what makes it AI-native), the roadmap, promises, questions and a closing call to
+// join. Pure layout; the page loads the data.
 export function CreditLanding({ page, faq, joined, cardName }: Props) {
   return (
     <CreditJoinProvider joined={joined}>
@@ -69,19 +72,41 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
           <div className="credit-vision">
             <div className="credit-vision-inner">
               <span className="credit-vision-orb" aria-hidden />
-              <span className="credit-eyebrow"><Sparkles size={14} aria-hidden /> {page.vision.eyebrow}</span>
-              <h2 id="credit-vision"><Keep text={page.vision.title} /></h2>
-              <p>{page.vision.body}</p>
+              <div className="credit-vision-top">
+                <div className="credit-vision-copy">
+                  <span className="credit-eyebrow"><Sparkles size={14} aria-hidden /> {page.vision.eyebrow}</span>
+                  <h2 id="credit-vision"><Keep text={page.vision.title} /></h2>
+                  <p>{page.vision.body}</p>
+                </div>
+                <AiChatDemo chat={page.vision.chat} />
+              </div>
               {page.vision.points.length ? (
-                <ul className="credit-vision-points">
-                  {page.vision.points.map((point) => {
-                    const Icon = ICONS[point.icon];
-                    return <li key={point.title}><Icon size={20} aria-hidden /><strong>{point.title}</strong><span>{point.body}</span></li>;
-                  })}
-                </ul>
+                <div className="credit-pillars">
+                  <h3>{page.vision.pillarsTitle}</h3>
+                  <ul className="credit-vision-points">
+                    {page.vision.points.map((point) => {
+                      const Icon = ICONS[point.icon];
+                      return <li key={point.title}><span className="credit-pillar-icon" aria-hidden><Icon size={20} /></span><strong>{point.title}</strong><span>{point.body}</span></li>;
+                    })}
+                  </ul>
+                </div>
               ) : null}
             </div>
           </div>
+        </section>
+
+        <section className="credit-wrap credit-section reveal" aria-labelledby="credit-roadmap">
+          <SectionHead eyebrow={page.roadmap.eyebrow} title={page.roadmap.title} id="credit-roadmap" />
+          <ol className="credit-roadmap" style={{ "--stages": page.roadmap.items.length } as CSSProperties}>
+            {page.roadmap.items.map((item, index) => (
+              <li key={item.title} className={index === 0 ? "is-current" : undefined}>
+                <span className="credit-roadmap-dot" aria-hidden>{index === 0 ? <i /> : null}</span>
+                <span className="credit-roadmap-when">{item.when}</span>
+                <strong>{item.title}</strong>
+                <span className="credit-roadmap-body">{item.body}</span>
+              </li>
+            ))}
+          </ol>
         </section>
 
         {page.trust.length ? (

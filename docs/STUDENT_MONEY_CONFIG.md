@@ -46,7 +46,9 @@ All settings are under `creditWaitlist`.
 | `banner.*` | The banner's badge, title, one-line body, link text, and the label shown once the student has joined. |
 | `page.hero` | The screen's badge, two-line headline (`titleAccent` is the second line, in the sunrise gradient), intro, the label on the card, and up to 3 floating payment chips. The card shows the student's own name. |
 | `page.join` | The join button, the consent line under it, and the "You're on the waitlist" text. **The consent line is saved with every sign-up: change `consentVersion` whenever you change it.** |
-| `page.problem` / `steps` / `perks` / `vision` | The sections' headings and text. `problem.loop` has exactly 3 steps. Perks and vision points take an `icon`: one of `qr`, `receipt`, `bell`, `trending`, `sparkles`, `languages`, `wallet`, `shield`, `lock`, `check`. |
+| `page.problem` / `steps` / `perks` | The sections' headings and text. `problem.loop` has exactly 3 steps. Perks take an `icon`: one of `qr`, `receipt`, `bell`, `trending`, `sparkles`, `languages`, `wallet`, `shield`, `lock`, `check`, `message`, `scale`, `eye`, `landmark`. |
+| `page.vision` | The "AI-native bank" panel: heading and text, a `chat` preview (its label, the student's `question`, the AI's `answer`, up to 3 `suggestions` and the input `placeholder`; it plays once when scrolled into view and is illustrative only), and up to 4 `points` under `pillarsTitle` ("What makes it AI-native"), each with an `icon`. |
+| `page.roadmap` | "How we'll get there": 2 to 5 stages, each with `when` (e.g. "First", "Next"), `title` and `body`. The first stage is highlighted as the current one. |
 | `page.trust` | Up to 4 promises, each with an `icon` from the same list. |
 | `page.faq` | Questions and answers. An answer may contain `{supportEmail}`; it's filled from the `SUPPORT_EMAIL` setting, and that question is hidden until it's set. |
 | `page.closing` / `disclaimer` | The closing "Be first in line" block and the small print at the bottom. Keep the disclaimer: CollegeBox isn't a bank and doesn't lend. |
