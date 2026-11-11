@@ -33,6 +33,14 @@
           "₹120 · Canteen",
           "₹40 · Metro",
           "Paid on time · Score up"
+        ],
+        "topbarTag": "AI-native",
+        "aiLabel": "CollegeBox AI",
+        "aiLines": [
+          "explains every charge in plain words",
+          "reminds you before every due date",
+          "helps your credit score grow",
+          "answers in Hindi or English, 24×7"
         ]
       },
       "join": {
