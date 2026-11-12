@@ -1993,8 +1993,8 @@ a.filter-chip { display: inline-flex; align-items: center; text-decoration: none
 
 /* First credit line: the full-screen vision and waitlist page (/student/credit). White, with CollegeBox's own
    "sunrise" accent (marigold to coral to berry). Text in the gradient uses deeper tones so it reads on white. */
-html:has(.credit-page), body:has(.credit-page) { background: #ffffff; }
-.credit-page, .credit-sticky {
+html:has(.credit-page), body:has(.credit-page), html:has(.credit-loader), body:has(.credit-loader) { background: #ffffff; }
+.credit-page, .credit-sticky, .credit-loader {
   --cr-bg: #ffffff; --cr-surface: #ffffff; --cr-surface-2: #fffaf2; --cr-line: rgba(22, 32, 51, 0.09);
   --cr-text: #162033; --cr-soft: #4a5670; --cr-muted: #6b7486; --cr-label: #c2410c;
   --cr-marigold: #ffc23d; --cr-coral: #ff8a4c; --cr-berry: #e0528a; --cr-success: #1f9d63;
@@ -2029,6 +2029,37 @@ html:has(.credit-page), body:has(.credit-page) { background: #ffffff; }
 .credit-ai-line-text { min-width: 0; overflow: hidden; color: var(--cr-soft); text-overflow: ellipsis; white-space: nowrap; }
 .credit-ai-line-text strong { color: var(--cr-text); }
 .credit-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Loader for /student/credit: the card with a sunrise rising inside it, a turning ring, a sliding bar. Nothing to
+   scroll while it shows. */
+html:has(.credit-loader) { overflow: hidden; }
+.credit-loader { display: grid; min-height: 100dvh; grid-template-rows: auto 1fr; background: radial-gradient(900px 560px at 88% -10%, rgba(255, 194, 61, 0.22), transparent 62%), radial-gradient(760px 540px at -14% 32%, rgba(224, 82, 138, 0.09), transparent 62%), var(--cr-bg); color: var(--cr-text); font-family: var(--font-interface), Inter, system-ui, sans-serif; }
+.credit-loader-body { display: grid; align-content: center; justify-items: center; gap: 22px; padding: 32px 20px 12vh; animation: credit-rise 500ms var(--cr-ease) both; }
+.credit-loader-stage { position: relative; display: grid; width: 280px; height: 220px; place-items: center; }
+.credit-loader-glow { position: absolute; width: 240px; height: 240px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 194, 61, 0.42), rgba(255, 138, 76, 0.2) 42%, rgba(224, 82, 138, 0.1) 58%, transparent 72%); filter: blur(24px); animation: credit-breathe 3s ease-in-out infinite; }
+.credit-loader-ring { position: absolute; width: 236px; height: 236px; border-radius: 50%; padding: 2px; background: conic-gradient(from var(--ai-angle), #ffc23d, #ff8a4c, #e0528a, transparent 70%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px)); animation: ai-border-turn 1.6s linear infinite; }
+.credit-loader-card { position: relative; display: grid; width: 190px; height: 120px; align-content: space-between; overflow: hidden; border-radius: 16px; padding: 14px 16px; background: linear-gradient(155deg, #ffffff 0%, #fff7ec 60%, #fff0e4 100%); box-shadow: 0 30px 50px -24px rgba(214, 90, 60, 0.5), 0 6px 16px -10px rgba(22, 32, 51, 0.2), inset 0 0 0 1px rgba(22, 32, 51, 0.06); transform: rotate(-9deg); animation: credit-float 3.2s ease-in-out infinite; }
+.credit-loader-sun { position: absolute; right: -14%; bottom: -60%; width: 70%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #ffe9a8 0%, #ffc23d 26%, #ff8a4c 50%, rgba(224, 82, 138, 0.85) 66%, rgba(224, 82, 138, 0) 72%); animation: credit-sunrise 2.4s ease-in-out infinite alternate; }
+.credit-loader-sheen { position: absolute; top: -30%; bottom: -30%; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent); transform: translateX(-180%) skewX(-18deg); animation: credit-loader-sheen 1.8s ease-in-out infinite; }
+.credit-loader-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.credit-loader-row.start { justify-content: flex-start; color: #8d96a9; }
+.credit-loader-row b { font-family: var(--font-display), "Arial Narrow", sans-serif; font-size: 1rem; font-weight: 800; letter-spacing: -0.03em; }
+.credit-loader-row b i { color: var(--cr-coral); font-style: normal; }
+.credit-loader-row em { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; }
+.credit-loader-chip { width: 30px; height: 22px; border-radius: 5px; background: linear-gradient(135deg, #f6e7b0, #cfa94c 55%, #f1d98d); }
+.credit-loader-lines { position: relative; display: grid; gap: 5px; }
+.credit-loader-lines span { width: 46%; height: 5px; border-radius: 999px; background: rgba(22, 32, 51, 0.12); }
+.credit-loader-lines span:last-child { width: 30%; }
+.credit-loader-text { margin: 0; color: var(--cr-soft); font-size: 0.98rem; font-weight: 650; text-align: center; }
+.credit-loader-dots i { display: inline-block; font-style: normal; animation: credit-loader-dot 1.2s ease-in-out infinite; }
+.credit-loader-dots i:nth-child(2) { animation-delay: 0.2s; }
+.credit-loader-dots i:nth-child(3) { animation-delay: 0.4s; }
+.credit-loader-bar { position: relative; width: min(220px, 70vw); height: 5px; overflow: hidden; border-radius: 999px; background: rgba(22, 32, 51, 0.08); }
+.credit-loader-bar span { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: inherit; background: var(--cr-sunrise); animation: credit-loader-slide 1.3s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@keyframes credit-sunrise { from { transform: translateY(26%); } to { transform: translateY(-6%); } }
+@keyframes credit-loader-sheen { 0%, 35% { transform: translateX(-180%) skewX(-18deg); } 100% { transform: translateX(480%) skewX(-18deg); } }
+@keyframes credit-loader-dot { 0%, 60%, 100% { opacity: 0.25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+@keyframes credit-loader-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
 
 /* Hero */
 .credit-hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); align-items: center; gap: 48px; padding: 64px 0 48px; }
@@ -2284,6 +2315,8 @@ html:has(.credit-page), body:has(.credit-page) { background: #ffffff; }
   .credit-joined-icon i { display: none; }
   .ai-caret, .is-current .credit-roadmap-dot, .ai-core-ring, .ai-core-orb, .ai-core-wire, .ai-core-node-icon { animation: none; }
   .credit-topbar-tag svg, .credit-topbar-tag::after, .credit-ai-line::before { animation: none; }
+  .credit-loader-body, .credit-loader-glow, .credit-loader-ring, .credit-loader-card, .credit-loader-sun, .credit-loader-sheen, .credit-loader-dots i, .credit-loader-bar span { animation: none; }
+  .credit-loader-bar span { width: 100%; }
   .credit-roadmap-arrow path { transition: none !important; stroke-dashoffset: 0 !important; }
   .credit-banner, .credit-mini-card, .credit-sticky, .credit-step, .credit-perk, .credit-button { transition: none; }
 }
