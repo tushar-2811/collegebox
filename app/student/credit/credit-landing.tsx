@@ -1,17 +1,16 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, BadgeCheck, BellRing, ChevronDown, Eye, Landmark, Languages, LockKeyhole, MessagesSquare, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, Scale, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, BadgeCheck, BellRing, ChevronDown, Cpu, Eye, Fingerprint, Gauge, Landmark, Languages, LockKeyhole, MessagesSquare, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, Scale, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
 import type { CreditIcon, CreditPageCopy } from "@/lib/student-money/config";
-import { AiChatDemo } from "./ai-chat-demo";
 import { AiTypingLine } from "./ai-typing-line";
 import { CreditJoinProvider, JoinCta, RevealOnScroll, StickyJoin } from "./credit-join";
 
-const ICONS: Record<CreditIcon, LucideIcon> = { qr: QrCode, receipt: ReceiptIndianRupee, bell: BellRing, trending: TrendingUp, sparkles: Sparkles, languages: Languages, wallet: Wallet, shield: ShieldCheck, lock: LockKeyhole, check: BadgeCheck, message: MessagesSquare, scale: Scale, eye: Eye, landmark: Landmark };
+const ICONS: Record<CreditIcon, LucideIcon> = { qr: QrCode, receipt: ReceiptIndianRupee, bell: BellRing, trending: TrendingUp, sparkles: Sparkles, languages: Languages, wallet: Wallet, shield: ShieldCheck, lock: LockKeyhole, check: BadgeCheck, message: MessagesSquare, scale: Scale, eye: Eye, landmark: Landmark, gauge: Gauge, fingerprint: Fingerprint, cpu: Cpu };
 
 type Props = { page: CreditPageCopy; faq: CreditPageCopy["faq"]["items"]; joined: boolean; cardName: string };
 
 // The "first credit line" screen itself: hero with the card, the credit loop, how it works, perks, the AI-native bank
-// vision (with a chat preview and what makes it AI-native), the roadmap, promises, questions and a closing call to
+// vision (an AI core diagram and what makes it AI-native), the roadmap, promises, questions and a closing call to
 // join. Pure layout; the page loads the data.
 export function CreditLanding({ page, faq, joined, cardName }: Props) {
   return (
@@ -80,7 +79,7 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
                   <h2 id="credit-vision"><Keep text={page.vision.title} /></h2>
                   <p>{page.vision.body}</p>
                 </div>
-                <AiChatDemo chat={page.vision.chat} />
+                <AiCore engine={page.vision.engine} />
               </div>
               {page.vision.points.length ? (
                 <div className="credit-pillars">
@@ -152,6 +151,46 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
 // Keeps hyphenated words such as "AI-native" on one line in headings, whatever text the config holds.
 function Keep({ text }: { text: string }) {
   return <>{text.split(/(\S*-\S*)/).map((part, index) => (part.includes("-") ? <span key={index} className="credit-nowrap">{part}</span> : part))}</>;
+}
+
+// The "AI core" diagram: one glowing core wired to every part of the bank it runs. Data flows along the wires and each
+// module lights up in turn. Pure SVG and CSS; the modules come from config and are spaced evenly round the core.
+function AiCore({ engine }: { engine: CreditPageCopy["vision"]["engine"] }) {
+  const nodes = engine.modules.map((module, index) => {
+    const angle = ((-90 + (360 / engine.modules.length) * index) * Math.PI) / 180;
+    return { ...module, x: 200 + 146 * Math.cos(angle), y: 200 + 146 * Math.sin(angle) };
+  });
+  const cycle = engine.modules.length;
+  return (
+    <figure className="ai-core" style={{ "--cycle": `${cycle}s` } as CSSProperties}>
+      <div className="ai-core-stage">
+        <svg className="ai-core-wires" viewBox="0 0 400 400" aria-hidden>
+          <circle className="ai-core-orbit" cx="200" cy="200" r="146" />
+          {nodes.map((node, index) => (
+            <line key={node.label} className="ai-core-wire" x1={node.x} y1={node.y} x2="200" y2="200" style={{ "--i": index } as CSSProperties} />
+          ))}
+        </svg>
+        <div className="ai-core-hub">
+          <span className="ai-core-ring one" aria-hidden />
+          <span className="ai-core-ring two" aria-hidden />
+          <span className="ai-core-orb" aria-hidden><Sparkles size={30} /></span>
+          <strong>{engine.core}</strong>
+        </div>
+        <ul className="ai-core-nodes">
+          {nodes.map((node, index) => {
+            const Icon = ICONS[node.icon];
+            return (
+              <li key={node.label} className="ai-core-node" style={{ left: `${node.x / 4}%`, top: `${node.y / 4}%`, "--i": index } as CSSProperties}>
+                <span className="ai-core-node-icon" aria-hidden><Icon size={20} /></span>
+                <span className="ai-core-node-label">{node.label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <figcaption>{engine.caption}</figcaption>
+    </figure>
+  );
 }
 
 // A hand-drawn curved arrow from one roadmap stage to the next. The arrows alternate over and under the cards (left
