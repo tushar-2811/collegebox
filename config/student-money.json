@@ -35,12 +35,12 @@
           "Paid on time · Score up"
         ],
         "topbarTag": "AI-native",
-        "aiLabel": "CollegeBox AI",
+        "aiLabel": "Built on AI that",
         "aiLines": [
-          "explains every charge in plain words",
-          "reminds you before every due date",
-          "helps your credit score grow",
-          "answers in Hindi or English, 24×7"
+          "sees beyond a blank credit history",
+          "stops fraud before money moves",
+          "sets limits that grow with you",
+          "explains every decision it makes"
         ]
       },
       "join": {
@@ -106,41 +106,60 @@
       "vision": {
         "eyebrow": "Our vision",
         "title": "Building the world's first AI-native bank.",
-        "body": "Most banks bolt an app onto old systems. We're building the other way round: an AI that understands your money sits at the centre, and every product, starting with your first credit line, is built around it.",
-        "chat": {
-          "label": "Preview · coming soon",
-          "question": "Why is my limit ₹2,000?",
-          "answer": "It starts small because this is your first credit line. Pay your next 3 bills on time and your bank partner can review it for an increase. Want a reminder 2 days before each due date?",
-          "suggestions": [
-            "When is my payment due?",
-            "How do I raise my score?",
-            "Explain this charge"
-          ],
-          "placeholder": "Ask anything about your money…"
-        },
-        "pillarsTitle": "What makes it AI-native",
+        "body": "Most banks add AI as a chat window on old systems. We're doing the opposite: one AI core assesses credit, stops fraud, sets limits and runs operations, and everything you see is built on top of it.",
+        "pillarsTitle": "AI in every layer, not just a chat window",
         "points": [
           {
-            "icon": "message",
-            "title": "An assistant, not a call centre",
-            "body": "Ask anything about your money, any time, in Hindi or English, and get a straight answer."
+            "icon": "gauge",
+            "title": "Credit for the credit-invisible",
+            "body": "With your consent, through India's Account Aggregator network, models read cash flow, not just credit history."
+          },
+          {
+            "icon": "shield",
+            "title": "Fraud stopped in real time",
+            "body": "Every payment is checked as it happens. Scams and stolen accounts are flagged before money moves."
           },
           {
             "icon": "scale",
             "title": "Every decision explained",
-            "body": "Why your limit is what it is, what each charge is for, and exactly what would change it."
+            "body": "Why you got your limit, why a payment was flagged, and exactly what would change it. No black boxes."
           },
           {
-            "icon": "bell",
-            "title": "Nudges that save you money",
-            "body": "Reminders before due dates and a heads-up before any fee, so paying on time is easy."
-          },
-          {
-            "icon": "eye",
-            "title": "Private by design",
-            "body": "You choose what to share. Your attendance and location are never used for credit."
+            "icon": "cpu",
+            "title": "Run by AI, so it costs less",
+            "body": "Onboarding, disputes and support handled in minutes, which keeps fees small for students."
           }
-        ]
+        ],
+        "engine": {
+          "core": "CollegeBox AI",
+          "caption": "One AI core runs every part of the bank. Chat is just one of them.",
+          "modules": [
+            {
+              "icon": "gauge",
+              "label": "Credit assessment"
+            },
+            {
+              "icon": "shield",
+              "label": "Fraud checks"
+            },
+            {
+              "icon": "scale",
+              "label": "Fair limits"
+            },
+            {
+              "icon": "bell",
+              "label": "Smart reminders"
+            },
+            {
+              "icon": "fingerprint",
+              "label": "KYC & onboarding"
+            },
+            {
+              "icon": "message",
+              "label": "Support"
+            }
+          ]
+        }
       },
       "trust": [
         {
@@ -161,7 +180,7 @@
         "items": [
           {
             "q": "What does \"AI-native bank\" mean?",
-            "a": "A bank built around AI from day one: an assistant that explains your money in plain words, reminds you before you pay a fee, and helps you grow your credit, instead of forms and call centres."
+            "a": "AI isn't a chat window added on top. It runs the core of the bank: how credit is assessed, how fraud is caught, how limits change and how support works. That's what keeps it fast, fair and low-cost."
           },
           {
             "q": "Is CollegeBox a bank?",
@@ -205,8 +224,8 @@
           },
           {
             "when": "Next",
-            "title": "Your AI money copilot",
-            "body": "An assistant inside CollegeBox that explains every charge, reminds you before due dates and helps you budget."
+            "title": "AI that runs your credit",
+            "body": "Real-time fraud checks, limits that respond to how you repay, and reminders before a due date slips, with every decision explained."
           },
           {
             "when": "Then",

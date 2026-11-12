@@ -15,7 +15,7 @@ export type WaitlistPlace = (typeof WAITLIST_PLACES)[number];
 const isPlace = (value: string): value is WaitlistPlace => (WAITLIST_PLACES as readonly string[]).includes(value);
 
 // Icons the screen can show, by name, so the config never needs code to change one.
-export const CREDIT_ICONS = ["qr", "receipt", "bell", "trending", "sparkles", "languages", "wallet", "shield", "lock", "check", "message", "scale", "eye", "landmark"] as const;
+export const CREDIT_ICONS = ["qr", "receipt", "bell", "trending", "sparkles", "languages", "wallet", "shield", "lock", "check", "message", "scale", "eye", "landmark", "gauge", "fingerprint", "cpu"] as const;
 export type CreditIcon = (typeof CREDIT_ICONS)[number];
 const icon = z.enum(CREDIT_ICONS);
 const section = { eyebrow: text(40), title: text(80) };
@@ -47,9 +47,9 @@ const pageSchema = z.object({
   vision: z.object({
     ...section,
     body: text(300),
-    // An illustrative chat with the AI assistant, played when the section scrolls into view.
-    chat: z.object({ label: text(40), question: text(80), answer: text(320), suggestions: z.array(text(40)).max(3), placeholder: text(50) }),
-    // "What makes it AI-native": the pillars under the chat.
+    // The "AI core" diagram: one core in the middle, wired to every part of the bank it runs.
+    engine: z.object({ core: text(24), caption: text(90), modules: z.array(z.object({ icon, label: text(22) })).min(3).max(6) }),
+    // "What makes it AI-native": the pillars under the diagram.
     pillarsTitle: text(60),
     points: z.array(z.object({ icon, title: text(40), body: text(140) })).max(4),
   }),
