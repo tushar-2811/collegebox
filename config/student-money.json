@@ -132,7 +132,7 @@
         ],
         "engine": {
           "core": "CollegeBox AI",
-          "caption": "One AI core runs every part of the bank. Chat is just one of them.",
+          "caption": "One AI core runs every part of the bank.",
           "modules": [
             {
               "icon": "gauge",
