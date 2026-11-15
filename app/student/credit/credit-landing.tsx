@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, BadgeCheck, BellRing, ChevronDown, Cpu, Eye, Fingerprint, Gauge, Landmark, Languages, LockKeyhole, MessagesSquare, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, Scale, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Banknote, BadgeCheck, BellRing, Check, CreditCard, ScanFace, Smartphone, Zap, ChevronDown, Cpu, Eye, Fingerprint, Gauge, Landmark, Languages, LockKeyhole, MessagesSquare, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, Scale, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
 import type { CreditIcon, CreditPageCopy } from "@/lib/student-money/config";
 import { AiTypingLine } from "./ai-typing-line";
 import { CreditJoinProvider, JoinCta, RevealOnScroll, StickyJoin } from "./credit-join";
@@ -96,6 +96,8 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
           </div>
         </section>
 
+        <MagicPay copy={page.magicPay} />
+
         <section className="credit-wrap credit-section reveal" aria-labelledby="credit-roadmap">
           <SectionHead eyebrow={page.roadmap.eyebrow} title={page.roadmap.title} id="credit-roadmap" />
           <ol className="credit-roadmap" style={{ "--stages": page.roadmap.items.length } as CSSProperties}>
@@ -151,6 +153,64 @@ export function CreditLanding({ page, faq, joined, cardName }: Props) {
 // Keeps hyphenated words such as "AI-native" on one line in headings, whatever text the config holds.
 function Keep({ text }: { text: string }) {
   return <>{text.split(/(\S*-\S*)/).map((part, index) => (part.includes("-") ? <span key={index} className="credit-nowrap">{part}</span> : part))}</>;
+}
+
+// "Magic Pay": paying with just your face or palm. Copy on the left; on the right a payment kiosk plays a loop (look
+// here, scan, verified, paid) while phone, card and cash get crossed out below it. One 8s CSS timeline keeps every
+// part in step; with reduced motion it rests on the "paid" frame.
+function MagicPay({ copy }: { copy: CreditPageCopy["magicPay"] }) {
+  const withoutIcons = [Smartphone, CreditCard, Banknote];
+  return (
+    <section className="credit-wrap credit-section reveal" aria-labelledby="credit-magic-pay">
+      <div className="mp">
+        <span className="mp-aurora one" aria-hidden />
+        <span className="mp-aurora two" aria-hidden />
+        <div className="mp-top">
+          <div className="mp-copy">
+            <span className="credit-eyebrow"><ScanFace size={14} aria-hidden /> {copy.eyebrow}</span>
+            <h2 id="credit-magic-pay"><Keep text={copy.title} /><span className="credit-gradient-text"><Keep text={copy.titleAccent} /></span></h2>
+            <p>{copy.body}</p>
+            <ol className="mp-steps">
+              {copy.steps.map((step, index) => (
+                <li key={step.title}><span className="mp-step-number" aria-hidden>{index + 1}</span><span><strong>{step.title}</strong><span>{step.body}</span></span></li>
+              ))}
+            </ol>
+          </div>
+          <div className="mp-scene" aria-hidden>
+            <div className="mp-device">
+              <span className="mp-camera" />
+              <div className="mp-screen">
+                <span className="mp-corners"><i /><i /><i /><i /></span>
+                <span className="mp-layer mp-face"><ScanFace size={88} strokeWidth={1.2} /></span>
+                <span className="mp-layer mp-mesh" />
+                <span className="mp-scanline" />
+                <span className="mp-layer mp-check"><span><Check size={30} strokeWidth={3} /></span></span>
+                <span className="mp-status"><b className="idle">{copy.screen.idle}</b><b className="scanning">{copy.screen.scanning}</b></span>
+                <div className="mp-receipt">
+                  <span className="mp-receipt-tick"><Check size={14} strokeWidth={3} /></span>
+                  <span><strong>{copy.screen.amount}</strong> · {copy.screen.merchant}</span>
+                  <em>{copy.screen.speed}</em>
+                </div>
+              </div>
+            </div>
+            <span className="mp-chip live"><span className="tick"><BadgeCheck size={14} /></span>{copy.screen.chipLive}</span>
+            <span className="mp-chip speed"><Zap size={14} />{copy.screen.speed}</span>
+            <div className="mp-without">
+              {copy.without.map((label, index) => {
+                const Icon = withoutIcons[index];
+                return <span key={label} className={`mp-without-item w${index}`}><Icon size={16} />{label}<i /></span>;
+              })}
+              <span className="mp-with-you"><ScanFace size={16} />{copy.withYou}</span>
+            </div>
+          </div>
+        </div>
+        <div className="mp-bottom">
+          {copy.promises.map((promise) => <span key={promise} className="mp-promise"><ShieldCheck size={16} aria-hidden />{promise}</span>)}
+        </div>
+        <p className="mp-note">{copy.note}</p>
+      </div>
+    </section>
+  );
 }
 
 // The "AI core" diagram: one glowing core wired to every part of the bank it runs. Data flows along the wires and each

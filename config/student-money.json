@@ -40,7 +40,8 @@
           "sees beyond a blank credit history",
           "stops fraud before money moves",
           "sets limits that grow with you",
-          "explains every decision it makes"
+          "explains every decision it makes",
+          "lets you pay with just your face"
         ]
       },
       "join": {
@@ -161,6 +162,46 @@
           ]
         }
       },
+      "magicPay": {
+        "eyebrow": "Coming later · Magic Pay",
+        "title": "No phone. No card. No cash.",
+        "titleAccent": "Just you.",
+        "body": "Pay at the canteen, the metro or the bookshop with a glance or a wave of your palm. Our AI recognises you in under a second, checks it's really you, and pays from your CollegeBox account or credit line.",
+        "without": [
+          "Phone",
+          "Card",
+          "Cash"
+        ],
+        "withYou": "Just you",
+        "steps": [
+          {
+            "title": "Walk up",
+            "body": "No phone to unlock, no card to find, no change to count."
+          },
+          {
+            "title": "Look or show your palm",
+            "body": "A quick scan, with liveness checks that make sure it's really you."
+          },
+          {
+            "title": "Paid in under a second",
+            "body": "From your CollegeBox account or credit line, with a receipt in the app."
+          }
+        ],
+        "promises": [
+          "Opt-in only. Switch it off anytime",
+          "Encrypted biometric data, never sold or shared",
+          "Works only with a live person, never a photo"
+        ],
+        "note": "Magic Pay is a future product. It will launch only with the required regulatory approvals and your explicit consent.",
+        "screen": {
+          "idle": "Look here to pay",
+          "scanning": "Verifying it's you",
+          "merchant": "Canteen",
+          "amount": "₹40",
+          "speed": "in 0.8s",
+          "chipLive": "Liveness check"
+        }
+      },
       "trust": [
         {
           "icon": "shield",
@@ -185,6 +226,10 @@
           {
             "q": "Is CollegeBox a bank?",
             "a": "Not today. Credit will come from RBI-regulated banks and NBFCs. Becoming a bank ourselves is our long-term goal and needs RBI approval."
+          },
+          {
+            "q": "How will Magic Pay keep my face or palm safe?",
+            "a": "It's opt-in. Your biometric data is encrypted, never sold or shared, and a payment needs a live person, not a photo. You can switch it off and delete your data anytime. It launches only with the required approvals."
           },
           {
             "q": "Is joining a loan application?",
@@ -235,7 +280,7 @@
           {
             "when": "Later",
             "title": "A full AI-native bank",
-            "body": "Savings, payments and credit in one place, under our own licence once RBI approves it. From your first ₹500 to your first salary."
+            "body": "Savings, payments, credit and Magic Pay at every counter, under our own licence once RBI approves it. From your first ₹500 to your first salary."
           }
         ]
       }
