@@ -200,7 +200,8 @@
           "amount": "₹40",
           "speed": "in 0.8s",
           "chipLive": "Liveness check"
-        }
+        },
+        "explore": "Explore how Magic Pay works"
       },
       "trust": [
         {
@@ -284,6 +285,174 @@
           }
         ]
       }
+    },
+    "magic": {
+      "brandTag": "Magic Pay",
+      "hero": {
+        "badge": "Coming later · Magic Wallet",
+        "title": "Leave your phone behind.",
+        "titleAccent": "Pay with just you.",
+        "body": "Magic Wallet links to the bank account you already have. Set it up once, register your face or palm, then pay at shops, in cabs and at the metro just by being there."
+      },
+      "wallet": {
+        "label": "Magic Wallet",
+        "balance": "₹1,240",
+        "topUp": "Auto top-up from your bank",
+        "topUpAmount": "+₹500",
+        "ready": "Face & palm ready",
+        "banks": [
+          "Savings account",
+          "Salary account",
+          "Any UPI bank"
+        ],
+        "payments": [
+          "₹60 · Chai stall",
+          "₹184 · Cab ride",
+          "₹30 · Metro",
+          "₹40 · Parking"
+        ]
+      },
+      "places": {
+        "eyebrow": "Pay anywhere",
+        "title": "One wallet. Every counter.",
+        "items": [
+          {
+            "icon": "store",
+            "title": "Shops & canteens",
+            "body": "Look at the shopkeeper's phone and walk away paid. No QR to scan, no change to count.",
+            "demo": "₹60 · Chai stall"
+          },
+          {
+            "icon": "car",
+            "title": "Cabs & autos",
+            "body": "At drop-off, the driver's app recognises you and the fare is paid. No hunting for change.",
+            "demo": "₹184 · Cab ride"
+          },
+          {
+            "icon": "train",
+            "title": "Metro & buses",
+            "body": "Walk through camera gates. Your fare is worked out and charged as you exit.",
+            "demo": "₹30 · Metro"
+          },
+          {
+            "icon": "ticket",
+            "title": "Events, parking, campus",
+            "body": "Entry gates, parking and campus counters, all with the same glance.",
+            "demo": "₹40 · Parking"
+          }
+        ]
+      },
+      "steps": {
+        "eyebrow": "Set up once",
+        "title": "Then forget about it.",
+        "items": [
+          {
+            "title": "Link your bank",
+            "body": "Connect any bank account that works with UPI, in one step. Link more than one if you like."
+          },
+          {
+            "title": "Register your face or palm",
+            "body": "A two-minute setup in the app, with liveness checks. We keep an encrypted template, never your photo."
+          },
+          {
+            "title": "Pay by being there",
+            "body": "Glance or wave at any Magic Pay counter. Your wallet tops itself up from your bank when it runs low."
+          }
+        ]
+      },
+      "reach": {
+        "eyebrow": "How it reaches everywhere",
+        "title": "No new machines needed.",
+        "body": "Most counters already have a camera. Magic Pay turns the phones and gates that merchants, drivers and transit already use into payment points.",
+        "items": [
+          {
+            "icon": "smartphone",
+            "title": "Merchants",
+            "body": "A free merchant app turns any shopkeeper's phone into a Magic Pay counter."
+          },
+          {
+            "icon": "car",
+            "title": "Cabs & autos",
+            "body": "Built into driver apps, so the fare is paid the moment you step out."
+          },
+          {
+            "icon": "train",
+            "title": "Metro & buses",
+            "body": "Camera gates at stations charge the fare as you walk through."
+          }
+        ]
+      },
+      "security": {
+        "eyebrow": "Safety first",
+        "title": "Safer than a PIN you can forget.",
+        "items": [
+          {
+            "icon": "scanface",
+            "title": "Liveness, every time",
+            "body": "Photos, videos and masks don't work. Only the live you does."
+          },
+          {
+            "icon": "lock",
+            "title": "A template, not your photo",
+            "body": "Your face or palm becomes an encrypted code that can't be turned back into a picture."
+          },
+          {
+            "icon": "zap",
+            "title": "Small payments, instant",
+            "body": "Up to a limit you set, a glance is enough. Bigger payments ask you to confirm in the app."
+          },
+          {
+            "icon": "snowflake",
+            "title": "Freeze in one tap",
+            "body": "Switch Magic Pay off instantly from any device, and delete your data whenever you want."
+          },
+          {
+            "icon": "eye",
+            "title": "Opt-in, always",
+            "body": "Nothing is on until you turn it on. Your attendance and location are never used."
+          },
+          {
+            "icon": "landmark",
+            "title": "Regulated partners",
+            "body": "The wallet and payments run with RBI-regulated partners, under NPCI rules."
+          }
+        ]
+      },
+      "faq": {
+        "title": "Questions",
+        "items": [
+          {
+            "q": "Is Magic Pay live?",
+            "a": "Not yet. Join the waitlist and you'll be among the first to try it when it launches with the required approvals."
+          },
+          {
+            "q": "Which bank accounts can I connect?",
+            "a": "Any bank account that works with UPI. You can link more than one and choose which one tops up your wallet."
+          },
+          {
+            "q": "What if someone uses my photo?",
+            "a": "Liveness checks stop photos, videos and masks, and each payment is matched against your encrypted template. Larger payments always need a confirmation in the app."
+          },
+          {
+            "q": "Do I still need my phone?",
+            "a": "Only to set things up. After that you pay with just you, and your phone gets the receipts."
+          },
+          {
+            "q": "How do merchants accept it?",
+            "a": "With a free merchant app on the phone they already have, or built into driver apps and transit gates. No new machines."
+          },
+          {
+            "q": "Can I switch it off?",
+            "a": "Anytime, in one tap. You can also delete your face or palm data whenever you want."
+          }
+        ]
+      },
+      "closing": {
+        "title": "Your money, wherever you are.",
+        "body": "Join the waitlist to try Magic Pay first."
+      },
+      "disclaimer": "Magic Pay and Magic Wallet are future products. They will launch only with the required approvals from RBI, NPCI and other regulators, through licensed partners, and only with your explicit consent.",
+      "loader": "Getting Magic Pay ready"
     }
   }
 }
