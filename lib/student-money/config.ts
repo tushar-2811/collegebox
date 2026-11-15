@@ -53,6 +53,20 @@ const pageSchema = z.object({
     pillarsTitle: text(60),
     points: z.array(z.object({ icon, title: text(40), body: text(140) })).max(4),
   }),
+  // "Magic Pay": paying with your face or palm, with no phone, card or cash. A vision section with an animated kiosk.
+  magicPay: z.object({
+    eyebrow: text(40),
+    title: text(60),
+    titleAccent: text(30),
+    body: text(320),
+    // What you no longer need, crossed out one by one under the kiosk, then the "just you" label.
+    without: z.array(text(16)).length(3),
+    withYou: text(20),
+    steps: z.array(z.object({ title: text(40), body: text(110) })).length(3),
+    promises: z.array(text(70)).max(3),
+    note: text(160),
+    screen: z.object({ idle: text(30), scanning: text(30), merchant: text(20), amount: text(12), speed: text(16), chipLive: text(20) }),
+  }),
   // "How we'll get there": the stages from the first credit line to the bank. The first stage is the current one.
   roadmap: z.object({ ...section, items: z.array(z.object({ when: text(20), title: text(50), body: text(200) })).min(2).max(5) }),
   trust: z.array(z.object({ icon, text: text(90) })).max(4),
