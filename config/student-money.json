@@ -362,23 +362,23 @@
       },
       "reach": {
         "eyebrow": "How it reaches everywhere",
-        "title": "No new machines needed.",
-        "body": "Most counters already have a camera. Magic Pay turns the phones and gates that merchants, drivers and transit already use into payment points.",
+        "title": "Use what's there. Add what's missing.",
+        "body": "Many counters already have a phone or camera, and Magic Pay will use them first. Where they don't, we'll install small, low-cost Magic Pay terminals with merchants, drivers and transit partners.",
         "items": [
           {
             "icon": "smartphone",
             "title": "Merchants",
-            "body": "A free merchant app turns any shopkeeper's phone into a Magic Pay counter."
+            "body": "Small shops start with a free app on the phone they already have. Busy counters get a compact Magic Pay terminal."
           },
           {
             "icon": "car",
             "title": "Cabs & autos",
-            "body": "Built into driver apps, so the fare is paid the moment you step out."
+            "body": "Built into driver apps first, with a small dashboard reader where a phone camera isn't practical."
           },
           {
             "icon": "train",
             "title": "Metro & buses",
-            "body": "Camera gates at stations charge the fare as you walk through."
+            "body": "Readers on gates and buses, rolled out with transit partners, so the fare is charged as you pass."
           }
         ]
       },
@@ -439,7 +439,7 @@
           },
           {
             "q": "How do merchants accept it?",
-            "a": "With a free merchant app on the phone they already have, or built into driver apps and transit gates. No new machines."
+            "a": "Small shops can start with a free app on the phone they already have. Busy counters, cabs and transit gates get a compact Magic Pay terminal or reader, set up with our partners."
           },
           {
             "q": "Can I switch it off?",
