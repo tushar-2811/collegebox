@@ -2254,6 +2254,74 @@ html:has(.credit-loader) { overflow: hidden; }
 @keyframes mp-dim { 0%, 12% { opacity: 1; } 20%, 92% { opacity: 0.45; } 100% { opacity: 1; } }
 @keyframes mp-you { 0%, 50% { opacity: 0.4; transform: scale(0.94); } 56%, 92% { opacity: 1; transform: scale(1); } 100% { opacity: 0.4; transform: scale(0.94); } }
 
+/* The quiet link from the Magic Pay widget to its own page */
+.mp-explore { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding-bottom: 3px; background-image: var(--cr-sunrise), linear-gradient(rgba(194, 65, 12, 0.22), rgba(194, 65, 12, 0.22)); background-position: 0 100%, 0 100%; background-repeat: no-repeat; background-size: 0% 2px, 100% 1px; color: var(--cr-label); font-size: 0.92rem; font-weight: 750; transition: background-size 320ms var(--cr-ease); }
+.mp-explore svg { transition: transform 200ms ease; }
+.mp-explore:hover { background-size: 100% 2px, 100% 1px; }
+.mp-explore:hover svg { transform: translateX(4px); }
+.mp-explore:focus-visible { border-radius: 4px; outline: 3px solid var(--cr-coral); outline-offset: 4px; }
+
+/* Magic Pay page: the Magic Wallet visual (banks feed the wallet, payments drift past) on a 520 x 420 canvas */
+.mw { position: relative; width: min(100%, 520px); aspect-ratio: 520 / 420; margin-inline: auto; animation: credit-rise 800ms 120ms var(--cr-ease) both; }
+.mw-glow { position: absolute; top: 50%; left: 70%; width: 70%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(255, 194, 61, 0.4), rgba(255, 138, 76, 0.18) 45%, rgba(224, 82, 138, 0.08) 60%, transparent 72%); filter: blur(30px); transform: translate(-50%, -50%); animation: credit-breathe 6s ease-in-out infinite; }
+.mw-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mw-wire { fill: none; stroke-dasharray: 4 8; stroke-linecap: round; stroke-width: 2.5; opacity: 0.55; animation: mw-flow 1.2s linear infinite, mw-wire-pulse 4.5s ease-in-out infinite; animation-delay: 0s, calc(var(--i, 0) * 1.5s); }
+.mw-bank { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 8px; max-width: 30%; border: 1px solid var(--cr-line); border-radius: 14px; padding: 10px 14px; background: #fff; box-shadow: var(--cr-shadow); font-size: 0.82rem; font-weight: 700; white-space: nowrap; transform: translateY(-50%); animation: mw-bank 4.5s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 1.5s); }
+.mw-bank svg { flex: none; color: var(--cr-label); }
+.mw-card { position: absolute; top: 50%; left: 45.4%; display: grid; width: 52%; aspect-ratio: 1.55; align-content: space-between; border-radius: 22px; padding: 18px 20px; background: linear-gradient(155deg, #ffffff 0%, #fff8ee 100%); box-shadow: 0 34px 60px -30px rgba(214, 90, 60, 0.55), 0 6px 16px -10px rgba(22, 32, 51, 0.18); transform: translateY(-50%); }
+.mw-card::before { position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; background: conic-gradient(from var(--ai-angle), #ffc23d, #ff8a4c, #e0528a, rgba(224, 82, 138, 0.15), #ffc23d); content: ""; pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: ai-border-turn 8s linear infinite; }
+.mw-card-label { display: inline-flex; align-items: center; gap: 6px; color: var(--cr-label); font-size: 0.8rem; font-weight: 800; }
+.mw-balance { position: relative; display: inline-flex; align-items: baseline; gap: 8px; font-size: clamp(1.7rem, 3.3vw, 2.4rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1; }
+.mw-balance em { color: var(--cr-success); font-size: 0.9rem; font-style: normal; font-weight: 800; letter-spacing: 0; opacity: 0; animation: mw-topup 4.5s ease-out infinite; }
+.mw-topup { display: inline-flex; align-items: center; gap: 7px; color: var(--cr-muted); font-size: 0.76rem; font-weight: 600; }
+.mw-topup i { width: 7px; height: 7px; border-radius: 50%; background: var(--cr-success); box-shadow: 0 0 0 3px rgba(31, 157, 99, 0.15); }
+.mw-ready { display: inline-flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 750; }
+.mw-ready > span { display: inline-flex; gap: 2px; border-radius: 999px; padding: 4px 7px; background: var(--cr-sunrise); color: #fff; }
+.mw-payments { position: absolute; right: 0; bottom: 4%; width: 52%; height: 40px; }
+.mw-payment { position: absolute; right: 0; bottom: 0; display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(22, 32, 51, 0.08); border-radius: 999px; padding: 8px 14px 8px 10px; background: rgba(255, 255, 255, 0.95); box-shadow: 0 14px 30px -14px rgba(22, 32, 51, 0.35); font-size: 0.8rem; font-weight: 750; white-space: nowrap; opacity: 0; animation: mw-pay calc(var(--n, 4) * 3s) ease-in-out infinite; animation-delay: calc(var(--i, 0) * 3s); }
+.mw-payment svg { color: var(--cr-success); }
+@keyframes mw-flow { to { stroke-dashoffset: -24; } }
+@keyframes mw-wire-pulse { 0%, 30%, 100% { opacity: 0.45; } 12% { opacity: 1; } }
+@keyframes mw-bank { 0%, 30%, 100% { border-color: var(--cr-line); } 12% { border-color: #ffb36b; } }
+@keyframes mw-topup { 0%, 8% { opacity: 0; transform: translateY(6px); } 14%, 26% { opacity: 1; transform: none; } 36%, 100% { opacity: 0; transform: translateY(-10px); } }
+@keyframes mw-pay { 0% { opacity: 0; transform: translateY(10px); } 5%, 21% { opacity: 1; transform: none; } 26%, 100% { opacity: 0; transform: translateY(-10px); } }
+
+/* Magic Pay page: places, how it reaches everywhere, security */
+.magic-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.magic-place { display: grid; grid-template-rows: auto auto 1fr auto; gap: 8px; border: 1px solid var(--cr-line); border-radius: 22px; padding: 22px; background: var(--cr-surface); box-shadow: var(--cr-shadow); transition: transform 200ms ease, border-color 200ms ease; }
+.magic-place:hover { border-color: #ffd98a; transform: translateY(-3px); }
+.magic-place-icon { position: relative; display: grid; width: 52px; height: 52px; margin-bottom: 8px; place-items: center; border-radius: 16px; background: var(--cr-sunrise); box-shadow: 0 10px 22px -12px rgba(224, 82, 138, 0.6); color: #161208; }
+.magic-place-icon .ring { position: absolute; inset: -6px; border: 2px solid rgba(255, 138, 76, 0.5); border-radius: 20px; opacity: 0; animation: magic-ring 3.2s ease-out infinite; animation-delay: calc(var(--i, 0) * 0.8s); }
+.magic-place strong { font-size: 1.05rem; letter-spacing: -0.01em; }
+.magic-place-body { color: var(--cr-soft); font-size: 0.9rem; line-height: 1.55; }
+.magic-place-demo { display: inline-flex; align-items: center; gap: 6px; justify-self: start; margin-top: 8px; border-radius: 999px; padding: 6px 11px; background: #ecf9f1; color: #145c3a; font-size: 0.78rem; font-weight: 750; }
+.magic-reach { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 40px; overflow: clip; border: 1px solid var(--cr-line); border-radius: 32px; padding: clamp(28px, 5vw, 56px); background: linear-gradient(rgba(22, 32, 51, 0.035) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(22, 32, 51, 0.035) 1px, transparent 1px) 0 0 / 28px 28px, #fff; box-shadow: 0 40px 80px -50px rgba(214, 90, 60, 0.5); isolation: isolate; }
+.magic-reach-copy { display: grid; justify-items: start; gap: 14px; }
+.magic-reach-copy > p { max-width: 480px; margin: 0; color: var(--cr-soft); font-size: 1.04rem; line-height: 1.6; }
+.magic-reach-items { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.magic-reach-items li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; align-items: center; border: 1px solid var(--cr-line); border-radius: 18px; padding: 16px 18px; background: rgba(255, 255, 255, 0.9); }
+.magic-reach-items .credit-pillar-icon { grid-row: span 2; margin: 0; }
+.magic-reach-items strong { font-size: 1rem; }
+.magic-reach-items li > span:last-child { color: var(--cr-soft); font-size: 0.88rem; line-height: 1.5; }
+.magic-security { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+@keyframes magic-ring { 0% { opacity: 0.8; transform: scale(0.92); } 70%, 100% { opacity: 0; transform: scale(1.18); } }
+
+/* Magic Pay loader: a scan frame that recognises a face, then a palm */
+.magic-loader-stage { position: relative; display: grid; width: 280px; height: 220px; place-items: center; }
+.magic-loader-frame { position: relative; width: 140px; height: 140px; border-radius: 28px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 30px 50px -24px rgba(214, 90, 60, 0.5), 0 0 0 1px rgba(22, 32, 51, 0.06); }
+.magic-loader-frame > i { position: absolute; width: 28px; height: 28px; border: 0 solid #ff8a4c; }
+.magic-loader-frame > i:nth-child(1) { top: 14px; left: 14px; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 10px; }
+.magic-loader-frame > i:nth-child(2) { top: 14px; right: 14px; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 10px; }
+.magic-loader-frame > i:nth-child(3) { bottom: 14px; left: 14px; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 10px; }
+.magic-loader-frame > i:nth-child(4) { right: 14px; bottom: 14px; border-right-width: 3px; border-bottom-width: 3px; border-bottom-right-radius: 10px; }
+.magic-loader-icon { position: absolute; inset: 0; display: grid; place-items: center; color: var(--cr-text); }
+.magic-loader-icon.face { animation: magic-loader-face 3.6s ease-in-out infinite; }
+.magic-loader-icon.palm { opacity: 0; animation: magic-loader-palm 3.6s ease-in-out infinite; }
+.magic-loader-scan { position: absolute; top: 20%; right: 18%; left: 18%; height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, #ff8a4c, #e0528a, transparent); box-shadow: 0 0 14px 2px rgba(255, 138, 76, 0.55); animation: magic-loader-scan 1.2s ease-in-out infinite alternate; }
+@keyframes magic-loader-face { 0%, 42% { opacity: 1; transform: scale(1); } 50%, 92% { opacity: 0; transform: scale(0.9); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes magic-loader-palm { 0%, 42% { opacity: 0; transform: scale(0.9); } 50%, 92% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.9); } }
+@keyframes magic-loader-scan { from { top: 20%; } to { top: 78%; } }
+
 /* Roadmap: four stages from the first credit line to the bank; the first is where we are */
 .credit-roadmap { position: relative; display: grid; grid-template-columns: repeat(var(--stages, 4), minmax(0, 1fr)); gap: 52px; margin: 0; padding: 0; list-style: none; }
 .credit-roadmap li { position: relative; display: grid; align-content: start; gap: 8px; border: 1px solid var(--cr-line); border-radius: 22px; padding: 22px; background: var(--cr-surface); box-shadow: var(--cr-shadow); }
@@ -2329,6 +2397,9 @@ html:has(.credit-loader) { overflow: hidden; }
   .credit-vision-points { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .credit-vision-top { grid-template-columns: 1fr; gap: 28px; }
   .mp-top { grid-template-columns: 1fr; gap: 28px; }
+  .magic-places { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .magic-reach { grid-template-columns: 1fr; gap: 24px; }
+  .magic-security { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .credit-roadmap { grid-template-columns: 1fr; gap: 46px; }
   .credit-roadmap-arrow { right: auto; left: 0; width: 70px; height: 40px; }
   .credit-roadmap-arrow.over, .credit-roadmap-arrow.under { top: auto; bottom: -43px; transform: rotate(90deg) translateX(-2px); }
@@ -2380,6 +2451,21 @@ html:has(.credit-loader) { overflow: hidden; }
   .mp-chip.speed { top: 64%; right: -4px; padding: 6px 12px; }
   .mp-chip .tick { width: 20px; height: 20px; }
   .mp-promise { width: 100%; }
+  .magic-places, .magic-security { grid-template-columns: 1fr; }
+  .magic-page .credit-topbar-tag span, .magic-loader .credit-topbar-tag span { display: none; }
+  .magic-page .credit-topbar-tag, .magic-loader .credit-topbar-tag { padding: 6px 8px; }
+  .magic-hero .mw { order: -1; }
+  .magic-reach { border-radius: 24px; padding: 24px 18px; }
+  .mw-bank { gap: 5px; border-radius: 10px; padding: 6px 8px; font-size: 0.64rem; }
+  .mw-bank svg { width: 12px; height: 12px; }
+  .mw-card { border-radius: 16px; padding: 10px 12px; }
+  .mw-card-label, .mw-ready { font-size: 0.64rem; }
+  .mw-balance { font-size: 1.35rem; }
+  .mw-balance em { font-size: 0.7rem; }
+  .mw-topup { font-size: 0.6rem; }
+  .mw-ready > span { padding: 2px 5px; }
+  .mw-ready svg { width: 11px; height: 11px; }
+  .mw-payment { padding: 6px 10px 6px 8px; font-size: 0.7rem; }
   .ai-core-node { width: 84px; }
   .ai-core-node-icon { width: 38px; height: 38px; border-radius: 12px; }
   .ai-core-node-label { font-size: 0.66rem; }
@@ -2391,6 +2477,10 @@ html:has(.credit-loader) { overflow: hidden; }
   .credit-joined-icon i { display: none; }
   .ai-caret, .is-current .credit-roadmap-dot, .ai-core-ring, .ai-core-orb, .ai-core-wire, .ai-core-node-icon { animation: none; }
   .credit-topbar-tag svg, .credit-topbar-tag::after, .credit-ai-line::before { animation: none; }
+  .mw, .mw-glow, .mw-wire, .mw-bank, .mw-card::before, .mw-balance em, .mw-payment, .magic-place-icon .ring, .magic-loader-icon, .magic-loader-scan { animation: none; }
+  .mw-payment:first-child, .mw-balance em { opacity: 1; }
+  .magic-loader-icon.palm { opacity: 0; }
+  .mp-explore, .mp-explore svg, .magic-place { transition: none; }
   .mp-aurora, .mp-device, .mp-corners i, .mp-face, .mp-mesh, .mp-scanline, .mp-check, .mp-status b, .mp-receipt, .mp-chip, .mp-without-item, .mp-without-item i, .mp-with-you { animation: none; }
   .credit-loader-body, .credit-loader-glow, .credit-loader-ring, .credit-loader-card, .credit-loader-sun, .credit-loader-sheen, .credit-loader-dots i, .credit-loader-bar span { animation: none; }
   .credit-loader-bar span { width: 100%; }

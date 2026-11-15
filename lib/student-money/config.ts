@@ -15,7 +15,7 @@ export type WaitlistPlace = (typeof WAITLIST_PLACES)[number];
 const isPlace = (value: string): value is WaitlistPlace => (WAITLIST_PLACES as readonly string[]).includes(value);
 
 // Icons the screen can show, by name, so the config never needs code to change one.
-export const CREDIT_ICONS = ["qr", "receipt", "bell", "trending", "sparkles", "languages", "wallet", "shield", "lock", "check", "message", "scale", "eye", "landmark", "gauge", "fingerprint", "cpu"] as const;
+export const CREDIT_ICONS = ["qr", "receipt", "bell", "trending", "sparkles", "languages", "wallet", "shield", "lock", "check", "message", "scale", "eye", "landmark", "gauge", "fingerprint", "cpu", "store", "car", "train", "ticket", "smartphone", "scanface", "hand", "snowflake", "zap"] as const;
 export type CreditIcon = (typeof CREDIT_ICONS)[number];
 const icon = z.enum(CREDIT_ICONS);
 const section = { eyebrow: text(40), title: text(80) };
@@ -65,6 +65,8 @@ const pageSchema = z.object({
     steps: z.array(z.object({ title: text(40), body: text(110) })).length(3),
     promises: z.array(text(70)).max(3),
     note: text(160),
+    // The quiet link from the widget to the full Magic Pay page.
+    explore: text(40),
     screen: z.object({ idle: text(30), scanning: text(30), merchant: text(20), amount: text(12), speed: text(16), chipLive: text(20) }),
   }),
   // "How we'll get there": the stages from the first credit line to the bank. The first stage is the current one.
@@ -74,6 +76,30 @@ const pageSchema = z.object({
   faq: z.object({ title: text(40), items: z.array(z.object({ q: text(90), a: text(300) })).max(8) }),
   closing: z.object({ title: text(40), body: text(120) }),
   disclaimer: text(400),
+});
+
+// The Magic Pay page (/student/credit/magic-pay): the Magic Wallet you link to your bank and pay with by face or palm.
+const magicSchema = z.object({
+  brandTag: text(20),
+  hero: z.object({ badge: text(60), title: text(40), titleAccent: text(40), body: text(280) }),
+  // The hero visual: bank accounts feeding the wallet, its balance, and payments drifting past.
+  wallet: z.object({
+    label: text(24),
+    balance: text(14),
+    topUp: text(40),
+    topUpAmount: text(12),
+    ready: text(30),
+    banks: z.array(text(24)).length(3),
+    payments: z.array(text(30)).min(1).max(4),
+  }),
+  places: z.object({ ...section, items: z.array(z.object({ icon, title: text(40), body: text(150), demo: text(30) })).min(2).max(4) }),
+  steps: z.object({ ...section, items: z.array(z.object({ title: text(50), body: text(170) })).length(3) }),
+  reach: z.object({ ...section, body: text(240), items: z.array(z.object({ icon, title: text(40), body: text(150) })).min(1).max(3) }),
+  security: z.object({ ...section, items: z.array(z.object({ icon, title: text(40), body: text(150) })).min(1).max(6) }),
+  faq: z.object({ title: text(40), items: z.array(z.object({ q: text(90), a: text(300) })).max(8) }),
+  closing: z.object({ title: text(50), body: text(120) }),
+  disclaimer: text(400),
+  loader: text(50),
 });
 
 export const studentMoneyConfigSchema = z.object({
@@ -104,12 +130,14 @@ export const studentMoneyConfigSchema = z.object({
     }),
     // The "first credit line" screen (/student/credit).
     page: pageSchema,
+    magic: magicSchema,
   }),
 });
 
 export type StudentMoneyConfig = z.infer<typeof studentMoneyConfigSchema>;
 export type CreditWaitlistConfig = StudentMoneyConfig["creditWaitlist"];
 export type CreditPageCopy = CreditWaitlistConfig["page"];
+export type MagicPageCopy = CreditWaitlistConfig["magic"];
 
 export type Audience = { institutionId: string | null; userId: string; dateOfBirth: Date | null };
 

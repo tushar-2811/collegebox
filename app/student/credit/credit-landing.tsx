@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, Banknote, BadgeCheck, BellRing, Check, CreditCard, ScanFace, Smartphone, Zap, ChevronDown, Cpu, Eye, Fingerprint, Gauge, Landmark, Languages, LockKeyhole, MessagesSquare, Nfc, QrCode, ReceiptIndianRupee, RotateCcw, Scale, ShieldCheck, Sparkles, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
-import type { CreditIcon, CreditPageCopy } from "@/lib/student-money/config";
+import { ArrowLeft, ArrowRight, Banknote, BadgeCheck, Check, ChevronDown, CreditCard, Nfc, RotateCcw, ScanFace, ShieldCheck, Smartphone, Sparkles, Zap } from "lucide-react";
+import type { CreditPageCopy } from "@/lib/student-money/config";
 import { AiTypingLine } from "./ai-typing-line";
+import { ICONS } from "./icons";
 import { CreditJoinProvider, JoinCta, RevealOnScroll, StickyJoin } from "./credit-join";
 
-const ICONS: Record<CreditIcon, LucideIcon> = { qr: QrCode, receipt: ReceiptIndianRupee, bell: BellRing, trending: TrendingUp, sparkles: Sparkles, languages: Languages, wallet: Wallet, shield: ShieldCheck, lock: LockKeyhole, check: BadgeCheck, message: MessagesSquare, scale: Scale, eye: Eye, landmark: Landmark, gauge: Gauge, fingerprint: Fingerprint, cpu: Cpu };
 
 type Props = { page: CreditPageCopy; faq: CreditPageCopy["faq"]["items"]; joined: boolean; cardName: string };
 
@@ -175,6 +175,7 @@ function MagicPay({ copy }: { copy: CreditPageCopy["magicPay"] }) {
                 <li key={step.title}><span className="mp-step-number" aria-hidden>{index + 1}</span><span><strong>{step.title}</strong><span>{step.body}</span></span></li>
               ))}
             </ol>
+            <Link href="/student/credit/magic-pay" className="mp-explore">{copy.explore}<ArrowRight size={16} aria-hidden /></Link>
           </div>
           <div className="mp-scene" aria-hidden>
             <div className="mp-device">
