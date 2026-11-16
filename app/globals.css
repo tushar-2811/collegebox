@@ -2548,6 +2548,58 @@ html:has(.credit-loader) { overflow: hidden; }
 .profile-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--color-ink-muted); font-size: 0.8rem; }
 .profile-note svg { flex: none; }
 
+/* Profile corrections: the student's "Something wrong?" panel and request form */
+.profile-corrections { grid-column: 1 / -1; }
+.correction-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.correction-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; border-bottom: 1px solid #eceef2; padding: 12px 0; }
+.correction-item:first-child { padding-top: 0; }
+.correction-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.correction-item > div { display: grid; gap: 2px; min-width: 0; }
+.correction-item strong { font-size: 0.86rem; }
+.correction-value { overflow-wrap: anywhere; font-size: 0.86rem; font-weight: 650; }
+.correction-admin-note { color: var(--color-ink-muted); font-size: 0.78rem; }
+.correction-meta { display: inline-flex; align-items: center; gap: 10px; color: var(--color-ink-muted); font-size: 0.76rem; }
+.correction-dialog { inset: 0; display: none; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; overflow: auto; border: 0; border-radius: 22px; padding: 22px; background: #fff; box-shadow: 0 40px 80px -30px rgba(22, 32, 51, 0.5); color: var(--color-ink); }
+.correction-dialog[open] { display: block; animation: sid-pop 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+.correction-dialog::backdrop { background: rgba(22, 32, 51, 0.5); backdrop-filter: blur(2px); }
+.correction-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.correction-dialog-head h2 { margin: 0; font-size: 1.15rem; }
+.correction-dialog-head .sid-dialog-close { position: static; }
+.correction-dialog textarea.input { min-height: 64px; resize: vertical; }
+.correction-current { color: var(--color-ink-muted); font-size: 0.78rem; }
+.correction-current b { color: var(--color-ink); }
+.correction-hint { margin: 0; border-radius: 12px; padding: 10px 12px; background: var(--color-sky-soft); color: #35415a; font-size: 0.8rem; }
+.correction-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.optional { color: var(--color-ink-muted); font-weight: 500; }
+
+/* Admin People page: correction requests to review */
+.correction-requests .surface-header h2 { display: flex; align-items: center; gap: 8px; }
+.correction-review-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.correction-review { display: grid; grid-template-columns: minmax(150px, 0.8fr) minmax(0, 1.4fr) auto; align-items: center; gap: 12px 20px; border-bottom: 1px solid #eceef2; padding: 16px 20px; }
+.correction-review:last-child { border-bottom: 0; }
+.correction-review-who { display: grid; gap: 2px; }
+.correction-review-who strong { font-size: 0.9rem; }
+.correction-review-who span { color: var(--color-ink-muted); font-size: 0.76rem; }
+.correction-review-change { display: grid; gap: 4px; min-width: 0; }
+.correction-field-label { color: var(--color-ink-muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.correction-diff { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; overflow-wrap: anywhere; font-size: 0.92rem; }
+.correction-diff s { color: var(--color-ink-muted); }
+.correction-diff b { color: var(--color-success); }
+.correction-student-note { color: #4a5670; font-size: 0.8rem; font-style: italic; }
+.correction-review-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.correction-review-actions .form-error { flex-basis: 100%; margin: 0; text-align: right; }
+.correction-decline { display: flex; flex-wrap: wrap; gap: 8px; }
+.correction-decline .input { min-width: 220px; }
+@media (max-width: 899px) {
+  .correction-review { grid-template-columns: minmax(0, 1fr); }
+  .correction-review-actions { justify-content: flex-start; }
+  .correction-review-actions .form-error { text-align: left; }
+}
+@media (max-width: 599px) {
+  .correction-review-actions .button, .correction-decline .input { flex: 1; min-width: 0; }
+  .correction-decline { flex-basis: 100%; }
+}
+
 /* Public page a scanned ID QR opens */
 .verify-page { display: grid; min-height: 100dvh; place-items: center; padding: 24px 16px; background: radial-gradient(700px 400px at 80% -10%, rgba(255, 194, 61, 0.2), transparent 62%), var(--color-paper); }
 .verify-shell { display: grid; width: min(440px, 100%); gap: 16px; }

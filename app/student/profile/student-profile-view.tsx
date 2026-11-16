@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { Info } from "lucide-react";
 import { StudentIdCardView } from "@/components/student-id-card";
 import type { StudentIdCard } from "@/lib/data/student-id";
+import { ProfileCorrections, type MyCorrection } from "./corrections";
 
 // The student's profile: their digital ID card on top, then their details as plain rows (not greyed-out form boxes),
-// grouped by who they're about. Details come from the college; the note says how to get one fixed.
-export function StudentProfileView({ card, email, verifiable, extra }: { card: StudentIdCard | null; email: string; verifiable: boolean; extra?: ReactNode }) {
+// grouped by who they're about. Details come from the college; "Something wrong?" asks the admin to fix one.
+export function StudentProfileView({ card, email, verifiable, corrections = [], extra }: { card: StudentIdCard | null; email: string; verifiable: boolean; corrections?: MyCorrection[]; extra?: ReactNode }) {
   const rows: { title: string; items: [string, string | null][] }[] = card ? [
     { title: "You", items: [["Full name", card.fullName], ["Google email", email], ["Roll number", card.rollNumber], ["Enrollment number", card.enrollmentNumber]] },
     { title: "College", items: [["College", card.college], ["Course", card.program], ["Domain", card.branch], ["Class", card.className], ["Semester", card.semester], ["Batch", card.batch]] },
@@ -34,7 +34,10 @@ export function StudentProfileView({ card, email, verifiable, extra }: { card: S
               </dl>
             </section>
           ))}
-          <p className="profile-note"><Info size={15} aria-hidden /> These details come from your college. If something is wrong, ask your college admin to correct it.</p>
+          <ProfileCorrections
+            current={card ? { fullName: card.fullName, rollNumber: card.rollNumber, enrollmentNumber: card.enrollmentNumber, class: card.className || null, course: [card.program, card.branch].filter(Boolean).join(" · ") || null, semester: card.semester || null } : {}}
+            requests={corrections}
+          />
         </div>
       ) : null}
       {extra}
