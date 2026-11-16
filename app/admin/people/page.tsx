@@ -13,6 +13,8 @@ import { studentPhoneSummary } from "@/lib/data/device-summary";
 import { emailConfigured } from "@/lib/email/outbox";
 import { StudentInvitePanel } from "./student-invite-panel";
 import { TeacherInvitePanel } from "./teacher-invite-panel";
+import { CorrectionRequests } from "./correction-requests";
+import { listPendingCorrections } from "@/lib/data/profile-corrections";
 
 export default async function AdminPeoplePage() {
   const user = await requireRole("admin");
@@ -21,7 +23,7 @@ export default async function AdminPeoplePage() {
   const data = collections(database);
   const institutionId = new ObjectId(user.activeInstitutionId!);
   const classOptions = await getTeacherClassOptions(user);
-  const [memberships, inviteDocuments, openStudentInvites, phones] = await Promise.all([
+  const [memberships, inviteDocuments, openStudentInvites, phones, corrections] = await Promise.all([
     data.memberships.find({ institutionId }).sort({ createdAt: -1 }).toArray(),
     data.staffInvites
       .aggregate<{
@@ -55,6 +57,7 @@ export default async function AdminPeoplePage() {
       { $project: { studentPlacement: 1, expired: { $lte: ["$expiresAt", "$$NOW"] } } },
     ]).toArray(),
     studentPhoneSummary(data, institutionId),
+    listPendingCorrections(institutionId),
   ]);
   const userIds = memberships.map((membership) => membership.userId);
   const people = userIds.length
@@ -131,6 +134,7 @@ export default async function AdminPeoplePage() {
         </div>
       </div>
       <div className="people-page-stack">
+        {corrections.length ? <CorrectionRequests requests={corrections.map((correction) => ({ id: correction.id, studentName: correction.studentName, rollNumber: correction.rollNumber, label: correction.label, currentValue: correction.currentValue, requestedValue: correction.requestedValue, note: correction.note, applies: correction.applies, createdAt: correction.createdAt.toISOString() }))} /> : null}
         <StaffInvitePanel invites={invites} emailReady={emailConfigured()} />
         <TeacherInvitePanel emailReady={emailConfigured()} />
         <StudentInvitePanel options={classOptions} emailReady={emailConfigured()} />

@@ -38,6 +38,11 @@ import { PATCH as updateMembership } from "@/app/api/v1/staff-memberships/[id]/r
 import { POST as advanceBatch } from "@/app/api/v1/batches/[id]/advance/route";
 import { POST as importRoster } from "@/app/api/v1/student-invites/route";
 import { POST as importTeachers } from "@/app/api/v1/teacher-invites/route";
+import { GET as studentIdToken } from "@/app/api/v1/student-id/token/route";
+import { getStudentIdCard, verifyStudentId } from "@/lib/data/student-id";
+import { POST as requestProfileCorrection } from "@/app/api/v1/profile-corrections/route";
+import { PATCH as decideProfileCorrection } from "@/app/api/v1/profile-corrections/[id]/route";
+import { listMyCorrections, listPendingCorrections } from "@/lib/data/profile-corrections";
 import { POST as bulkInvites } from "@/app/api/v1/staff-invites/bulk/route";
 import { POST as bulkAdvance } from "@/app/api/v1/batches/advance/route";
 import { POST as completeStaff } from "@/app/api/v1/staff-onboarding/route";
@@ -1466,5 +1471,71 @@ describe("isolated MongoDB workflows", () => {
       vi.stubEnv("VAPID_PRIVATE_KEY", "");
       expect((await remind()).status).toBe(503);
     });
+  });
+  it("issues a student ID card whose QR verifies, expires and stops working when the student leaves", async () => {
+    const student = actor(studentId, "student");
+    const card = await getStudentIdCard(student);
+    expect(card).toMatchObject({ fullName: "Student 0", rollNumber: "R0", college: "College A", program: "Engineering", branch: "Computer Science" });
+
+    const issued = await requestUsers.run(student, () => studentIdToken(new Request("https://collegebox.test/api/v1/student-id/token", { headers: { origin: "https://collegebox.test" } })));
+    expect(issued.status).toBe(200);
+    const { token, expiresAt } = await issued.json() as { token: string; expiresAt: number };
+    expect(expiresAt).toBeGreaterThan(Date.now());
+
+    // A scan shows the printed-ID details only: no date of birth, email or phone.
+    const scan = await verifyStudentId(token);
+    expect(scan.status).toBe("valid");
+    if (scan.status === "valid") expect(Object.keys(scan.card)).not.toEqual(expect.arrayContaining(["dateOfBirth", "email", "phone"]));
+    expect((await verifyStudentId(token, Date.now() + 6 * 60_000)).status).toBe("expired");
+    expect((await verifyStudentId(`${token}x`)).status).toBe("invalid");
+
+    // Teachers don't get a card, and a student who has left no longer verifies.
+    expect((await requestUsers.run(actor(teacherId, "teacher"), () => studentIdToken(new Request("https://collegebox.test/api/v1/student-id/token", { headers: { origin: "https://collegebox.test" } })))).status).toBe(403);
+    await collections(state.database!).memberships.updateOne({ institutionId, userId: studentId }, { $set: { status: "DEACTIVATED" } });
+    expect((await verifyStudentId(token)).status).toBe("inactive");
+  });
+  it("lets a student request a roll number correction that an admin applies everywhere", async () => {
+    const record = await absentRecord();
+    const student = actor(studentId, "student");
+    const ask = (body: unknown) => requestUsers.run(student, () => requestProfileCorrection(request("/api/v1/profile-corrections", "POST", body)));
+    const decide = (id: string, body: unknown, user = actor(adminId, "admin")) => requestUsers.run(user, () => decideProfileCorrection(request(`/api/v1/profile-corrections/${id}`, "PATCH", body), { params: Promise.resolve({ id }) }));
+
+    expect((await ask({ field: "rollNumber", value: "R0" })).status).toBe(400);
+    const created = await ask({ field: "rollNumber", value: "R99", note: "My college ID says R99" });
+    expect(created.status).toBe(201);
+    const { id } = await created.json() as { id: string };
+    expect((await ask({ field: "rollNumber", value: "R98" })).status).toBe(409);
+
+    const pending = await listPendingCorrections(institutionId);
+    expect(pending).toEqual([expect.objectContaining({ id, studentName: "Student 0", rollNumber: "R0", currentValue: "R0", requestedValue: "R99", applies: true })]);
+
+    // Students and teachers can't decide; the admin's approval applies it to the profile and past records.
+    expect((await decide(id, { action: "approve" }, student)).status).toBe(403);
+    expect((await decide(id, { action: "approve" }, actor(teacherId, "teacher"))).status).toBe(403);
+    expect((await decide(id, { action: "approve" })).status).toBe(200);
+    const membership = await collections(state.database!).memberships.findOne({ institutionId, userId: studentId });
+    expect(membership?.studentProfile).toMatchObject({ rollNumber: "R99", normalizedRollNumber: "r99" });
+    expect((await collections(state.database!).attendanceRecords.findOne({ _id: record._id }))?.rollNumber).toBe("R99");
+    expect((await collections(state.database!).auditEvents.findOne({ action: "PROFILE_CORRECTION_APPLIED" }))?.after).toMatchObject({ field: "rollNumber", value: "R99" });
+    expect((await decide(id, { action: "decline" })).status).toBe(409);
+    expect((await listMyCorrections(student))[0]).toMatchObject({ status: "APPLIED", requestedValue: "R99" });
+  });
+
+  it("refuses a roll number that belongs to someone else, and declines or marks other requests done", async () => {
+    const student = actor(studentId, "student");
+    const ask = (body: unknown) => requestUsers.run(student, () => requestProfileCorrection(request("/api/v1/profile-corrections", "POST", body)));
+    const decide = (id: string, body: unknown) => requestUsers.run(actor(adminId, "admin"), () => decideProfileCorrection(request(`/api/v1/profile-corrections/${id}`, "PATCH", body), { params: Promise.resolve({ id }) }));
+
+    // R1 is the pending student's roll number.
+    const clash = await (await ask({ field: "rollNumber", value: "R1" })).json() as { id: string };
+    const refused = await decide(clash.id, { action: "approve" });
+    expect(refused.status).toBe(409);
+    expect((await collections(state.database!).memberships.findOne({ institutionId, userId: studentId }))?.studentProfile?.rollNumber).toBe("R0");
+    expect((await decide(clash.id, { action: "decline", note: "R1 is your friend's number" })).status).toBe(200);
+    expect((await listMyCorrections(student))[0]).toMatchObject({ status: "DECLINED", adminNote: "R1 is your friend's number" });
+
+    const classMove = await (await ask({ field: "class", value: "CSE-B" })).json() as { id: string };
+    expect(await (await decide(classMove.id, { action: "approve" })).json()).toEqual({ status: "RESOLVED" });
+    expect(await listPendingCorrections(institutionId)).toEqual([]);
   });
 });

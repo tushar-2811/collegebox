@@ -443,6 +443,24 @@ export type CreditWaitlistDocument = {
   updatedAt: Date;
 };
 
+// A student's request to correct a detail their college holds (name, roll number, class...). Admins approve
+// (applied at once for name, roll and enrollment numbers; marked done for the rest) or decline with a note.
+export type ProfileCorrectionDocument = {
+  institutionId: ObjectId;
+  userId: ObjectId;
+  membershipId: ObjectId;
+  field: "fullName" | "rollNumber" | "enrollmentNumber" | "class" | "course" | "semester" | "other";
+  currentValue: string | null;
+  requestedValue: string;
+  note: string | null;
+  status: "PENDING" | "APPLIED" | "RESOLVED" | "DECLINED";
+  decidedBy: ObjectId | null;
+  decidedAt: Date | null;
+  adminNote: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 export const collectionNames = [
   "users",
   "institutions",
@@ -467,6 +485,7 @@ export const collectionNames = [
   "userMilestones",
   "funnelCounters",
   "creditWaitlist",
+  "profileCorrections",
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];
@@ -495,6 +514,7 @@ export type CollegeBoxCollections = {
   userMilestones: Collection<UserMilestoneDocument>;
   funnelCounters: Collection<FunnelCounterDocument>;
   creditWaitlist: Collection<CreditWaitlistDocument>;
+  profileCorrections: Collection<ProfileCorrectionDocument>;
 };
 
 export function collections(database: Db): CollegeBoxCollections {
@@ -522,5 +542,6 @@ export function collections(database: Db): CollegeBoxCollections {
     userMilestones: database.collection<UserMilestoneDocument>("userMilestones"),
     funnelCounters: database.collection<FunnelCounterDocument>("funnelCounters"),
     creditWaitlist: database.collection<CreditWaitlistDocument>("creditWaitlist"),
+    profileCorrections: database.collection<ProfileCorrectionDocument>("profileCorrections"),
   };
 }

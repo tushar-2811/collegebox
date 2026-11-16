@@ -318,6 +318,23 @@ export const collectionValidators: Record<CollectionName, Document> = {
       ...timestamps,
     },
   ),
+  profileCorrections: objectSchema(
+    ["institutionId", "userId", "membershipId", "field", "currentValue", "requestedValue", "note", "status", "decidedBy", "decidedAt", "adminNote", "createdAt", "updatedAt"],
+    {
+      institutionId: objectId,
+      userId: objectId,
+      membershipId: objectId,
+      field: { enum: ["fullName", "rollNumber", "enrollmentNumber", "class", "course", "semester", "other"] },
+      currentValue: { bsonType: ["string", "null"], maxLength: 200 },
+      requestedValue: { bsonType: "string", minLength: 1, maxLength: 200 },
+      note: { bsonType: ["string", "null"], maxLength: 300 },
+      status: { enum: ["PENDING", "APPLIED", "RESOLVED", "DECLINED"] },
+      decidedBy: { bsonType: ["objectId", "null"] },
+      decidedAt: { bsonType: ["date", "null"] },
+      adminNote: { bsonType: ["string", "null"], maxLength: 300 },
+      ...timestamps,
+    },
+  ),
   creditWaitlist: objectSchema(
     ["institutionId", "userId", "status", "consentVersion", "consentText", "joinedAt", "leftAt", "createdAt", "updatedAt"],
     {
@@ -447,6 +464,10 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "regularizationRequests", key: { institutionId: 1, groupId: 1 } },
   { collection: "userMilestones", key: { institutionId: 1, userId: 1 }, options: { unique: true } },
   { collection: "creditWaitlist", key: { userId: 1 }, options: { unique: true } },
+  // One waiting request per student per field; the admin list reads pending requests per college, newest first.
+  { collection: "profileCorrections", key: { institutionId: 1, userId: 1, field: 1 }, options: { unique: true, partialFilterExpression: { status: "PENDING" } } },
+  { collection: "profileCorrections", key: { institutionId: 1, status: 1, createdAt: -1 } },
+  { collection: "profileCorrections", key: { userId: 1, createdAt: -1 } },
   { collection: "creditWaitlist", key: { institutionId: 1, status: 1 } },
   { collection: "funnelCounters", key: { institutionId: 1, day: 1, event: 1, reason: 1, role: 1 }, options: { unique: true } },
   { collection: "funnelCounters", key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
