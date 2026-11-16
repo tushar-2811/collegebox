@@ -38,6 +38,8 @@ import { PATCH as updateMembership } from "@/app/api/v1/staff-memberships/[id]/r
 import { POST as advanceBatch } from "@/app/api/v1/batches/[id]/advance/route";
 import { POST as importRoster } from "@/app/api/v1/student-invites/route";
 import { POST as importTeachers } from "@/app/api/v1/teacher-invites/route";
+import { GET as studentIdToken } from "@/app/api/v1/student-id/token/route";
+import { getStudentIdCard, verifyStudentId } from "@/lib/data/student-id";
 import { POST as bulkInvites } from "@/app/api/v1/staff-invites/bulk/route";
 import { POST as bulkAdvance } from "@/app/api/v1/batches/advance/route";
 import { POST as completeStaff } from "@/app/api/v1/staff-onboarding/route";
@@ -1466,5 +1468,27 @@ describe("isolated MongoDB workflows", () => {
       vi.stubEnv("VAPID_PRIVATE_KEY", "");
       expect((await remind()).status).toBe(503);
     });
+  });
+  it("issues a student ID card whose QR verifies, expires and stops working when the student leaves", async () => {
+    const student = actor(studentId, "student");
+    const card = await getStudentIdCard(student);
+    expect(card).toMatchObject({ fullName: "Student 0", rollNumber: "R0", college: "College A", program: "Engineering", branch: "Computer Science" });
+
+    const issued = await requestUsers.run(student, () => studentIdToken(new Request("https://collegebox.test/api/v1/student-id/token", { headers: { origin: "https://collegebox.test" } })));
+    expect(issued.status).toBe(200);
+    const { token, expiresAt } = await issued.json() as { token: string; expiresAt: number };
+    expect(expiresAt).toBeGreaterThan(Date.now());
+
+    // A scan shows the printed-ID details only: no date of birth, email or phone.
+    const scan = await verifyStudentId(token);
+    expect(scan.status).toBe("valid");
+    if (scan.status === "valid") expect(Object.keys(scan.card)).not.toEqual(expect.arrayContaining(["dateOfBirth", "email", "phone"]));
+    expect((await verifyStudentId(token, Date.now() + 6 * 60_000)).status).toBe("expired");
+    expect((await verifyStudentId(`${token}x`)).status).toBe("invalid");
+
+    // Teachers don't get a card, and a student who has left no longer verifies.
+    expect((await requestUsers.run(actor(teacherId, "teacher"), () => studentIdToken(new Request("https://collegebox.test/api/v1/student-id/token", { headers: { origin: "https://collegebox.test" } })))).status).toBe(403);
+    await collections(state.database!).memberships.updateOne({ institutionId, userId: studentId }, { $set: { status: "DEACTIVATED" } });
+    expect((await verifyStudentId(token)).status).toBe("inactive");
   });
 });
