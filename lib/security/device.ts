@@ -14,7 +14,12 @@ function cookieValue(request: Request, name: string) {
   return null;
 }
 
+// The mobile app keeps its own per-install token and sends it in this header instead of a cookie.
+export const DEVICE_HEADER = "x-collegebox-device";
+
 export function readDeviceToken(request: Request) {
+  const fromApp = request.headers.get(DEVICE_HEADER);
+  if (fromApp && /^[A-Za-z0-9_-]{43}$/.test(fromApp)) return { token: fromApp, isNew: false };
   const existing = cookieValue(request, DEVICE_COOKIE);
   if (existing && /^[A-Za-z0-9_-]{43}$/.test(existing)) return { token: existing, isNew: false };
   return { token: randomBytes(32).toString("base64url"), isNew: true };

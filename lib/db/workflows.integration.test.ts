@@ -43,6 +43,8 @@ import { getStudentIdCard, verifyStudentId } from "@/lib/data/student-id";
 import { POST as requestProfileCorrection } from "@/app/api/v1/profile-corrections/route";
 import { PATCH as decideProfileCorrection } from "@/app/api/v1/profile-corrections/[id]/route";
 import { listMyCorrections, listPendingCorrections } from "@/lib/data/profile-corrections";
+import { bleSlot, bleUuidForSlot } from "@/lib/domain/bluetooth-proximity";
+import { GET as sessionDetail } from "@/app/api/v1/sessions/[id]/route";
 import { POST as bulkInvites } from "@/app/api/v1/staff-invites/bulk/route";
 import { POST as bulkAdvance } from "@/app/api/v1/batches/advance/route";
 import { POST as completeStaff } from "@/app/api/v1/staff-onboarding/route";
@@ -1537,5 +1539,35 @@ describe("isolated MongoDB workflows", () => {
     const classMove = await (await ask({ field: "class", value: "CSE-B" })).json() as { id: string };
     expect(await (await decide(classMove.id, { action: "approve" })).json()).toEqual({ status: "RESOLVED" });
     expect(await listPendingCorrections(institutionId)).toEqual([]);
+  });
+  it("runs a Bluetooth session: only the teacher gets the key, and only a student who heard it is verified", async () => {
+    const teacher = actor(teacherId, "teacher");
+    const started = await requestUsers.run(teacher, () => createSession(crypto.randomUUID(), { manual: true, proximity: "BLUETOOTH", manualReason: undefined }));
+    expect(started.status).toBe(201);
+    const { id, bluetooth } = await started.json() as { id: string; bluetooth: { key: string; slotSeconds: number; uuidPrefix: string } };
+    expect(bluetooth).toMatchObject({ slotSeconds: 10, uuidPrefix: "c0b1e9e5" });
+    const stored = await collections(state.database!).attendanceSessions.findOne({ _id: new ObjectId(id) });
+    expect(stored?.locationMode).toBe("BLUETOOTH");
+    expect(JSON.stringify(stored?.bluetoothKey)).not.toContain(bluetooth.key);
+
+    const detail = async (user: AppUser) => (await requestUsers.run(user, () => sessionDetail(new Request(`https://collegebox.test/api/v1/sessions/${id}`), { params: Promise.resolve({ id }) }))).json() as Promise<{ bluetooth?: { key: string }; proximity: string }>;
+    expect((await detail(teacher)).bluetooth?.key).toBe(bluetooth.key);
+    expect((await detail(actor(adminId, "admin"))).bluetooth).toBeUndefined();
+
+    const student = actor(studentId, "student");
+    const checkInWith = (body: Record<string, unknown>) => requestUsers.run(student, () => checkIn(request("/api/v1/check-ins", "POST", { sessionId: id, location: null, ...body })));
+    const browser = await checkInWith({});
+    expect(browser.status).toBe(403);
+    expect((await browser.json()).code).toBe("APP_REQUIRED");
+    const otherKey = Buffer.alloc(32, 3).toString("base64");
+    const wrong = await checkInWith({ bluetooth: { sightings: [{ uuid: bleUuidForSlot(otherKey, bleSlot(Date.now())), rssi: -60 }] } });
+    expect(wrong.status).toBe(422);
+    expect((await wrong.json()).code).toBe("BLUETOOTH_NOT_FOUND");
+    expect((await collections(state.database!).attendanceRecords.findOne({ institutionId, sessionId: new ObjectId(id), studentId }))?.status).toBe("NOT_MARKED");
+
+    const heard = await checkInWith({ bluetooth: { sightings: [{ uuid: "0000180d-0000-1000-8000-00805f9b34fb", rssi: -40 }, { uuid: bleUuidForSlot(bluetooth.key, bleSlot(Date.now())), rssi: -67 }] } });
+    expect(heard.status).toBe(201);
+    expect(await heard.json()).toMatchObject({ status: "PRESENT_VERIFIED", reason: "BLUETOOTH_VERIFIED" });
+    expect(await collections(state.database!).locationEvidence.countDocuments({ sessionId: new ObjectId(id) })).toBe(0);
   });
 });

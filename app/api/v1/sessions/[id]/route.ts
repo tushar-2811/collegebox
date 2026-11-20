@@ -10,6 +10,7 @@ import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { withApiGuard } from "@/lib/security/api-guard";
 import { pushPublicKey } from "@/lib/push/config";
 import { notifySessionOpened } from "@/lib/push/send";
+import { bluetoothBroadcast } from "@/lib/data/bluetooth-session";
 
 // Close attendance, switch whether students must type the code (e.g. when the teacher suspects proxying), or remind
 // students who haven't checked in yet.
@@ -59,6 +60,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   return NextResponse.json({
     canEdit: result.session.state !== "CANCELLED" && canReviewAttendance(result.user.role, result.session.teacherId.toString(), result.user.id, result.session.termId.toString(), await currentTermId(data, result.session.institutionId, result.session.batchId)),
     canDelete: deletable(result.session),
+    // The broadcast key for the teacher who started it, while it's open, so their phone can (re)start broadcasting.
+    bluetooth: result.session.state === "OPEN" && result.user.role === "teacher" && result.session.teacherId.toString() === result.user.id ? bluetoothBroadcast(result.session) : undefined,
+    proximity: result.session.locationMode ?? "GPS",
     session: { id: result.session._id.toString(), requireCode: Boolean(result.session.requireCode), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ? `${result.session.subjectName} (${result.session.subjectCode})` : null, teacher: result.session.teacherName, code: result.session.code, state: result.session.state, openedAt: result.session.openedAt, closesAt: result.session.closesAt, manual: result.session.locationMode === "MANUAL", manualReason: result.session.manualReason ?? null },
     roster: records.map((record) => { const student = userMap.get(record.studentId.toString()); const profile = membershipMap.get(record.studentId.toString())?.studentProfile; const name = String(student?.displayName ?? profile?.fullName ?? "Student"); return { id: record._id.toString(), name, rollNumber: String(profile?.rollNumber ?? ""), avatar: name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase(), status: record.status, checkedInAt: record.checkedInAt instanceof Date ? record.checkedInAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : undefined, distanceMetres: record.distanceMetres, reason: record.reason, regularized: record.regularizedAt instanceof Date, sharedWith: record.reason === "SHARED_DEVICE" && record.deviceHash ? (rollByDevice.get(record.deviceHash) ?? []).filter((roll) => roll !== String(record.rollNumber ?? "")) : [] }; }),
   });

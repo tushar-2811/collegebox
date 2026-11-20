@@ -40,3 +40,12 @@ export function decryptLocation(payload: { algorithm?: "AES-256-GCM"; keyVersion
   ]);
   return JSON.parse(plaintext.toString("utf8")) as GeoPoint;
 }
+
+// Other small secrets kept at rest with the same key, such as a Bluetooth session's broadcast key.
+export function encryptSecret(secret: string) {
+  return encryptLocation(secret as unknown as GeoPoint);
+}
+
+export function decryptSecret(payload: Parameters<typeof decryptLocation>[0]) {
+  return decryptLocation(payload) as unknown as string;
+}

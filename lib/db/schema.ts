@@ -216,7 +216,9 @@ export const collectionValidators: Record<CollectionName, Document> = {
       teacherId: objectId,
       teacherName: string,
       teacherLocationEvidenceId: { bsonType: ["objectId", "null"] },
-      locationMode: { enum: ["GPS", "MANUAL"] },
+      locationMode: { enum: ["GPS", "MANUAL", "BLUETOOTH"] },
+      // Bluetooth sessions (started from the mobile app): the broadcast key, encrypted at rest.
+      bluetoothKey: encryptedLocation,
       manualReason: nullableString,
       requestKey: string,
       openSlotKey: string,
