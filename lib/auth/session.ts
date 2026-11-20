@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isInvitedOrMember, NotInvitedError } from "@/lib/auth/access";
 import type { DecodedIdToken } from "firebase-admin/auth";
@@ -110,13 +110,21 @@ export async function upsertUserFromFirebase(decoded: DecodedIdToken, inviteToke
   return toAppUser(database, storedUser, decoded.auth_time * 1000);
 }
 
+// The CollegeBox mobile app sends the signed-in user's Firebase ID token as "Authorization: Bearer <token>" instead of
+// the web's session cookie. Firebase refreshes the token hourly on the phone; it's checked for revocation like the cookie.
+export function bearerToken(value: string | null) {
+  const match = value?.match(/^Bearer\s+([A-Za-z0-9._-]{20,4096})$/);
+  return match ? match[1] : null;
+}
+
 export const getCurrentUser = cache(async (): Promise<AppUser | null> => {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!sessionCookie) return null;
+  const idToken = bearerToken((await headers()).get("authorization"));
+  const sessionCookie = idToken ? null : (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!idToken && !sessionCookie) return null;
 
   try {
-    const decoded = await getFirebaseAdminAuth().verifySessionCookie(sessionCookie, true);
+    const auth = getFirebaseAdminAuth();
+    const decoded = idToken ? await auth.verifyIdToken(idToken, true) : await auth.verifySessionCookie(sessionCookie!, true);
     const database = await getDatabase();
     const user = await collections(database).users.findOne({
       firebaseUid: decoded.uid,

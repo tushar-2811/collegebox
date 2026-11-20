@@ -6,7 +6,9 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase, withTransaction } from "@/lib/db/mongodb";
 import { collections } from "@/lib/db/models";
-import { encryptLocation } from "@/lib/security/location";
+import { encryptLocation, encryptSecret } from "@/lib/security/location";
+import { bluetoothBroadcast } from "@/lib/data/bluetooth-session";
+import { BLE_SLOT_SECONDS, BLE_UUID_PREFIX, newBluetoothKey } from "@/lib/domain/bluetooth-proximity";
 import { locationSchema } from "@/lib/domain/attendance";
 import { findSessionConflict, sessionConflictMessage, type SessionConflict } from "@/lib/domain/session-conflicts";
 import { finalizeExpiredSessions } from "@/lib/data/session-lifecycle";
@@ -27,7 +29,9 @@ const createSessionSchema = z.object({
   manualReason: z.string().trim().min(2).max(200).optional(),
   // Students must type the code instead of checking in from the "Class is live" card.
   requireCode: z.boolean().default(false),
-}).refine((input) => input.location !== null || Boolean(input.manualReason), "A reason is required for manual attendance.")
+  // "BLUETOOTH" from the mobile app: the teacher's phone broadcasts a rotating ID and students' phones must hear it.
+  proximity: z.enum(["GPS", "BLUETOOTH"]).default("GPS"),
+}).refine((input) => input.proximity === "BLUETOOTH" || input.location !== null || Boolean(input.manualReason), "A reason is required for manual attendance.")
   .refine((input) => input.sessionType === "LAB" || !input.labGroupId, { message: "Lab groups apply to labs only.", path: ["labGroupId"] });
 
 async function uniqueCode(database: Awaited<ReturnType<typeof getDatabase>>) {
@@ -90,7 +94,7 @@ async function createAttendanceSession(request: Request) {
     if (!replay.programId.equals(programId) || !replay.batchId.equals(batchId) || !replay.termId.equals(termId) || !replay.classId.equals(classId) || !replay.subjectId?.equals(subjectId) || (replay.sessionType ?? "LECTURE") !== sessionType || String(replay.labGroupId ?? "") !== String(labGroupId ?? "") || replay.durationMinutes !== parsed.data.durationMinutes) {
       return NextResponse.json({ error: "That request identifier belongs to a different session." }, { status: 409 });
     }
-    return NextResponse.json({ id: replay._id.toString(), code: replay.code, closesAt: replay.closesAt });
+    return NextResponse.json({ id: replay._id.toString(), code: replay.code, closesAt: replay.closesAt, bluetooth: bluetoothBroadcast(replay) });
   }
   // Expired sessions of any teacher must close first, or they would block this class.
   await finalizeExpiredSessions({ institutionId });
@@ -115,7 +119,10 @@ async function createAttendanceSession(request: Request) {
   const closesAt = new Date(now.getTime() + parsed.data.durationMinutes * 60_000);
   const sessionId = new ObjectId();
   const evidenceId = new ObjectId();
-  const location = parsed.data.location;
+  const bluetooth = parsed.data.proximity === "BLUETOOTH";
+  // A Bluetooth session proves proximity by radio, so no teacher location is kept for it.
+  const location = bluetooth ? null : parsed.data.location;
+  const bluetoothKey = bluetooth ? newBluetoothKey() : null;
   // Backstop for the class rule: one open session per class slot, where each lab group is its own slot.
   const openSlotKey = [institutionId, programId, batchId, termId, classId, labGroupId ?? "class"].join(":");
 
@@ -163,7 +170,7 @@ async function createAttendanceSession(request: Request) {
       { session: transaction },
     );
     await transactionData.attendanceSessions.insertOne(
-      { _id: sessionId, institutionId, programId, programName: program.name, batchId, batchLabel: batch.label, termId, termName: term.name, domainId: domain._id, domainName: domain.name, classId, className: classOption.name, classCode: classOption.code, subjectId, subjectName: subject.name, subjectCode: subject.code, sessionType, labGroupId, labGroupName: labGroup?.name ?? null, teacherId, teacherName: user.name, teacherLocationEvidenceId: location ? evidenceId : null, locationMode: location ? "GPS" : "MANUAL", manualReason: parsed.data.manualReason ?? null, requestKey: requestKey.data, openSlotKey, code, state: "OPEN", durationMinutes: parsed.data.durationMinutes, requireCode: parsed.data.requireCode, openedAt: now, closesAt, createdAt: now, updatedAt: now },
+      { _id: sessionId, institutionId, programId, programName: program.name, batchId, batchLabel: batch.label, termId, termName: term.name, domainId: domain._id, domainName: domain.name, classId, className: classOption.name, classCode: classOption.code, subjectId, subjectName: subject.name, subjectCode: subject.code, sessionType, labGroupId, labGroupName: labGroup?.name ?? null, teacherId, teacherName: user.name, teacherLocationEvidenceId: location ? evidenceId : null, locationMode: bluetooth ? "BLUETOOTH" : location ? "GPS" : "MANUAL", ...(bluetoothKey ? { bluetoothKey: encryptSecret(bluetoothKey) } : {}), manualReason: bluetooth ? null : parsed.data.manualReason ?? null, requestKey: requestKey.data, openSlotKey, code, state: "OPEN", durationMinutes: parsed.data.durationMinutes, requireCode: parsed.data.requireCode, openedAt: now, closesAt, createdAt: now, updatedAt: now },
       { session: transaction },
     );
     if (eligibleEnrollments.length > 0) {
@@ -181,19 +188,19 @@ async function createAttendanceSession(request: Request) {
       // Tell the students on the roster, after responding so starting attendance stays instant. A failure here never
       // affects the session.
       afterResponse(() => notifySessionOpened(database, institutionId, sessionId, teacherId), "Attendance notifications failed");
-      return NextResponse.json({ id: sessionId.toString(), code, closesAt }, { status: 201 });
+      return NextResponse.json({ id: sessionId.toString(), code, closesAt, ...(bluetoothKey ? { bluetooth: { key: bluetoothKey, slotSeconds: BLE_SLOT_SECONDS, uuidPrefix: BLE_UUID_PREFIX } } : {}) }, { status: 201 });
     } catch (error) {
       if (error instanceof OpenSessionConflict) {
         // A concurrent retry of this same request may have created the session that now "conflicts".
         const existing = await data.attendanceSessions.findOne({ institutionId, teacherId, requestKey: requestKey.data });
-        if (existing) return NextResponse.json({ id: existing._id.toString(), code: existing.code, closesAt: existing.closesAt });
+        if (existing) return NextResponse.json({ id: existing._id.toString(), code: existing.code, closesAt: existing.closesAt, bluetooth: bluetoothBroadcast(existing) });
         return conflictResponse(error.conflict, timezone);
       }
       if (!(error instanceof MongoServerError) || error.code !== 11000) {
         return NextResponse.json({ error: "Session could not be created. Check your access and try again." }, { status: 503 });
       }
       const existing = await data.attendanceSessions.findOne({ institutionId, teacherId, requestKey: requestKey.data });
-      if (existing) return NextResponse.json({ id: existing._id.toString(), code: existing.code, closesAt: existing.closesAt });
+      if (existing) return NextResponse.json({ id: existing._id.toString(), code: existing.code, closesAt: existing.closesAt, bluetooth: bluetoothBroadcast(existing) });
       const raced = await openSessionConflict(data, slot);
       if (raced) return conflictResponse(raced, timezone);
     }

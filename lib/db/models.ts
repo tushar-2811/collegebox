@@ -261,7 +261,9 @@ export type AttendanceSessionDocument = {
   teacherId: ObjectId;
   teacherName: string;
   teacherLocationEvidenceId: ObjectId | null;
-  locationMode?: "GPS" | "MANUAL";
+  locationMode?: "GPS" | "MANUAL" | "BLUETOOTH";
+  // Bluetooth sessions: the key the teacher's phone derives its rotating broadcast from (lib/domain/bluetooth-proximity).
+  bluetoothKey?: { algorithm?: "AES-256-GCM"; keyVersion?: number; ciphertext: string; iv: string; tag: string };
   manualReason?: string | null;
   requestKey?: string;
   openSlotKey?: string;

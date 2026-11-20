@@ -13,6 +13,8 @@ import { countEvent } from "@/lib/analytics/funnel";
 import { withApiGuard } from "@/lib/security/api-guard";
 import { deviceHash, readDeviceToken, rememberDevice } from "@/lib/security/device";
 import { checkInStanding } from "@/lib/data/check-in-standing";
+import { bluetoothSightingsSchema, matchBluetoothSightings } from "@/lib/domain/bluetooth-proximity";
+import { bluetoothKeyOf } from "@/lib/data/bluetooth-session";
 
 const codeSchema = z.string().regex(/^\d{6}$/);
 // Students check in with the six-digit code, or straight from the "Class is live" card with the session's id unless the
@@ -22,10 +24,14 @@ const checkInSchema = z.object({
   sessionId: z.string().refine(ObjectId.isValid).optional(),
   location: locationSchema.nullable(),
   signals: locationSignalsSchema.nullable().optional(),
+  // From the mobile app in a Bluetooth session: the CollegeBox broadcasts its phone heard while scanning.
+  bluetooth: bluetoothSightingsSchema.nullable().optional(),
 }).refine((input) => Boolean(input.code) !== Boolean(input.sessionId), "Send either a code or a session.");
 type SessionLookup = { code: string } | { sessionId: string };
 const CODE_REQUIRED = "Your teacher has asked everyone to type the code shown in class.";
 const MANUAL_SESSION = "Your teacher is marking attendance for this class themselves. You don't need to check in.";
+const APP_REQUIRED = "This class checks attendance by Bluetooth. Open the CollegeBox app on your phone to check in.";
+const BLUETOOTH_NOT_FOUND = "Your phone couldn't hear your teacher's phone. Make sure Bluetooth is on, move closer to the front, and try again.";
 
 async function findEligibleSession(lookup: SessionLookup, userId: ObjectId, institutionId: ObjectId) {
   const database = await getDatabase();
@@ -34,7 +40,8 @@ async function findEligibleSession(lookup: SessionLookup, userId: ObjectId, inst
   if (!session) return closedOrWrong(data, lookup, institutionId);
   // In manual attendance the teacher marks everyone from the roster; students don't check in.
   if (session.locationMode === "MANUAL") return { error: MANUAL_SESSION, code: "MANUAL_SESSION", reason: "manual_session" } as const;
-  if ("sessionId" in lookup && session.requireCode) return { error: CODE_REQUIRED, code: "CODE_REQUIRED", reason: "code_required" } as const;
+  // Bluetooth already proves the student is in the room, so the code requirement only applies to GPS sessions.
+  if ("sessionId" in lookup && session.requireCode && session.locationMode !== "BLUETOOTH") return { error: CODE_REQUIRED, code: "CODE_REQUIRED", reason: "code_required" } as const;
   const [membership, enrollment, attendanceRecord] = await Promise.all([
     data.memberships.findOne({
       institutionId,
@@ -114,7 +121,7 @@ async function findSession(request: Request) {
   const institutionId = new ObjectId(user.activeInstitutionId);
   const result = await findEligibleSession(sessionId ? { sessionId } : { code }, new ObjectId(user.id), institutionId);
   if (result.error !== undefined) return failed(institutionId, result.reason, lookupError({ error: result.error, code: result.code }));
-  return NextResponse.json({ session: { id: result.session._id.toString(), program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ?? null, teacher: result.session.teacherName, closesAt: result.session.closesAt } });
+  return NextResponse.json({ session: { id: result.session._id.toString(), proximity: result.session.locationMode ?? "GPS", program: result.session.programName, batch: result.session.batchLabel, term: result.session.termName, domain: result.session.domainName, className: result.session.className, classCode: result.session.classCode, sessionType: result.session.sessionType ?? "LECTURE", labGroupName: result.session.labGroupName ?? null, subject: result.session.subjectName ?? null, teacher: result.session.teacherName, closesAt: result.session.closesAt } });
 }
 
 async function submitCheckIn(request: Request) {
@@ -135,9 +142,18 @@ async function submitCheckIn(request: Request) {
     return failed(institutionId, "already_recorded", NextResponse.json({ error: "Your attendance is already recorded for this session." }, { status: 409 }));
   }
 
+  let outcome: ReturnType<typeof classifyCheckIn>;
+  if (session.locationMode === "BLUETOOTH") {
+    // Bluetooth only: no match leaves the student unmarked so they can move closer and try again.
+    if (!parsed.data.bluetooth) return failed(institutionId, "bluetooth_app_required", NextResponse.json({ error: APP_REQUIRED, code: "APP_REQUIRED" }, { status: 403 }));
+    const key = bluetoothKeyOf(session);
+    const proximity = key ? matchBluetoothSightings(key, parsed.data.bluetooth) : { matched: false as const, reason: "no_collegebox_signal" as const };
+    if (!proximity.matched) return failed(institutionId, `bluetooth_${proximity.reason}`, NextResponse.json({ error: BLUETOOTH_NOT_FOUND, code: "BLUETOOTH_NOT_FOUND" }, { status: 422 }));
+    outcome = { status: "PRESENT_VERIFIED", reason: "BLUETOOTH_VERIFIED", distanceMetres: null };
+  } else {
   const teacherEvidence = session.teacherLocationEvidenceId ? await data.locationEvidence.findOne({ _id: session.teacherLocationEvidenceId, institutionId, sessionId: session._id, evidenceType: "TEACHER_ANCHOR" }) : null;
   const teacherLocation = teacherEvidence ? decryptLocation(teacherEvidence.encryptedLocation) as GeoPoint : null;
-  let outcome = classifyCheckIn({ teacherLocation, studentLocation: parsed.data.location });
+  outcome = classifyCheckIn({ teacherLocation, studentLocation: parsed.data.location });
   // A location that looks faked goes to the teacher instead of being verified automatically.
   if (outcome.status === "PRESENT_VERIFIED" || outcome.reason === "OUTSIDE_THRESHOLD") {
     const suspicion = locationSuspicion({ location: parsed.data.location, signals: parsed.data.signals, previous: await previousCheckIn(data, institutionId, userId) });
@@ -145,6 +161,7 @@ async function submitCheckIn(request: Request) {
       outcome = { status: "PRESENT_UNVERIFIED", reason: "LOCATION_SUSPICIOUS", distanceMetres: outcome.distanceMetres };
       await countEvent({ institutionId, event: "check_in_failed", reason: `fake_location_${suspicion}`, role: "student" });
     }
+  }
   }
   const device = readDeviceToken(request);
   const hash = deviceHash(device.token);
@@ -161,7 +178,7 @@ async function submitCheckIn(request: Request) {
       { returnDocument: "after", session: transaction },
     );
     if (!updatedRecord) return null;
-    if (parsed.data.location) {
+    if (parsed.data.location && session.locationMode !== "BLUETOOTH") {
       await transactionData.locationEvidence.insertOne(
         { institutionId, sessionId: session._id, attendanceRecordId: updatedRecord._id, actorId: userId, evidenceType: "STUDENT_CHECK_IN", encryptedLocation: encryptLocation(parsed.data.location), accuracyMetres: parsed.data.location.accuracyMetres, createdAt: now, expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000) },
         { session: transaction },

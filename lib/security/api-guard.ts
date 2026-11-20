@@ -10,8 +10,11 @@ const DEFAULT_MAX_BODY_BYTES = 32_768;
 
 export function validateMutationRequest(request: Request, maxBodyBytes = DEFAULT_MAX_BODY_BYTES) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return null;
+  // The origin check stops other websites riding on the browser's session cookie. The mobile app authenticates with a
+  // bearer token instead, which a browser never attaches by itself, so it has no Origin to check.
+  const mobileApp = /^Bearer\s+\S+$/.test(request.headers.get("authorization") ?? "") && !request.headers.get("cookie");
   const expectedOrigin = process.env.APP_BASE_URL ? new URL(process.env.APP_BASE_URL).origin : new URL(request.url).origin;
-  if (request.headers.get("origin") !== expectedOrigin || request.headers.get("sec-fetch-site") === "cross-site") return { status: 403, error: "This request must originate from CollegeBox." };
+  if (!mobileApp && (request.headers.get("origin") !== expectedOrigin || request.headers.get("sec-fetch-site") === "cross-site")) return { status: 403, error: "This request must originate from CollegeBox." };
   if (["POST", "PATCH", "PUT"].includes(request.method) && request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return { status: 415, error: "Use an application/json request." };
   const length = Number(request.headers.get("content-length") ?? 0);
   if (!Number.isFinite(length) || length < 0 || length > maxBodyBytes) return { status: 413, error: "Request is too large." };
