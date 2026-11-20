@@ -306,6 +306,12 @@ export const collectionValidators: Record<CollectionName, Document> = {
         required: ["endpoint", "p256dh", "auth"],
         properties: { endpoint: { bsonType: "string", maxLength: 1024 }, p256dh: { bsonType: "string", maxLength: 200 }, auth: { bsonType: "string", maxLength: 100 } },
       },
+      nativePush: {
+        bsonType: ["object", "null"],
+        additionalProperties: false,
+        required: ["provider", "token"],
+        properties: { provider: { enum: ["expo"] }, token: { bsonType: "string", maxLength: 256 } },
+      },
       lastSeenAt: date,
       ...timestamps,
     },
@@ -457,6 +463,8 @@ export const managedIndexes: ManagedIndex[] = [
   { collection: "userDevices", key: { institutionId: 1, userId: 1 } },
   // One phone's push subscription belongs to one account (the last to turn notifications on there).
   { collection: "userDevices", key: { "push.endpoint": 1 }, options: { unique: true, partialFilterExpression: { "push.endpoint": { $type: "string" } } } },
+  // Likewise one app install's push token belongs to one account.
+  { collection: "userDevices", key: { "nativePush.token": 1 }, options: { unique: true, partialFilterExpression: { "nativePush.token": { $type: "string" } } } },
   // Devices not seen for 180 days are deleted.
   { collection: "userDevices", key: { lastSeenAt: 1 }, options: { expireAfterSeconds: 180 * 24 * 60 * 60 } },
   { collection: "regularizationRequests", key: { institutionId: 1, recordId: 1 }, options: { unique: true, partialFilterExpression: { status: "PENDING" } } },

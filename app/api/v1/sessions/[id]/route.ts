@@ -8,8 +8,7 @@ import { finalizeSession } from "@/lib/data/session-lifecycle";
 import { currentTermId } from "@/lib/data/current-term";
 import { canReviewAttendance } from "@/lib/domain/access-policy";
 import { withApiGuard } from "@/lib/security/api-guard";
-import { pushPublicKey } from "@/lib/push/config";
-import { notifySessionOpened } from "@/lib/push/send";
+import { notifySessionOpened, pushAvailable } from "@/lib/push/send";
 import { bluetoothBroadcast } from "@/lib/data/bluetooth-session";
 
 // Close attendance, switch whether students must type the code (e.g. when the teacher suspects proxying), or remind
@@ -86,7 +85,7 @@ async function closeAttendanceSession(request: Request, { params }: { params: Pr
   if (parsed.data.action === "remind") {
     if (result.session.state !== "OPEN") return NextResponse.json({ error: "Attendance is already closed." }, { status: 409 });
     if (result.session.locationMode === "MANUAL") return NextResponse.json({ error: "In manual attendance you mark students yourself, so there's no one to remind." }, { status: 409 });
-    if (!pushPublicKey()) return NextResponse.json({ error: "Notifications aren't set up for this app yet." }, { status: 503 });
+    if (!pushAvailable()) return NextResponse.json({ error: "Notifications aren't set up for this app yet." }, { status: 503 });
     const data = collections(result.database);
     const last = await data.auditEvents.findOne({ institutionId: result.session.institutionId, resourceType: "attendanceSession", resourceId: result.session._id, action: "SESSION_REMINDER_SENT" }, { sort: { createdAt: -1 }, projection: { createdAt: 1 } });
     const wait = last ? last.createdAt.getTime() + REMINDER_GAP_MS - Date.now() : 0;

@@ -76,6 +76,14 @@ import { GET as deviceStatus, POST as reportDevice } from "@/app/api/v1/devices/
 import { notifySessionOpened, sessionOpenedNotice } from "@/lib/push/send";
 import { studentPhoneSummary } from "@/lib/data/device-summary";
 import { POST as markPresentInSession } from "@/app/api/v1/sessions/[id]/mark-present/route";
+import { GET as mobileStudentHome } from "@/app/api/v1/mobile/student-home/route";
+import { GET as mobileStudentHistory } from "@/app/api/v1/mobile/student-history/route";
+import { GET as mobileStudentRegularize } from "@/app/api/v1/mobile/student-regularize/route";
+import { GET as mobileTeacherHome } from "@/app/api/v1/mobile/teacher-home/route";
+import { GET as mobileTeacherSessions } from "@/app/api/v1/mobile/teacher-sessions/route";
+import { GET as mobileTeacherRequests } from "@/app/api/v1/mobile/teacher-requests/route";
+import { GET as mobileTeacherReports } from "@/app/api/v1/mobile/teacher-reports/route";
+import { GET as mobileOnboarding } from "@/app/api/v1/mobile/onboarding/route";
 import { PATCH as updateCollegeSettings } from "@/app/api/v1/institution-settings/route";
 import { getStudentMonth } from "@/lib/data/student-calendar";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
@@ -1359,9 +1367,11 @@ describe("isolated MongoDB workflows", () => {
       pushes.failFor.clear();
       vi.stubEnv("VAPID_PUBLIC_KEY", "test-public-key");
       vi.stubEnv("VAPID_PRIVATE_KEY", "test-private-key");
+      // These tests are about web push; the mobile app's push has its own test below.
+      vi.stubEnv("EXPO_PUSH_DISABLED", "true");
     });
     // Leave the other tests without notification keys (APP_BASE_URL, stubbed for the whole file, stays).
-    afterEach(() => { vi.stubEnv("VAPID_PUBLIC_KEY", ""); vi.stubEnv("VAPID_PRIVATE_KEY", ""); });
+    afterEach(() => { vi.stubEnv("VAPID_PUBLIC_KEY", ""); vi.stubEnv("VAPID_PRIVATE_KEY", ""); vi.stubEnv("EXPO_PUSH_DISABLED", "true"); vi.unstubAllGlobals(); });
 
     it("records coarse device facts and keeps one phone's subscription with one account", async () => {
       const data = collections(state.database!);
@@ -1382,7 +1392,34 @@ describe("isolated MongoDB workflows", () => {
       expect((await data.userDevices.findOne({ userId: friend }))?.push?.endpoint).toBe(subscription("one").endpoint);
       expect(await (await report(actor(friend, "student"), phone("a"), { push: null })).json()).toEqual({ notifications: false });
       const status = await (await requestUsers.run(student, () => deviceStatus(new Request("https://collegebox.test/api/v1/devices", { headers: { cookie: phone("a") } })))).json();
-      expect(status).toEqual({ publicKey: "test-public-key", notifications: false });
+      expect(status).toEqual({ publicKey: "test-public-key", nativePush: false, notifications: false });
+    });
+
+    it("sends attendance notifications to the mobile app through Expo push, and forgets uninstalled apps", async () => {
+      vi.stubEnv("VAPID_PUBLIC_KEY", "");
+      vi.stubEnv("EXPO_PUSH_DISABLED", "");
+      const data = collections(state.database!);
+      const sent: { to: string; title: string; data: { url: string }; ttl: number; priority: string }[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
+        const messages = JSON.parse(init.body) as typeof sent;
+        sent.push(...messages);
+        return new Response(JSON.stringify({ data: messages.map((message) => (message.to.includes("Uninstalled") ? { status: "error", details: { error: "DeviceNotRegistered" } } : { status: "ok" })) }), { status: 200 });
+      }));
+      const app = (token: string) => ({ platform: "android", browser: "other", installed: true, nativePush: { provider: "expo", token: `ExponentPushToken[${token}]` } });
+      const [gone] = await seedStudents(1);
+      expect((await report(actor(studentId, "student"), phone("s"), { nativePush: { provider: "expo", token: "not-a-token" } })).status).toBe(400);
+      expect(await (await report(actor(studentId, "student"), phone("s"), app("StudentPhone123"))).json()).toEqual({ notifications: true });
+      await report(actor(gone, "student"), phone("g"), app("UninstalledPhone1"));
+      // Teachers get no notifications, so their app token isn't kept.
+      expect(await (await report(actor(teacherId, "teacher"), phone("t"), app("TeacherPhone1234"))).json()).toEqual({ notifications: false });
+
+      const session = await (await createSession()).json();
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      // The test session is manual attendance, so the notice says it has started.
+      expect(session.id).toBeTruthy();
+      expect(sent.find((message) => message.to === "ExponentPushToken[StudentPhone123]")).toMatchObject({ title: "Operating Systems · Lecture: attendance started", data: { url: "/student" }, priority: "high" });
+      await vi.waitFor(async () => expect((await data.userDevices.findOne({ userId: gone }))?.nativePush).toBeNull());
+      expect((await data.userDevices.findOne({ userId: studentId }))?.nativePush).toEqual({ provider: "expo", token: "ExponentPushToken[StudentPhone123]" });
     });
 
     it("notifies students on the roster when attendance opens, and only until the window closes", async () => {
@@ -1540,6 +1577,42 @@ describe("isolated MongoDB workflows", () => {
     expect(await (await decide(classMove.id, { action: "approve" })).json()).toEqual({ status: "RESOLVED" });
     expect(await listPendingCorrections(institutionId)).toEqual([]);
   });
+  it("gives the mobile app the same data as the website pages, without session secrets", async () => {
+    const student = actor(studentId, "student");
+    const teacher = actor(teacherId, "teacher");
+    const get = async (handler: (request: Request) => Promise<Response>, user: AppUser, path: string) => {
+      const response = await requestUsers.run(user, () => handler(new Request(`https://collegebox.test${path}`)));
+      return { status: response.status, body: await response.json() };
+    };
+    const record = await absentRecord();
+
+    const home = await get(mobileStudentHome, student, "/api/v1/mobile/student-home");
+    expect(home.status).toBe(200);
+    expect(home.body.report.subjects[0]).toMatchObject({ subject: "Operating Systems", absent: 1, requestable: 1, pendingRequests: 0 });
+    expect(home.body.semesters.length).toBeGreaterThan(0);
+    expect(home.body.recent[0]).toMatchObject({ id: record._id.toString(), status: "ABSENT", canRequestRegularization: true });
+    expect((await get(mobileStudentHome, teacher, "/api/v1/mobile/student-home")).status).toBe(403);
+
+    const history = await get(mobileStudentHistory, student, "/api/v1/mobile/student-history?status=absent");
+    expect(history.body).toMatchObject({ rowTotal: 1, pageSize: 50, statusCounts: { absent: 1 } });
+    expect((await get(mobileStudentHistory, student, "/api/v1/mobile/student-history?status=present")).body.rowTotal).toBe(0);
+    const regularize = await get(mobileStudentRegularize, student, "/api/v1/mobile/student-regularize");
+    expect(regularize.body.semester.classes[0]).toMatchObject({ recordId: record._id.toString(), requestable: true });
+
+    const teacherHome = await get(mobileTeacherHome, teacher, "/api/v1/mobile/teacher-home");
+    expect(teacherHome.body).toMatchObject({ counts: { total: 1 }, pendingRequests: 0, openSession: null });
+    const sessions = await get(mobileTeacherSessions, teacher, "/api/v1/mobile/teacher-sessions");
+    expect(sessions.body.total).toBe(1);
+    // Only what the list shows: never the session code, location or Bluetooth key.
+    expect(Object.keys(sessions.body.sessions[0]).sort()).toEqual(["batch", "bluetooth", "className", "id", "labGroupName", "manual", "opened", "openedAt", "program", "sessionType", "state", "subject", "term"]);
+    const requests = await get(mobileTeacherRequests, teacher, "/api/v1/mobile/teacher-requests");
+    expect(requests.body).toMatchObject({ pending: [], selected: null, regularizable: null });
+    const reports = await get(mobileTeacherReports, teacher, `/api/v1/mobile/teacher-reports?tab=register&class=${encodeURIComponent(requests.body.options[0].value)}`);
+    expect(reports.body.register).toBeTruthy();
+    expect(reports.body.register).not.toHaveProperty("institutionId");
+    expect((await get(mobileOnboarding, student, "/api/v1/mobile/onboarding")).body.state).toBe("done");
+  });
+
   it("runs a Bluetooth session: only the teacher gets the key, and only a student who heard it is verified", async () => {
     const teacher = actor(teacherId, "teacher");
     const started = await requestUsers.run(teacher, () => createSession(crypto.randomUUID(), { manual: true, proximity: "BLUETOOTH", manualReason: undefined }));
