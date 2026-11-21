@@ -380,6 +380,8 @@ export type UserDeviceDocument = {
   installed: boolean;
   notificationPermission: NotificationPermissionState;
   push?: { endpoint: string; p256dh: string; auth: string } | null;
+  // The CollegeBox mobile app's Expo push token, when its notifications are on.
+  nativePush?: { provider: "expo"; token: string } | null;
   lastSeenAt: Date;
   createdAt: Date;
   updatedAt: Date;

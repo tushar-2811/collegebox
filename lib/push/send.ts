@@ -6,6 +6,7 @@ import { today } from "@/lib/domain/date-range";
 import { institutionDayBoundary } from "@/lib/domain/reports";
 import { collections } from "@/lib/db/models";
 import { pushPublicKey } from "@/lib/push/config";
+import { nativePushEnabled, sendNativePush } from "@/lib/push/expo";
 
 export type SessionNotice = { title: string; body: string; url: string; tag: string };
 
@@ -42,7 +43,10 @@ const CONCURRENCY = 10;
 export const DAILY_STUDENT_NOTICE_CAP = 2;
 const NOTIFIED = "STUDENT_NOTIFIED";
 
-type PushDevice = { _id: ObjectId; userId: ObjectId; push?: { endpoint: string; p256dh: string; auth: string } | null };
+type PushDevice = { _id: ObjectId; userId: ObjectId; push?: { endpoint: string; p256dh: string; auth: string } | null; nativePush?: { provider: "expo"; token: string } | null };
+
+// Whether any notification channel is set up: web push (VAPID keys) for the website, Expo push for the mobile app.
+export const pushAvailable = () => Boolean(pushPublicKey()) || nativePushEnabled();
 
 function configureVapid() {
   const publicKey = pushPublicKey();
@@ -51,14 +55,17 @@ function configureVapid() {
   return true;
 }
 
-// Sends one payload per device, a few at a time. Subscriptions the push service says are gone (404/410) are removed.
-// Returns how many arrived and which users got at least one.
+// Sends one payload per device: web push for browsers (a few at a time), Expo push for the mobile app (in batches).
+// Subscriptions and app tokens the push service says are gone are removed. Returns how many arrived and which users
+// got at least one.
 async function deliver(data: ReturnType<typeof collections>, devices: PushDevice[], payloadFor: (device: PushDevice) => string, options: webpush.RequestOptions) {
   let sent = 0;
   const reached = new Set<string>();
   const gone: ObjectId[] = [];
-  for (let start = 0; start < devices.length; start += CONCURRENCY) {
-    await Promise.all(devices.slice(start, start + CONCURRENCY).map(async (device) => {
+  const goneNative: ObjectId[] = [];
+  const web = configureVapid() ? devices.filter((device) => device.push) : [];
+  for (let start = 0; start < web.length; start += CONCURRENCY) {
+    await Promise.all(web.slice(start, start + CONCURRENCY).map(async (device) => {
       const push = device.push!;
       try {
         await webpush.sendNotification({ endpoint: push.endpoint, keys: { p256dh: push.p256dh, auth: push.auth } }, payloadFor(device), { timeout: 10_000, ...options });
@@ -70,12 +77,24 @@ async function deliver(data: ReturnType<typeof collections>, devices: PushDevice
       }
     }));
   }
+  const native = devices.filter((device) => device.nativePush?.token);
+  const results = await sendNativePush(native.map((device) => {
+    const notice = JSON.parse(payloadFor(device)) as SessionNotice;
+    return { to: device.nativePush!.token, title: notice.title, body: notice.body, url: notice.url, tag: notice.tag, ttlSeconds: options.TTL ?? 24 * 60 * 60, urgent: options.urgency === "high" };
+  }));
+  results.forEach((result, index) => {
+    if (result === "sent") {
+      sent += 1;
+      reached.add(native[index].userId.toString());
+    } else if (result === "gone") goneNative.push(native[index]._id);
+  });
   if (gone.length) await data.userDevices.updateMany({ _id: { $in: gone } }, { $set: { push: null, updatedAt: new Date() } });
-  return { sent, reached, removed: gone.length };
+  if (goneNative.length) await data.userDevices.updateMany({ _id: { $in: goneNative } }, { $set: { nativePush: null, updatedAt: new Date() } });
+  return { sent, reached, removed: gone.length + goneNative.length };
 }
 
 function studentDevices(data: ReturnType<typeof collections>, institutionId: ObjectId, students: ObjectId[]) {
-  return students.length ? data.userDevices.find({ institutionId, userId: { $in: students }, role: "student", "push.endpoint": { $type: "string" } }, { projection: { userId: 1, push: 1 } }).toArray() : Promise.resolve([] as PushDevice[]);
+  return students.length ? data.userDevices.find({ institutionId, userId: { $in: students }, role: "student", $or: [{ "push.endpoint": { $type: "string" } }, { "nativePush.token": { $type: "string" } }] }, { projection: { userId: 1, push: 1, nativePush: 1 } }).toArray() : Promise.resolve([] as PushDevice[]);
 }
 
 // Students (of those given) who can still get a capped notification today, in the college's own day.
@@ -102,7 +121,7 @@ async function recordNotified(data: ReturnType<typeof collections>, institutionI
 // expires when the check-in window closes, so a phone that was offline never shows it late. Returns counts for the
 // audit log.
 export async function notifySessionOpened(database: Db, institutionId: ObjectId, sessionId: ObjectId, actorId: ObjectId, { reminder = false }: { reminder?: boolean } = {}) {
-  if (!configureVapid()) return { devices: 0, sent: 0, removed: 0 };
+  if (!pushAvailable()) return { devices: 0, sent: 0, removed: 0 };
   const data = collections(database);
   const session = await data.attendanceSessions.findOne({ _id: sessionId, institutionId, state: "OPEN" });
   if (!session) return { devices: 0, sent: 0, removed: 0 };
@@ -126,7 +145,7 @@ export type StudentNotice = SessionNotice & { studentId: ObjectId };
 // student however many classes it covers. Kept for a day if the phone is offline; skipped once the student has had
 // today's share of notifications (they still see it in the app).
 export async function sendStudentNotices(database: Db, institutionId: ObjectId, actorId: ObjectId, notices: StudentNotice[], kind: string) {
-  if (!notices.length || !configureVapid()) return { students: 0, sent: 0, capped: 0 };
+  if (!notices.length || !pushAvailable()) return { students: 0, sent: 0, capped: 0 };
   const data = collections(database);
   const now = new Date();
   const byStudent = new Map(notices.map(({ studentId, ...notice }) => [studentId.toString(), { studentId, payload: JSON.stringify(notice) }]));
@@ -138,11 +157,20 @@ export async function sendStudentNotices(database: Db, institutionId: ObjectId, 
   return { students: delivery.reached.size, sent: delivery.sent, capped: wanting.length - allowed.length };
 }
 
+const TEST_NOTICE = { title: "CollegeBox notifications are on", body: "You'll get one like this when a teacher opens attendance for your class.", url: "/student", tag: "collegebox-test" };
+
+// The same test, to the mobile app.
+export async function sendNativeTestNotification(token: string) {
+  if (!nativePushEnabled()) return "off" as const;
+  const [result] = await sendNativePush([{ to: token, ...TEST_NOTICE, ttlSeconds: 120, urgent: true }]);
+  return result;
+}
+
 // A one-off "notifications are working" message to one device, from Settings → Send a test.
 export async function sendTestNotification(push: { endpoint: string; p256dh: string; auth: string }) {
   if (!configureVapid()) return "off" as const;
   try {
-    await webpush.sendNotification({ endpoint: push.endpoint, keys: { p256dh: push.p256dh, auth: push.auth } }, JSON.stringify({ title: "CollegeBox notifications are on", body: "You'll get one like this when a teacher opens attendance for your class.", url: "/student", tag: "collegebox-test" }), { TTL: 120, urgency: "high", timeout: 10_000 });
+    await webpush.sendNotification({ endpoint: push.endpoint, keys: { p256dh: push.p256dh, auth: push.auth } }, JSON.stringify(TEST_NOTICE), { TTL: 120, urgency: "high", timeout: 10_000 });
     return "sent" as const;
   } catch (error) {
     const status = (error as { statusCode?: number }).statusCode;
