@@ -18,6 +18,8 @@ vi.mock("web-push", () => ({ default: { setVapidDetails: vi.fn(), sendNotificati
   pushes.sent.push({ endpoint: subscription.endpoint, payload, options });
   return { statusCode: 201 };
 }) } }));
+const sessionCookies = vi.hoisted(() => [] as { token: string; expiresIn: number }[]);
+vi.mock("@/lib/firebase/admin", () => ({ getFirebaseAdminAuth: () => ({ createSessionCookie: vi.fn(async (token: string, options: { expiresIn: number }) => { sessionCookies.push({ token, expiresIn: options.expiresIn }); return "session-cookie-value"; }) }) }));
 vi.mock("@/lib/auth/session", async (original) => ({ ...await original<typeof import("@/lib/auth/session")>(), getCurrentUser: vi.fn(async () => requestUsers.getStore() ?? state.user) }));
 vi.mock("@/lib/db/mongodb", () => ({
   getDatabase: vi.fn(async () => state.database!),
@@ -84,6 +86,7 @@ import { GET as mobileTeacherSessions } from "@/app/api/v1/mobile/teacher-sessio
 import { GET as mobileTeacherRequests } from "@/app/api/v1/mobile/teacher-requests/route";
 import { GET as mobileTeacherReports } from "@/app/api/v1/mobile/teacher-reports/route";
 import { GET as mobileOnboarding } from "@/app/api/v1/mobile/onboarding/route";
+import { GET as mobileWebSession } from "@/app/api/v1/mobile/web-session/route";
 import { PATCH as updateCollegeSettings } from "@/app/api/v1/institution-settings/route";
 import { getStudentMonth } from "@/lib/data/student-calendar";
 import { getClassSemesterReport } from "@/lib/data/teacher-register";
@@ -1611,6 +1614,25 @@ describe("isolated MongoDB workflows", () => {
     expect(reports.body.register).toBeTruthy();
     expect(reports.body.register).not.toHaveProperty("institutionId");
     expect((await get(mobileOnboarding, student, "/api/v1/mobile/onboarding")).body.state).toBe("done");
+  });
+
+  it("signs the app's web view in for the credit pages only, for an hour", async () => {
+    sessionCookies.length = 0;
+    const token = "a".repeat(40);
+    const open = (user: AppUser, to: string, authorization: string | null = `Bearer ${token}`) => requestUsers.run(user, () => mobileWebSession(new Request(`https://collegebox.test/api/v1/mobile/web-session?to=${encodeURIComponent(to)}`, { headers: authorization ? { authorization } : {} })));
+    const student = actor(studentId, "student");
+    const opened = await open(student, "/student/credit");
+    expect(opened.status).toBe(303);
+    expect(opened.headers.get("location")).toBe("https://collegebox.test/student/credit");
+    expect(opened.headers.get("set-cookie")).toMatch(/collegebox_session=session-cookie-value;.*Max-Age=3600/i);
+    expect(sessionCookies).toEqual([{ token, expiresIn: 3_600_000 }]);
+    expect((await open(student, "/student/credit/magic-pay")).status).toBe(303);
+    // Nothing else, nobody else, and never without the app's bearer token.
+    expect((await open(student, "/admin")).status).toBe(400);
+    expect((await open(student, "https://evil.example/student/credit")).status).toBe(400);
+    expect((await open(student, "/student/credit", null)).status).toBe(401);
+    expect((await open(actor(teacherId, "teacher"), "/student/credit")).status).toBe(403);
+    expect(sessionCookies).toHaveLength(2);
   });
 
   it("runs a Bluetooth session: only the teacher gets the key, and only a student who heard it is verified", async () => {
