@@ -14,9 +14,8 @@ async function credit() {
   const waitlist = config.creditWaitlist;
   if (!waitlistOpenTo(waitlist, audience)) return NextResponse.json({ open: false }, noStore);
   const joined = await onCreditWaitlist(user.id);
-  const support = process.env.SUPPORT_EMAIL?.trim();
-  // Answers that need the support address are left out until SUPPORT_EMAIL is set, as on the website.
-  const faq = waitlist.page.faq.items.flatMap((item) => (!item.a.includes("{supportEmail}") ? [item] : support ? [{ ...item, a: item.a.replaceAll("{supportEmail}", support) }] : []));
+  // Omit the waitlist removal answer even when a hosted config still contains it.
+  const faq = waitlist.page.faq.items.filter((item) => !item.a.includes("{supportEmail}"));
   return NextResponse.json({
     open: true,
     joined,
