@@ -141,6 +141,14 @@ export type MagicPageCopy = CreditWaitlistConfig["magic"];
 
 export type Audience = { institutionId: string | null; userId: string; dateOfBirth: Date | null };
 
+export function creditFaqWithSupportEmail(items: CreditPageCopy["faq"]["items"], supportEmail: string | undefined) {
+  return items.flatMap((item) => {
+    if (!item.a.includes("{supportEmail}")) return [item];
+    if (!supportEmail) return [];
+    return [{ ...item, a: item.a.replaceAll("{supportEmail}", supportEmail) }];
+  });
+}
+
 export function ageOn(dateOfBirth: Date, now: Date) {
   let age = now.getUTCFullYear() - dateOfBirth.getUTCFullYear();
   const birthdayPassed = now.getUTCMonth() > dateOfBirth.getUTCMonth() || (now.getUTCMonth() === dateOfBirth.getUTCMonth() && now.getUTCDate() >= dateOfBirth.getUTCDate());
