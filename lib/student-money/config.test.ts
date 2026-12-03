@@ -15,6 +15,7 @@ describe("credit waitlist config", () => {
   it("ships a valid bundled config", () => {
     expect(config.creditWaitlist.banner.title.length).toBeGreaterThan(0);
     expect(config.creditWaitlist.page.problem.loop).toHaveLength(3);
+    expect(config.creditWaitlist.page.faq.items.every((item) => !item.a.includes("{supportEmail}"))).toBe(true);
   });
 
   it("ignores retired keys and places instead of rejecting the file", () => {
