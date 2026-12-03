@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { waitlistOpenTo } from "@/lib/student-money/config";
+import { creditFaqWithSupportEmail, waitlistOpenTo } from "@/lib/student-money/config";
 import { getStudentMoneyConfig, onCreditWaitlist, studentAudience } from "@/lib/student-money/load";
 import { mobileUser, noStore } from "@/lib/mobile/api";
 import { withApiGuard } from "@/lib/security/api-guard";
@@ -14,13 +14,13 @@ async function credit() {
   const waitlist = config.creditWaitlist;
   if (!waitlistOpenTo(waitlist, audience)) return NextResponse.json({ open: false }, noStore);
   const joined = await onCreditWaitlist(user.id);
-  // Omit the waitlist removal answer even when a hosted config still contains it.
-  const faq = waitlist.page.faq.items.filter((item) => !item.a.includes("{supportEmail}"));
+  const faq = creditFaqWithSupportEmail(waitlist.page.faq.items, process.env.SUPPORT_EMAIL);
+  const page = { ...waitlist.page, faq: { ...waitlist.page.faq, items: faq } };
   return NextResponse.json({
     open: true,
     joined,
     cardName: (user.name.trim() || "Your name").toUpperCase().slice(0, 24),
-    page: waitlist.page,
+    page,
     faq,
     magic: waitlist.magic,
   }, noStore);

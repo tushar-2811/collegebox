@@ -247,6 +247,10 @@
           {
             "q": "Can my college see that I joined?",
             "a": "No. Your college only sees your attendance."
+          },
+          {
+            "q": "Changed your mind?",
+            "a": "Email {supportEmail} and we'll remove you from the waitlist."
           }
         ]
       },

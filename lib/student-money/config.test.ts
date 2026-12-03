@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import bundled from "@/config/student-money.json";
-import { ageOn, rolloutBucket, showWaitlistOn, studentMoneyConfigSchema, waitlistOpenTo, type Audience } from "./config";
+import { ageOn, creditFaqWithSupportEmail, rolloutBucket, showWaitlistOn, studentMoneyConfigSchema, waitlistOpenTo, type Audience } from "./config";
 
 const config = studentMoneyConfigSchema.parse(bundled);
 const now = new Date("2026-11-09T06:00:00Z");
@@ -15,7 +15,19 @@ describe("credit waitlist config", () => {
   it("ships a valid bundled config", () => {
     expect(config.creditWaitlist.banner.title.length).toBeGreaterThan(0);
     expect(config.creditWaitlist.page.problem.loop).toHaveLength(3);
-    expect(config.creditWaitlist.page.faq.items.every((item) => !item.a.includes("{supportEmail}"))).toBe(true);
+    expect(config.creditWaitlist.page.faq.items.at(-1)).toEqual({
+      q: "Changed your mind?",
+      a: "Email {supportEmail} and we'll remove you from the waitlist.",
+    });
+  });
+
+  it("fills the support address in the waitlist removal FAQ", () => {
+    const faq = config.creditWaitlist.page.faq.items;
+    expect(creditFaqWithSupportEmail(faq, undefined)).toHaveLength(faq.length - 1);
+    expect(creditFaqWithSupportEmail(faq, "support@collegebox.example").at(-1)).toEqual({
+      q: "Changed your mind?",
+      a: "Email support@collegebox.example and we'll remove you from the waitlist.",
+    });
   });
 
   it("ignores retired keys and places instead of rejecting the file", () => {

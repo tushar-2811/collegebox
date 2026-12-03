@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth/session";
-import { waitlistOpenTo } from "@/lib/student-money/config";
+import { creditFaqWithSupportEmail, waitlistOpenTo } from "@/lib/student-money/config";
 import { getStudentMoneyConfig, onCreditWaitlist, studentAudience } from "@/lib/student-money/load";
 import { CreditLanding } from "./credit-landing";
 
@@ -18,9 +18,8 @@ export default async function CreditLinePage() {
   const waitlist = config.creditWaitlist;
   if (!waitlistOpenTo(waitlist, audience)) redirect("/student");
   const joined = await onCreditWaitlist(user.id);
-  const page = waitlist.page;
-  // Omit the waitlist removal answer even when a hosted config still contains it.
-  const faq = page.faq.items.filter((item) => !item.a.includes("{supportEmail}"));
+  const faq = creditFaqWithSupportEmail(waitlist.page.faq.items, process.env.SUPPORT_EMAIL);
+  const page = { ...waitlist.page, faq: { ...waitlist.page.faq, items: faq } };
   const cardName = (user.name.trim() || "Your name").toUpperCase().slice(0, 24);
   return <CreditLanding page={page} faq={faq} joined={joined} cardName={cardName} />;
 }
