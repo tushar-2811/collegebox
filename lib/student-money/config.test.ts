@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import bundled from "@/config/student-money.json";
-import { ageOn, creditFaqWithSupportEmail, rolloutBucket, showWaitlistOn, studentMoneyConfigSchema, waitlistOpenTo, type Audience } from "./config";
+import { ageOn, creditFaqWithSupportEmail, creditPageFaqForDisplay, rolloutBucket, showWaitlistOn, studentMoneyConfigSchema, waitlistOpenTo, type Audience } from "./config";
 
 const config = studentMoneyConfigSchema.parse(bundled);
 const now = new Date("2026-11-09T06:00:00Z");
@@ -28,6 +28,13 @@ describe("credit waitlist config", () => {
       q: "Changed your mind?",
       a: "Email support@collegebox.example and we'll remove you from the waitlist.",
     });
+  });
+
+  it("omits the first FAQ from the credit landing page", () => {
+    const faq = config.creditWaitlist.page.faq.items;
+    const displayed = creditPageFaqForDisplay(faq, "support@collegebox.example");
+    expect(displayed).toHaveLength(faq.length - 1);
+    expect(displayed[0]).toEqual(faq[1]);
   });
 
   it("ignores retired keys and places instead of rejecting the file", () => {

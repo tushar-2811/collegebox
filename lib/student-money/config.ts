@@ -149,6 +149,10 @@ export function creditFaqWithSupportEmail(items: CreditPageCopy["faq"]["items"],
   });
 }
 
+export function creditPageFaqForDisplay(items: CreditPageCopy["faq"]["items"], supportEmail: string | undefined) {
+  return creditFaqWithSupportEmail(items.slice(1), supportEmail);
+}
+
 export function ageOn(dateOfBirth: Date, now: Date) {
   let age = now.getUTCFullYear() - dateOfBirth.getUTCFullYear();
   const birthdayPassed = now.getUTCMonth() > dateOfBirth.getUTCMonth() || (now.getUTCMonth() === dateOfBirth.getUTCMonth() && now.getUTCDate() >= dateOfBirth.getUTCDate());
