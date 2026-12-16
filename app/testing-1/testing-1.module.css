@@ -1,0 +1,301 @@
+.page {
+  min-height: 100dvh;
+  background: #fff;
+  color: #1a1a1a;
+  font-family: var(--font-interface), "Noto Sans", Arial, sans-serif;
+}
+
+.screen {
+  display: flex;
+  width: min(100%, 393px);
+  min-height: 100dvh;
+  flex-direction: column;
+  margin-inline: auto;
+  background: #fff;
+}
+
+.statusBar {
+  display: flex;
+  height: 59px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 35px 0 54px;
+  color: #1a1a1a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.time {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  line-height: 22px;
+}
+
+.statusIcons {
+  display: flex;
+  height: 18px;
+  align-items: center;
+  gap: 4px;
+}
+
+.signal {
+  width: 19px;
+  height: 14px;
+}
+
+.wifi {
+  width: 17px;
+  height: 14px;
+}
+
+.battery {
+  width: 27px;
+  height: 14px;
+  margin-left: 1px;
+}
+
+.topBar {
+  display: flex;
+  height: 46px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.logo {
+  color: #1a1a1a;
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: -0.8px;
+  line-height: 24px;
+}
+
+.logo span {
+  color: #f58a10;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -1.2px;
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 42px 16px 31px;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scoreBadge {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  border-radius: 20px;
+  padding: 6px 16px;
+  background: #fff5e7;
+  color: #e8763c;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.scoreBadge svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: #f58a10;
+}
+
+.introCopy h1 {
+  margin: 0;
+  color: #1a1a1a;
+  font-family: var(--font-interface), Inter, Arial, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.35px;
+  line-height: 28px;
+}
+
+.introCopy p {
+  margin: 8px 0 0;
+  color: #262626;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.loanCard {
+  display: flex;
+  width: min(346px, 100%);
+  height: 324px;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 32px auto 0;
+  border-radius: 32px;
+  padding: 24px;
+  background: #fff;
+  box-shadow: 0 14px 28px rgb(34 30 27 / 14%);
+}
+
+.cardHeading {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.cardHeading h2 {
+  margin: 0;
+  color: #1a1a1a;
+  font-family: var(--font-interface), Inter, Arial, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.cardHeading p {
+  margin: 0;
+  background: linear-gradient(90deg, #f27b13, #e96b19);
+  background-clip: text;
+  color: transparent;
+  font-family: var(--font-interface), Inter, Arial, sans-serif;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  line-height: 38px;
+}
+
+.illustration {
+  display: block;
+  width: 174px;
+  height: 122px;
+  flex: none;
+}
+
+.benefits {
+  display: flex;
+  width: 100%;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
+.benefits li {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.benefits li:first-child {
+  width: 69px;
+}
+
+.benefits li:nth-child(2) {
+  width: 63px;
+}
+
+.benefits li:last-child {
+  width: 88px;
+}
+
+.benefits span {
+  color: #404040;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.benefits strong {
+  color: #1a1a1a;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: auto 4px 0;
+}
+
+.primaryButton,
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.primaryButton {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 34px;
+  padding: 10px 24px;
+  background: linear-gradient(180deg, #f7f3f0 0%, #d2a681 100%);
+  color: #1a1a1a;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.secondaryButton {
+  min-height: 32px;
+  border-radius: 30px;
+  padding: 0 4px;
+  color: #f58a10;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible {
+  outline: 3px solid #f58a10;
+  outline-offset: 3px;
+}
+
+@media (max-width: 360px) {
+  .content {
+    padding-inline: 12px;
+  }
+
+  .introCopy h1 {
+    font-size: 22px;
+    line-height: 27px;
+  }
+
+  .loanCard {
+    padding-inline: 16px;
+  }
+
+  .cardHeading h2 {
+    font-size: 22px;
+  }
+}
