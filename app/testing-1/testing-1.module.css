@@ -96,7 +96,7 @@
   display: inline-flex;
   min-height: 32px;
   align-items: center;
-  align-self: center;
+  align-self: flex-start;
   gap: 6px;
   border-radius: 20px;
   padding: 6px 16px;
