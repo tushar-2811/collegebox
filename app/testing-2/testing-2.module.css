@@ -1,0 +1,230 @@
+.page {
+  min-height: 100dvh;
+  background: #fff;
+  color: #1a1a1a;
+  font-family: var(--font-interface), "Noto Sans", Arial, sans-serif;
+}
+
+.screen {
+  display: flex;
+  width: min(100%, 393px);
+  min-height: 100dvh;
+  flex-direction: column;
+  margin-inline: auto;
+  background: #fff;
+}
+
+.statusBar {
+  display: grid;
+  height: 59px;
+  flex: none;
+  grid-template-columns: 1fr 125px 1fr;
+  align-items: center;
+  padding: 0 16px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.time {
+  justify-self: center;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  line-height: 22px;
+}
+
+.dynamicIsland {
+  width: 125px;
+  height: 37px;
+  border-radius: 100px;
+}
+
+.statusIcons {
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  gap: 4px;
+}
+
+.signal { width: 19px; height: 14px; }
+.wifi { width: 17px; height: 14px; }
+.battery { width: 27px; height: 14px; margin-left: 1px; }
+
+.topBar {
+  display: grid;
+  height: 46px;
+  flex: none;
+  place-items: center;
+}
+
+.brand {
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: -1px;
+  line-height: 24px;
+}
+
+.brand strong {
+  color: #f58a10;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 23px;
+  font-weight: 700;
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 42px 16px 0;
+}
+
+.intro { width: 100%; }
+
+.scoreBadge {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 20px;
+  padding: 6px 16px;
+  background: #fff5e7;
+  color: #e8763c;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.scoreBadge svg { width: 20px; height: 20px; flex: none; color: #f58a10; }
+
+.intro h1 {
+  margin: 8px 0;
+  font-family: var(--font-interface), Arial, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.45px;
+  line-height: 28px;
+}
+
+.intro p {
+  margin: 0;
+  color: #262626;
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.loanCard {
+  display: flex;
+  width: min(100%, 346px);
+  min-height: 324px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  align-self: center;
+  margin-top: 32px;
+  border-radius: 32px;
+  padding: 24px;
+  background: #fff;
+  box-shadow: 0 16px 31px rgb(0 0 0 / 13%);
+}
+
+.loanAmount { text-align: center; }
+
+.loanAmount h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.45px;
+  line-height: 28px;
+}
+
+.loanAmount p {
+  margin: 2px 0 0;
+  background: linear-gradient(90deg, #ff8c16, #f26916);
+  background-clip: text;
+  color: transparent;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 38px;
+}
+
+.illustration {
+  display: grid;
+  width: 174px;
+  height: 122px;
+  flex: none;
+  place-items: center;
+  overflow: visible;
+  border-radius: 24px;
+  background: #fffcf9;
+}
+
+.illustration svg { display: block; width: 174px; height: 122px; }
+
+.benefits {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 1fr 1.25fr;
+  gap: 8px;
+  margin: 0;
+  text-align: center;
+}
+
+.benefits div { display: flex; flex-direction: column; gap: 4px; }
+.benefits dt { color: #404040; font-size: 12px; line-height: 16px; }
+.benefits dd { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+
+.actions {
+  display: flex;
+  width: 100%;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px 30px;
+}
+
+.applyButton {
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-radius: 34px;
+  background: linear-gradient(180deg, #f7f3f0 0%, #d7b497 100%);
+  color: #1a1a1a;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.laterButton {
+  min-height: 32px;
+  border: 0;
+  border-radius: 30px;
+  padding: 0 4px;
+  background: transparent;
+  color: #f58a10;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.applyButton:focus-visible,
+.laterButton:focus-visible {
+  outline: 3px solid #f58a10;
+  outline-offset: 3px;
+}
+
+@media (max-height: 760px) {
+  .content { padding-top: 24px; }
+  .loanCard { margin-top: 20px; }
+  .actions { padding-bottom: 24px; }
+}
+
+@media (max-width: 360px) {
+  .loanCard { padding-inline: 18px; }
+  .benefits { gap: 4px; }
+  .benefits dd { font-size: 12px; }
+}
